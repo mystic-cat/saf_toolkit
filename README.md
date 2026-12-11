@@ -59,6 +59,11 @@ Requires VCO installed (through Vortex, or in the game's `Data` folder), the gam
 
 **Licence:** VCO's assets may not be redistributed or modified. This add-on ships nothing of VCO's: it reads your install, copies the needed files unchanged into your local cache, and shows them for posing only. It never exports or alters a VCO mesh and adds no shape keys. The head comes from your game files the same way.
 
+### Convert clips made on the SFF Body to VCO
+**Convert Clips to VCO...** (in the Model Importer box): pick one or more `.gltf` clips, then the body (VCO Female for female clips, VCO Male for male clips). Each clip is written as `<name>_vco.gltf` next to it; the original is not changed.
+
+Every bone keeps its world-space movement exactly, rebuilt on VCO's rest pose and bone lengths; COM keeps its travel. Bones VCO does not have (the SFF Body's toe bones, scene markers) stay as they were. For the female body the two skeletons share proportions, so positions do not move; the conversion corrects the bones whose rest pose differs (wrist twists, `L_Arm`/`R_Arm`, genital bones).
+
 ### 2. Export a clip
 1. Save your `.blend` (clips go next to it), or set an **Export Path**.
 2. **Target:** the top-level object of the actor to export (the template's `Root`).

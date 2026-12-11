@@ -73,6 +73,63 @@ def append_accessor(gltf, values, kind, cache):
     return len(gltf["accessors"]) - 1
 
 
+def compact(gltf, cache):
+    """Rebuild the buffer with only the accessors the file uses (dropping replaced keys)."""
+    buf = _buffer_bytes(gltf, cache)
+    used = set()
+    for anim in gltf.get("animations") or []:
+        for smp in anim.get("samplers", []):
+            used.update((smp["input"], smp["output"]))
+    for mesh in gltf.get("meshes") or []:
+        for prim in mesh.get("primitives", []):
+            used.update(prim.get("attributes", {}).values())
+            if "indices" in prim:
+                used.add(prim["indices"])
+            for target in prim.get("targets", []):
+                used.update(target.values())
+    for skin in gltf.get("skins") or []:
+        if "inverseBindMatrices" in skin:
+            used.add(skin["inverseBindMatrices"])
+    accessors = gltf.get("accessors") or []
+    views = gltf.get("bufferViews") or []
+    new_buf, new_views, new_accs, remap = bytearray(), [], [], {}
+    for old in sorted(used):
+        acc = dict(accessors[old])
+        view = views[acc["bufferView"]]
+        n = COMPONENTS.get(acc["type"])
+        size = {5126: 4, 5125: 4, 5123: 2, 5121: 1, 5122: 2, 5120: 1}[acc["componentType"]]
+        elem = (n or {"MAT4": 16, "MAT3": 9, "MAT2": 4, "VEC2": 2}[acc["type"]]) * size
+        stride = view.get("byteStride") or elem
+        start = view.get("byteOffset", 0) + acc.get("byteOffset", 0)
+        data = b"".join(bytes(buf[start + i * stride:start + i * stride + elem]) for i in range(acc["count"]))
+        while len(new_buf) % 4:
+            new_buf.append(0)
+        new_view = {"buffer": 0, "byteOffset": len(new_buf), "byteLength": len(data)}
+        if "target" in view:
+            new_view["target"] = view["target"]
+        new_buf.extend(data)
+        new_views.append(new_view)
+        acc["bufferView"] = len(new_views) - 1
+        acc.pop("byteOffset", None)
+        new_accs.append(acc)
+        remap[old] = len(new_accs) - 1
+    for anim in gltf.get("animations") or []:
+        for smp in anim.get("samplers", []):
+            smp["input"], smp["output"] = remap[smp["input"]], remap[smp["output"]]
+    for mesh in gltf.get("meshes") or []:
+        for prim in mesh.get("primitives", []):
+            prim["attributes"] = {k: remap[v] for k, v in prim.get("attributes", {}).items()}
+            if "indices" in prim:
+                prim["indices"] = remap[prim["indices"]]
+            if "targets" in prim:
+                prim["targets"] = [{k: remap[v] for k, v in t.items()} for t in prim["targets"]]
+    for skin in gltf.get("skins") or []:
+        if "inverseBindMatrices" in skin:
+            skin["inverseBindMatrices"] = remap[skin["inverseBindMatrices"]]
+    gltf["accessors"], gltf["bufferViews"] = new_accs, new_views
+    cache["buf"] = new_buf
+
+
 def _flush(gltf, cache):
     if "buf" in cache:
         buf = cache["buf"]
@@ -213,12 +270,13 @@ def reroot(gltf, bone, at_time=None):
         shift = [tuple(-c for c in p0)] * len(times)
 
     children = nodes[root].get("children", [])
+    times_acc = append_accessor(gltf, times, "SCALAR", cache)
     for child in children:
         tr = tracks.get((child, "translation"))
         base = [(_sample(tr[0], tr[1], tr[2], t, "translation") if tr else
                  tuple(nodes[child].get("translation", (0.0, 0.0, 0.0)))) for t in times]
         values = [tuple(a + b for a, b in zip(v, d)) for v, d in zip(base, shift)]
-        sampler = {"input": append_accessor(gltf, times, "SCALAR", cache),
+        sampler = {"input": times_acc,
                    "output": append_accessor(gltf, values, "VEC3", cache), "interpolation": "LINEAR"}
         anim["samplers"].append(sampler)
         index = len(anim["samplers"]) - 1
@@ -229,6 +287,7 @@ def reroot(gltf, bone, at_time=None):
         else:
             anim["channels"].append({"sampler": index, "target": {"node": child, "path": "translation"}})
     _drop_unused_samplers(anim)
+    compact(gltf, cache)
     _flush(gltf, cache)
     moved = [math.sqrt(sum(c * c for c in d)) for d in shift]
     return {"bone": bone, "mode": "every frame" if at_time is None else "at %.3f s" % at_time,

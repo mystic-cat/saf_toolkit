@@ -1,7 +1,7 @@
 bl_info = {
     "name": "Stellar Scene Forge",
     "author": "Mystic_Cat",
-    "version": (2, 3, 0),
+    "version": (2, 4, 0),
     "blender": (3, 6, 0),
     "location": "View3D > Sidebar > Scene Forge",
     "description": "Author Starfield animations for OSF Animation: race rigs and VCO bodies, OSF-ready glTF clips.",
@@ -17,7 +17,7 @@ from bpy.app.handlers import persistent
 # Load (or, after a reinstall in the same Blender session, reload) every part in
 # dependency order. Without the reload Blender keeps the previous version's parts in
 # memory and a reinstall fails until Blender is restarted.
-_PARTS = ("clipfix", "contact", "ba2", "rigbuild", "vco", "utils", "vco_import", "operators", "ui")
+_PARTS = ("clipfix", "contact", "retarget", "ba2", "rigbuild", "vco", "utils", "vco_import", "operators", "ui")
 for _part in _PARTS:
     _full = f"{__name__}.{_part}"
     if _full in sys.modules:
@@ -27,6 +27,7 @@ for _part in _PARTS:
 
 from . import clipfix  # noqa: E402
 from . import contact  # noqa: E402
+from . import retarget  # noqa: E402
 from . import ba2  # noqa: E402
 from . import rigbuild  # noqa: E402
 from . import vco  # noqa: E402
@@ -69,6 +70,7 @@ classes = (
     SSF_AddonPreferences,
     operators.SSF_OT_ImportModel,
     operators.SSF_OT_ImportVcoBody,
+    operators.SSF_OT_ConvertClipsToVco,
     operators.SSF_OT_ExportClip,
     operators.SSF_OT_OpenExportFolder,
     ui.SSF_PT_Panel,

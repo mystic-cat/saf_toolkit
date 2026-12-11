@@ -8,6 +8,7 @@ import mathutils
 
 from . import clipfix
 from . import contact
+from . import retarget
 from . import utils
 from . import vco_import
 
@@ -94,6 +95,72 @@ def import_vco(op, context, body_key):
     note = f" ({len(info['unknown_groups'])} vertex groups without a bone, see the bone report)" if info["unknown_groups"] else ""
     op.report({'INFO'}, f"Imported {info['label']} {info['version']}: {info['bones']} bones{note}")
     return {'FINISHED'}
+
+
+class SSF_OT_ConvertClipsToVco(bpy.types.Operator):
+    """Convert OSF clips made on the SFF Body to a VCO body: same movement, VCO's rest pose and bone lengths. Writes <name>_vco.gltf next to each clip; the originals are not changed"""
+    bl_idname = "scene_forge.convert_clips_to_vco"
+    bl_label = "Convert Clips to VCO"
+    bl_options = {'REGISTER'}
+
+    filter_glob: bpy.props.StringProperty(default="*.gltf", options={'HIDDEN'})
+    files: bpy.props.CollectionProperty(type=bpy.types.OperatorFileListElement, options={'HIDDEN', 'SKIP_SAVE'})
+    directory: bpy.props.StringProperty(subtype='DIR_PATH', options={'HIDDEN', 'SKIP_SAVE'})
+    body: bpy.props.EnumProperty(
+        name="Body",
+        items=[('VCO_F', "VCO Female", "For female clips"),
+               ('VCO_M', "VCO Male", "For male clips"),
+               ('VCO_M_ERECT', "VCO Male (erect)", "For male clips (same skeleton as VCO Male)")],
+        default='VCO_F')
+    suffix: bpy.props.StringProperty(name="Name Suffix", default="_vco",
+                                      description="Added to each converted clip's file name")
+
+    def invoke(self, context, event):
+        context.window_manager.fileselect_add(self)
+        return {'RUNNING_MODAL'}
+
+    def draw(self, context):
+        self.layout.prop(self, "body")
+        self.layout.prop(self, "suffix")
+
+    def execute(self, context):
+        names = [f.name for f in self.files if f.name.lower().endswith(".gltf")]
+        if not names:
+            self.report({'WARNING'}, "Pick one or more .gltf clips.")
+            return {'CANCELLED'}
+        prefs = utils.get_prefs(context)
+        try:
+            built = vco_import.build_rig(
+                self.body,
+                vco_folder=bpy.path.abspath(prefs.vco_folder) if prefs and prefs.vco_folder else "",
+                cache_root=bpy.path.abspath(prefs.cache_folder) if prefs and prefs.cache_folder else "",
+                game_data=bpy.path.abspath(prefs.game_data_folder) if prefs and prefs.game_data_folder else "")
+        except vco_import.ImportProblem as err:
+            self.report({'ERROR'}, str(err))
+            return {'CANCELLED'}
+        done, failed = [], []
+        for name in names:
+            src = os.path.join(self.directory, name)
+            stem = os.path.splitext(name)[0]
+            if self.suffix and stem.endswith(self.suffix):
+                failed.append(f"{name}: already converted")
+                continue
+            dst = os.path.join(self.directory, stem + self.suffix + ".gltf")
+            if os.path.normcase(os.path.abspath(dst)) == os.path.normcase(os.path.abspath(src)):
+                failed.append(f"{name}: the suffix is empty, which would overwrite it")
+                continue
+            try:
+                retarget.retarget_file(src, dst, built["rig_path"], contact)
+                done.append(os.path.basename(dst))
+            except (retarget.RetargetError, contact.ContactError, OSError, ValueError, KeyError) as err:
+                failed.append(f"{name}: {err}")
+        msg = f"Converted {len(done)} clip(s) to {built['label']} {built['version']}"
+        if failed:
+            msg += "; not converted: " + "; ".join(failed)
+            self.report({'WARNING'}, msg)
+        else:
+            self.report({'INFO'}, msg)
+        return {'FINISHED'} if done else {'CANCELLED'}
 
 
 class SSF_OT_ExportClip(bpy.types.Operator):

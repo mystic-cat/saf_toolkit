@@ -93,8 +93,11 @@ def tidy_helper_bones(context, rig, meshes):
     return hidden
 
 
-def import_vco_body(context, body_key, vco_folder="", cache_root="", game_data=""):
-    """Import the body; returns (top object, armature, meshes, info dict)."""
+def build_rig(body_key, vco_folder="", cache_root="", game_data=""):
+    """Unpack the body's files and write its rig glTF (game names, template layout).
+
+    Returns a dict: rig_path, cache_dir, label, version, folder, nif_paths, face_bones.
+    """
     if body_key not in vco.BODIES:
         raise ImportProblem(f"Unknown body {body_key}")
     gb = geometry_bridge()
@@ -105,13 +108,8 @@ def import_vco_body(context, body_key, vco_folder="", cache_root="", game_data="
     except (vco.VcoError, OSError) as err:
         raise ImportProblem(str(err))
     label = vco.BODIES[body_key][0]
-    version = vco.version_label(folder)
-
-    if context.active_object and context.active_object.mode != 'OBJECT':
-        bpy.ops.object.mode_set(mode='OBJECT')
-
-    # 1. The rig.
     converter = importlib.import_module(gb + ".MeshConverter")
+
     def read_skeleton(path):
         raw = converter.ImportNifAsJson(path, False, os.path.join(cache_dir, "havok_debug.txt"))
         if not raw:
@@ -127,7 +125,21 @@ def import_vco_body(context, body_key, vco_folder="", cache_root="", game_data="
     rig_path = os.path.join(cache_dir, f"rig_{body_key.lower()}.gltf")
     with open(rig_path, "w", encoding="utf-8") as fh:
         json.dump(rig_gltf, fh)
+    return {"rig_path": rig_path, "cache_dir": cache_dir, "label": label, "version": vco.version_label(folder),
+            "folder": folder, "nif_paths": nif_paths, "face_bones": face_bones}
 
+
+def import_vco_body(context, body_key, vco_folder="", cache_root="", game_data=""):
+    """Import the body; returns (top object, armature, meshes, info dict)."""
+    built = build_rig(body_key, vco_folder, cache_root, game_data)
+    rig_path, cache_dir, label = built["rig_path"], built["cache_dir"], built["label"]
+    version, folder, nif_paths, face_bones = built["version"], built["folder"], built["nif_paths"], built["face_bones"]
+    gb = geometry_bridge()
+
+    if context.active_object and context.active_object.mode != 'OBJECT':
+        bpy.ops.object.mode_set(mode='OBJECT')
+
+    # 1. The rig (written by build_rig).
     before = set(bpy.data.objects)
     bpy.ops.import_scene.gltf(filepath=rig_path, guess_original_bind_pose=False, bone_heuristic='BLENDER')
     rig_objs = [o for o in bpy.data.objects if o not in before]
