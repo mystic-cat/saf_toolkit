@@ -1,102 +1,119 @@
 bl_info = {
-    "name": "SAF Toolkit",
-    "author": "Your Name",
-    "version": (1, 7, 7),
-    "blender": (3, 0, 0),
-    "location": "View3D > Sidebar > SAF Toolkit",
-    "description": "Automates hierarchy cleanup, GLTF export, JSON updating, and model importing for SAF.",
+    "name": "Stellar Scene Forge",
+    "author": "Mystic_Cat",
+    "version": (2, 0, 0),
+    "blender": (3, 6, 0),
+    "location": "View3D > Sidebar > Scene Forge",
+    "description": "Author Starfield animations for OSF Animation: import race rigs, export OSF-ready glTF clips.",
     "category": "Animation",
 }
 
-import bpy
-
 if "bpy" in locals():
     import importlib
-    if "utils" in locals():
-        importlib.reload(utils)
-    if "operators" in locals():
-        importlib.reload(operators)
-    if "ui" in locals():
-        importlib.reload(ui)
+    importlib.reload(clipfix)
+    importlib.reload(utils)
+    importlib.reload(operators)
+    importlib.reload(ui)
 
+import bpy
+from bpy.app.handlers import persistent
+
+from . import clipfix
 from . import utils
 from . import operators
 from . import ui
 
 classes = (
-    operators.SAF_OT_ImportModel,
-    operators.SAF_OT_CleanAndExport,
-    operators.SAF_OT_GenerateJSON,
-    operators.SAF_OT_OpenExportFolder,
-    operators.SAF_OT_OpenSkeletonsFolder,
-    ui.SAF_PT_Panel,
+    operators.SSF_OT_ImportModel,
+    operators.SSF_OT_ExportClip,
+    operators.SSF_OT_OpenExportFolder,
+    ui.SSF_PT_Panel,
 )
+
+# Text settings SAF Toolkit stored on each scene, and where they now live.
+# (Its drop-down choices are stored as numbers that no longer mean anything, so they are not carried.)
+OLD_SCENE_SETTINGS = (
+    ("saf_custom_export_path", "ssf_custom_export_path"),
+    ("saf_export_filename", "ssf_export_filename"),
+)
+MIGRATED_KEY = "ssf_migrated_from_saf"
+
+
+def migrate_scene(scene):
+    """Copy SAF Toolkit's text settings onto the new ones, once per scene. Returns the count copied."""
+    if scene.get(MIGRATED_KEY):
+        return 0
+    copied = 0
+    for old_key, new_attr in OLD_SCENE_SETTINGS:
+        value = scene.get(old_key)
+        if isinstance(value, str) and value.strip():
+            setattr(scene, new_attr, value)
+            copied += 1
+    scene[MIGRATED_KEY] = 1
+    return copied
+
+
+@persistent
+def _on_load(_dummy):
+    for scene in bpy.data.scenes:
+        if any(old_key in scene for old_key, _ in OLD_SCENE_SETTINGS):
+            migrate_scene(scene)
+
 
 def register():
     for cls in classes:
         bpy.utils.register_class(cls)
-        
-    bpy.types.Scene.saf_selected_race = bpy.props.EnumProperty(
+
+    bpy.types.Scene.ssf_selected_race = bpy.props.EnumProperty(
         name="Race",
-        description="Select the Race category folder from the plugin templates directory",
+        description="Select the Race category folder from the add-on's templates folder",
         items=utils.get_race_items
     )
-    
-    bpy.types.Scene.saf_selected_subfolder = bpy.props.EnumProperty(
+    bpy.types.Scene.ssf_selected_subfolder = bpy.props.EnumProperty(
         name="Variant",
         description="Select the sub-variant (e.g., Male/Female)",
         items=utils.get_subfolder_items
     )
-    
-    bpy.types.Scene.saf_selected_model = bpy.props.EnumProperty(
+    bpy.types.Scene.ssf_selected_model = bpy.props.EnumProperty(
         name="Model",
         description="Select the specific .gltf skeleton/mesh to import into the scene",
         items=utils.get_model_items
     )
-
-    bpy.types.Scene.saf_export_target = bpy.props.EnumProperty(
+    bpy.types.Scene.ssf_export_target = bpy.props.EnumProperty(
         name="Target Actor",
-        description="Select the top-level 'Root' object in your scene that you want to export. (Must be an object with no parent)",
+        description="The top-level object of the actor to export (an object with no parent)",
         items=utils.get_scene_root_objects
     )
-
-    bpy.types.Scene.saf_custom_export_path = bpy.props.StringProperty(
+    bpy.types.Scene.ssf_custom_export_path = bpy.props.StringProperty(
         name="Export Path",
-        description="Leave blank to export to the .blend file's directory, or click the folder icon to select a specific path",
+        description="Leave blank to export next to the .blend file, or pick a folder",
         default="",
-        subtype='DIR_PATH' 
+        subtype='DIR_PATH'
     )
-
-    bpy.types.Scene.saf_export_filename = bpy.props.StringProperty(
-        name="GLTF Name",
-        description="Type the desired name for your exported animation file (e.g., X_HeatleechNursing1)",
+    bpy.types.Scene.ssf_export_filename = bpy.props.StringProperty(
+        name="Clip Name",
+        description="File name for the exported clip (e.g., xenogrub_mate_f_1)",
         default="MyAnimation"
     )
-    
-    bpy.types.Scene.saf_json_dropdown = bpy.props.EnumProperty(
-        name="Dictionary",
-        description="Select a Race Dictionary from the skeletons folder",
-        items=utils.get_skeleton_items
-    )
-    
-    bpy.types.Scene.saf_json_filename = bpy.props.StringProperty(
-        name="New Name",
-        description="Type the name of the new Race Dictionary to create. It will be saved directly into the plugin's 'skeletons' folder.",
-        default="NewRaceName"
-    )
+
+    if _on_load not in bpy.app.handlers.load_post:
+        bpy.app.handlers.load_post.append(_on_load)
+
 
 def unregister():
+    if _on_load in bpy.app.handlers.load_post:
+        bpy.app.handlers.load_post.remove(_on_load)
+
     for cls in reversed(classes):
         bpy.utils.unregister_class(cls)
-        
-    del bpy.types.Scene.saf_custom_export_path
-    del bpy.types.Scene.saf_export_filename
-    del bpy.types.Scene.saf_json_filename
-    del bpy.types.Scene.saf_json_dropdown
-    del bpy.types.Scene.saf_selected_race
-    del bpy.types.Scene.saf_selected_subfolder
-    del bpy.types.Scene.saf_selected_model
-    del bpy.types.Scene.saf_export_target
+
+    del bpy.types.Scene.ssf_custom_export_path
+    del bpy.types.Scene.ssf_export_filename
+    del bpy.types.Scene.ssf_selected_race
+    del bpy.types.Scene.ssf_selected_subfolder
+    del bpy.types.Scene.ssf_selected_model
+    del bpy.types.Scene.ssf_export_target
+
 
 if __name__ == "__main__":
     register()

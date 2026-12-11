@@ -1,28 +1,27 @@
-import bpy
-import re
 import os
+
+import bpy
+
+# Custom property stamped on an imported template's top node: the race it came from.
+RACE_KEY = "ssf_race"
+# Written by SAF Toolkit before the rename; still read so old .blend files keep working.
+OLD_RACE_KEY = "saf_race"
+
 
 def get_templates_dir():
     return os.path.join(os.path.dirname(__file__), "templates")
 
-def get_skeletons_dir():
-    dir_path = os.path.join(os.path.dirname(__file__), "skeletons")
-    if not os.path.exists(dir_path):
-        os.makedirs(dir_path)
-    return dir_path
 
-def get_skeleton_items(self, context):
-    items = []
-    skel_dir = get_skeletons_dir()
-    
-    if os.path.exists(skel_dir):
-        for f in os.listdir(skel_dir):
-            if f.lower().endswith(".json"):
-                display_name = os.path.splitext(f)[0]
-                items.append((display_name, display_name, f"Update {display_name}.json"))
-                
-    items.append(("CREATE_NEW", "-- Create New --", "Create a new JSON dictionary"))
-    return items
+def get_race_stamp(obj):
+    """The race stamped on a top node, from either add-on name, or ''."""
+    if obj is None:
+        return ""
+    if RACE_KEY in obj:
+        return str(obj[RACE_KEY])
+    if OLD_RACE_KEY in obj:
+        return str(obj[OLD_RACE_KEY])
+    return ""
+
 
 def get_scene_root_objects(self, context):
     items = []
@@ -33,49 +32,60 @@ def get_scene_root_objects(self, context):
         items.append(("NONE", "No Roots Found", "There are no objects in the scene"))
     return items
 
+
 def get_race_items(self, context):
     items = []
     templates_dir = get_templates_dir()
     if os.path.exists(templates_dir):
-        for d in os.listdir(templates_dir):
+        for d in sorted(os.listdir(templates_dir)):
             if os.path.isdir(os.path.join(templates_dir, d)):
                 items.append((d, d, f"Select {d} Race"))
     if not items:
         items.append(("NONE", "No Races Found", "Add folders to the templates directory"))
     return items
 
+
 def get_subfolder_items(self, context):
     items = []
-    race = context.scene.saf_selected_race
+    race = context.scene.ssf_selected_race
     if race and race != "NONE":
         race_dir = os.path.join(get_templates_dir(), race)
         if os.path.exists(race_dir):
-            for d in os.listdir(race_dir):
+            for d in sorted(os.listdir(race_dir)):
                 if os.path.isdir(os.path.join(race_dir, d)):
                     items.append((d, d, f"Select {d} variant"))
     if not items:
         items.append(("NONE", "None", "No subfolders found"))
     return items
 
+
 def get_model_items(self, context):
     items = []
-    race = context.scene.saf_selected_race
-    subfolder = context.scene.saf_selected_subfolder
-    
+    race = context.scene.ssf_selected_race
+    subfolder = context.scene.ssf_selected_subfolder
+
     if race and race != "NONE":
         target_dir = os.path.join(get_templates_dir(), race)
         if subfolder and subfolder != "NONE" and os.path.isdir(os.path.join(target_dir, subfolder)):
             target_dir = os.path.join(target_dir, subfolder)
-            
+
         if os.path.exists(target_dir):
-            for f in os.listdir(target_dir):
+            for f in sorted(os.listdir(target_dir)):
                 if f.lower().endswith((".gltf", ".glb")):
                     display_name = os.path.splitext(f)[0]
                     items.append((f, display_name, f"Import {display_name}"))
-                    
+
     if not items:
         items.append(("NONE", "No Models Found", "Add .gltf files to this folder"))
     return items
+
+
+def race_has_subfolders(race):
+    race_dir = os.path.join(get_templates_dir(), race or "")
+    if not os.path.isdir(race_dir):
+        return False
+    return any(os.path.isdir(os.path.join(race_dir, d)) for d in os.listdir(race_dir))
+
 
 def find_armature_in_hierarchy(obj):
     if obj.type == 'ARMATURE':
@@ -86,17 +96,19 @@ def find_armature_in_hierarchy(obj):
             return result
     return None
 
-def prepare_and_select_hierarchy(obj):
-    """
-    Recursively selects the hierarchy and skips geometry (MESH).
-    We no longer manipulate animation data here, as that breaks NLA tracks and poses.
-    """
-    # 1. Select the object ONLY if it's not geometry
-    if obj.type != 'MESH':
-        obj.select_set(True)
-    else:
-        obj.select_set(False)
 
-    # 2. Recurse through children
+def prepare_and_select_hierarchy(obj):
+    """Select the hierarchy under obj, skipping geometry (MESH)."""
+    obj.select_set(obj.type != 'MESH')
     for child in obj.children:
         prepare_and_select_hierarchy(child)
+
+
+def resolve_export_dir(scene):
+    """(folder, problem). Folder is the custom path, else the .blend's folder."""
+    custom_path = scene.ssf_custom_export_path.strip()
+    if custom_path:
+        return bpy.path.abspath(custom_path), ""
+    if not bpy.data.filepath:
+        return "", "Save your .blend file first, or set an Export Path."
+    return os.path.dirname(bpy.data.filepath), ""

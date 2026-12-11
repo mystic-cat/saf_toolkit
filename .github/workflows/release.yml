@@ -1,4 +1,4 @@
-name: Build and Release SAF Toolkit
+name: Build and Release Stellar Scene Forge
 
 on:
   push:
@@ -61,22 +61,22 @@ jobs:
       - name: Build Blender Compliant ZIP
         run: |
           # Blender prefers add-ons to be inside a parent folder within the ZIP.
-          mkdir saf_toolkit
-          
-          # Copy only the necessary files
-          cp *.py saf_toolkit/
-          cp README.md saf_toolkit/ 2>/dev/null || true
-          cp -r templates saf_toolkit/ 2>/dev/null || true
-          cp -r skeletons saf_toolkit/ 2>/dev/null || true
-          cp -r libraries saf_toolkit/ 2>/dev/null || true
-          
+          # The folder name is the add-on's id in Blender: keep it "scene_forge".
+          mkdir scene_forge
+
+          # Copy only the necessary files (tests/ and reference/ are not shipped)
+          cp *.py scene_forge/
+          cp README.md LICENSE scene_forge/ 2>/dev/null || true
+          cp -r templates scene_forge/ 2>/dev/null || true
+          cp -r libraries scene_forge/ 2>/dev/null || true
+
           # Zip the folder
-          zip -r saf_toolkit.zip saf_toolkit/
+          zip -r stellar_scene_forge.zip scene_forge/
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.get_version.outputs.VERSION }}
-          name: "SAF Toolkit ${{ steps.get_version.outputs.VERSION }}"
-          files: saf_toolkit.zip
+          name: "Stellar Scene Forge ${{ steps.get_version.outputs.VERSION }}"
+          files: stellar_scene_forge.zip
           generate_release_notes: true
