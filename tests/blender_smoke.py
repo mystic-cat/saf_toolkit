@@ -152,6 +152,20 @@ def main():
     addon.unregister()
     check("unregister", not hasattr(bpy.types.Scene, "ssf_export_target"))
 
+    # Reinstall in the same session over an older version (his 12-11 error): an old
+    # operators module without the newer classes is still in memory.
+    import types
+    stale = types.ModuleType("scene_forge.operators")
+    sys.modules["scene_forge.operators"] = stale
+    try:
+        again = load_addon()
+        again.register()
+        check("reinstall over a stale old version", hasattr(bpy.ops.scene_forge, "import_vco_body")
+              and hasattr(again.operators, "SSF_OT_ImportVcoBody"))
+        again.unregister()
+    except Exception as err:
+        check("reinstall over a stale old version", False, err)
+
 
 try:
     main()

@@ -105,6 +105,19 @@ class RigTests(unittest.TestCase):
         for got, want in zip(q, [0.0, 0.0, math.sqrt(0.5), math.sqrt(0.5)]):
             self.assertAlmostEqual(got, want)
 
+    def test_merge_face_bones(self):
+        main = self.skeleton()
+        extra = self.skeleton()
+        com_extra = extra["children"][0]["children"][0]
+        com_extra["children"].append(node("faceBone_Jaw", translate(0, 0.1, 1.5), [node("faceBone_JawTip", translate(0, 0.2, 1.5))]))
+        com_extra["children"][0]["matrix"] = translate(9, 9, 9)  # a shared bone placed differently
+        added = rigbuild.merge_bones(main, extra, "faceBone_")
+        self.assertEqual(added, 2)
+        names = rigbuild.bone_names(main)
+        self.assertIn("faceBone_JawTip", names)
+        forearm = rigbuild._find(main, "L_Forearm")
+        self.assertEqual(forearm["matrix"][0][3], 0.2)  # main keeps its own transforms
+
     def test_duplicate_names_refused(self):
         sk = self.skeleton()
         sk["children"][0]["children"].append(node("COM", translate(0, 0, 0)))
@@ -132,20 +145,36 @@ class VcoTests(unittest.TestCase):
             install = os.path.join(d, "vco")
             os.makedirs(os.path.join(install, *vco.SKEL_DIR.split("/"), "female"))
             open(os.path.join(install, vco.ESM), "wb").close()
-            with open(os.path.join(install, *vco.SKEL_DIR.split("/"), "female", "skeleton.nif"), "wb") as fh:
-                fh.write(b"skeleton")
+            for name in ("skeleton.nif", "skeleton_facebones.nif"):
+                with open(os.path.join(install, *vco.SKEL_DIR.split("/"), "female", name), "wb") as fh:
+                    fh.write(b"skeleton")
             ref = b"aaaaaaaaaaaaaaaaaaaa\\bbbbbbbbbbbbbbbbbbbb"
+            head_ref = b"cccccccccccccccccccc\\dddddddddddddddddddd"
             write_ba2(os.path.join(install, "VitruvianCharacterOverhaul - Main01.ba2"), [
                 (f"{vco.BODY_DIR}/naked_f.nif", b"nif " + ref, True),
                 (f"{vco.HANDS_DIR}/hands_3rd_f.nif", b"hands " + ref, False),
                 ("geometries/aaaaaaaaaaaaaaaaaaaa/bbbbbbbbbbbbbbbbbbbb.mesh", b"mesh", True),
             ])
+            data = os.path.join(d, "Data")
+            os.makedirs(data)
+            write_ba2(os.path.join(data, "Starfield - Meshes01.ba2"), [
+                (f"{vco.HEAD_DIR}/female/femalehead_facebones.nif", b"head " + head_ref, True),
+                ("geometries/cccccccccccccccccccc/dddddddddddddddddddd.mesh", b"old head mesh", False),
+            ])
+            write_ba2(os.path.join(data, "Starfield - MeshesPatch.ba2"), [
+                ("geometries/cccccccccccccccccccc/dddddddddddddddddddd.mesh", b"patched head mesh", False),
+            ])
+            write_ba2(os.path.join(data, "Starfield - LODMeshes.ba2"), [("x.nif", b"lod", False)])
             self.assertTrue(vco.is_vco_folder(install))
-            cache, skel, nifs = vco.unpack(install, "VCO_F", os.path.join(d, "cache"))
-            self.assertTrue(os.path.isfile(skel))
-            self.assertEqual(len(nifs), 2)
+            self.assertEqual(vco.find_game_data(data), data)
+            self.assertNotIn("LODMeshes", " ".join(vco.game_archives(data)))
+            cache, skel, face, nifs = vco.unpack(install, "VCO_F", os.path.join(d, "cache"), data)
+            self.assertTrue(os.path.isfile(skel) and os.path.isfile(face))
+            self.assertEqual(len(nifs), 3)
             self.assertTrue(os.path.isfile(os.path.join(cache, "geometries", "aaaaaaaaaaaaaaaaaaaa",
                                                         "bbbbbbbbbbbbbbbbbbbb.mesh")))
+            with open(os.path.join(cache, "geometries", "cccccccccccccccccccc", "dddddddddddddddddddd.mesh"), "rb") as fh:
+                self.assertEqual(fh.read(), b"patched head mesh")  # the patch archive wins
 
     def test_missing_install_named(self):
         with tempfile.TemporaryDirectory() as d:

@@ -1,35 +1,38 @@
 bl_info = {
     "name": "Stellar Scene Forge",
     "author": "Mystic_Cat",
-    "version": (2, 1, 0),
+    "version": (2, 2, 0),
     "blender": (3, 6, 0),
     "location": "View3D > Sidebar > Scene Forge",
     "description": "Author Starfield animations for OSF Animation: race rigs and VCO bodies, OSF-ready glTF clips.",
     "category": "Animation",
 }
 
-if "bpy" in locals():
-    import importlib
-    importlib.reload(clipfix)
-    importlib.reload(ba2)
-    importlib.reload(rigbuild)
-    importlib.reload(vco)
-    importlib.reload(utils)
-    importlib.reload(vco_import)
-    importlib.reload(operators)
-    importlib.reload(ui)
+import importlib
+import sys
 
 import bpy
 from bpy.app.handlers import persistent
 
-from . import clipfix
-from . import ba2
-from . import rigbuild
-from . import vco
-from . import utils
-from . import vco_import
-from . import operators
-from . import ui
+# Load (or, after a reinstall in the same Blender session, reload) every part in
+# dependency order. Without the reload Blender keeps the previous version's parts in
+# memory and a reinstall fails until Blender is restarted.
+_PARTS = ("clipfix", "ba2", "rigbuild", "vco", "utils", "vco_import", "operators", "ui")
+for _part in _PARTS:
+    _full = f"{__name__}.{_part}"
+    if _full in sys.modules:
+        importlib.reload(sys.modules[_full])
+    else:
+        importlib.import_module(_full)
+
+from . import clipfix  # noqa: E402
+from . import ba2  # noqa: E402
+from . import rigbuild  # noqa: E402
+from . import vco  # noqa: E402
+from . import utils  # noqa: E402
+from . import vco_import  # noqa: E402
+from . import operators  # noqa: E402
+from . import ui  # noqa: E402
 
 class SSF_AddonPreferences(bpy.types.AddonPreferences):
     bl_idname = __name__
@@ -37,6 +40,12 @@ class SSF_AddonPreferences(bpy.types.AddonPreferences):
     vco_folder: bpy.props.StringProperty(
         name="VCO Folder",
         description="Folder holding VitruvianCharacterOverhaul.esm and its archives. Blank = find it (Vortex staging, then the game's Data folder)",
+        default="",
+        subtype='DIR_PATH'
+    )
+    game_data_folder: bpy.props.StringProperty(
+        name="Starfield Data Folder",
+        description="The game's Data folder (the head is the game's own mesh). Blank = the usual Steam folder",
         default="",
         subtype='DIR_PATH'
     )
@@ -50,6 +59,7 @@ class SSF_AddonPreferences(bpy.types.AddonPreferences):
     def draw(self, context):
         layout = self.layout
         layout.prop(self, "vco_folder")
+        layout.prop(self, "game_data_folder")
         layout.prop(self, "cache_folder")
         layout.label(text="VCO bodies are read from your own install and shown for posing only; nothing of VCO's is copied into the add-on or any pack.", icon='INFO')
 

@@ -64,6 +64,36 @@ def build_gltf(skeleton, scene_name="Skeleton"):
     }
 
 
+def merge_bones(main, extra, prefix):
+    """Copy every bone whose name starts with prefix from extra into main, under the
+    same-named parent. Bones main already has keep main's transforms. Returns the count added.
+    """
+    have = set(bone_names(main))
+    added = 0
+
+    def walk(node, parent_name):
+        nonlocal added
+        name = node.get("name", "")
+        if name.startswith(prefix) and name not in have:
+            parent = _find(main, parent_name)
+            if parent is None:
+                raise RigError(f"{name}: parent {parent_name} is not in the skeleton")
+            parent.setdefault("children", []).append(_copy_tree(node))
+            have.update(bone_names(node))
+            added += len(bone_names(node))
+            return
+        for child in node.get("children", []):
+            walk(child, name)
+    walk(extra, None)
+    return added
+
+
+def _copy_tree(node):
+    out = {k: v for k, v in node.items() if k != "children"}
+    out["children"] = [_copy_tree(c) for c in node.get("children", [])]
+    return out
+
+
 def bone_names(skeleton):
     out = []
 

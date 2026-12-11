@@ -21,7 +21,7 @@ def get_vco_body_items(self, context):
     if not _VCO_BODY_ITEMS:
         from . import vco
         _VCO_BODY_ITEMS.extend((key, label, f"Import {label} from your VCO install")
-                               for key, (label, _s, _n) in vco.BODIES.items())
+                               for key, (label, *_rest) in vco.BODIES.items())
     return _VCO_BODY_ITEMS
 
 

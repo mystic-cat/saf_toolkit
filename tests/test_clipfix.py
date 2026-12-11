@@ -32,10 +32,11 @@ def make_gltf():
 
 def physics_gltf():
     return {
-        "nodes": [{"name": "Root"}, {"name": "C_Spine"}, {"name": "TF_Belly"}, {"name": "TF_Butt_L"}],
-        "animations": [{"name": "Body", "samplers": [{"input": 0, "output": i} for i in range(4)],
+        "nodes": [{"name": "Root"}, {"name": "C_Spine"}, {"name": "TF_Belly"}, {"name": "TF_Butt_L"},
+                  {"name": "faceBone_Jaw"}],
+        "animations": [{"name": "Body", "samplers": [{"input": 0, "output": i} for i in range(5)],
                         "channels": [{"sampler": i, "target": {"node": n, "path": "rotation"}}
-                                     for i, n in enumerate((1, 2, 3, 1))]}],
+                                     for i, n in enumerate((1, 2, 3, 1, 4))]}],
     }
 
 
@@ -43,7 +44,7 @@ class PhysicsTests(unittest.TestCase):
     def test_unkeyed_physics_channels_dropped(self):
         g = physics_gltf()
         removed = clipfix.drop_unkeyed_physics(g, {"C_Spine"})
-        self.assertEqual(removed, 2)
+        self.assertEqual(removed, 3)
         anim = g["animations"][0]
         self.assertEqual([g["nodes"][c["target"]["node"]]["name"] for c in anim["channels"]], ["C_Spine", "C_Spine"])
         self.assertEqual([c["sampler"] for c in anim["channels"]], [0, 1])
@@ -51,10 +52,11 @@ class PhysicsTests(unittest.TestCase):
 
     def test_keyed_physics_bone_kept(self):
         g = physics_gltf()
-        self.assertEqual(clipfix.drop_unkeyed_physics(g, {"TF_Belly"}), 1)
+        self.assertEqual(clipfix.drop_unkeyed_physics(g, {"TF_Belly", "faceBone_Jaw"}), 1)
         names = [g["nodes"][c["target"]["node"]]["name"] for c in g["animations"][0]["channels"]]
         self.assertIn("TF_Belly", names)
         self.assertNotIn("TF_Butt_L", names)
+        self.assertIn("faceBone_Jaw", names)
 
 
 class FixTests(unittest.TestCase):

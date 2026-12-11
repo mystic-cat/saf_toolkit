@@ -65,15 +65,17 @@ def fix_gltf_data(gltf, prefer=None, drop_prefix=None):
     }
 
 
-PHYSICS_PREFIX = "TF_"
+# Bones a clip leaves alone unless the author keyed them: VCO's TFPhysics springs, and
+# the face bones (the game drives expressions; the FF pack's clips carry no face channels).
+UNDRIVEN_PREFIXES = ("TF_", "faceBone_")
 
 
 def drop_unkeyed_physics(gltf, keyed_names):
-    """Remove channels driving physics bones (TF_*) the author did not key.
+    """Remove channels driving physics (TF_*) and face (faceBone_*) bones the author did not key.
 
     Blender's forced sampling writes a channel for every bone, which would hold the
-    physics bones (VCO's TFPhysics springs) at rest for the whole scene. Returns the
-    number of channels removed. Unused samplers are dropped and the rest renumbered.
+    physics springs and the face at rest for the whole scene. Returns the number of
+    channels removed. Unused samplers are dropped and the rest renumbered.
     """
     nodes = gltf.get("nodes") or []
     removed = 0
@@ -82,7 +84,7 @@ def drop_unkeyed_physics(gltf, keyed_names):
         for channel in anim.get("channels", []):
             index = channel.get("target", {}).get("node")
             name = nodes[index].get("name", "") if index is not None and index < len(nodes) else ""
-            if name.startswith(PHYSICS_PREFIX) and name not in keyed_names:
+            if name.startswith(UNDRIVEN_PREFIXES) and name not in keyed_names:
                 removed += 1
                 continue
             keep.append(channel)

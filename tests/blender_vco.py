@@ -74,7 +74,7 @@ def main():
         tops = [o for o in new if o.parent is None]
         rigs = [o for o in new if o.type == 'ARMATURE']
         meshes = [o for o in new if o.type == 'MESH']
-        check(f"{key} one top, one rig, two meshes", len(tops) == 1 and len(rigs) == 1 and len(meshes) == 2,
+        check(f"{key} one top, one rig, body hands head", len(tops) == 1 and len(rigs) == 1 and len(meshes) == 3,
               (len(tops), len(rigs), len(meshes)))
         if not (tops and rigs and meshes):
             continue
@@ -86,6 +86,9 @@ def main():
               and not any(n.endswith((".L", ".R")) for n in names), len(names))
         unbound = [g.name for m in meshes for g in m.vertex_groups if g.name not in names]
         check(f"{key} every vertex group has a bone", not unbound, unbound[:8])
+        face = [b for b in rig.data.bones if b.name.startswith("faceBone_")]
+        check(f"{key} face bones added, hidden", len(face) == 46 and all(not b.layers[0] for b in face)
+              and not rig.data.layers[2], len(face))
         tf = [b for b in rig.data.bones if b.name.startswith("TF_")]
         check(f"{key} physics bones on hidden layer", all(not b.layers[0] for b in tf) and not rig.data.layers[1], len(tf))
         text = bpy.data.texts.get(f"{top.name} bones")
@@ -111,6 +114,22 @@ def main():
         posed = [body.matrix_world @ v.co for v in body.evaluated_get(dg).data.vertices]
         moved = sum(1 for a, b in zip(rest, posed) if (a - b).length > 0.02)
         check(f"{key} body follows the arm ({upper})", moved > 300, moved)
+        # The head is attached: it follows the neck.
+        head = [m for m in meshes if "Head" in m.name][0]
+        hrest = [head.matrix_world @ v.co for v in head.evaluated_get(dg).data.vertices]
+        hz = [p.z for p in hrest]
+        head_bone_z = (rig.matrix_world @ rig.data.bones["C_Head"].head_local).z
+        check(f"{key} head mesh spans the head bone", min(hz) < head_bone_z < max(hz) and 0.25 < max(hz) - min(hz) < 0.5,
+              (round(min(hz), 3), round(head_bone_z, 3), round(max(hz), 3)))
+        npb = rig.pose.bones["C_Neck"]
+        npb.rotation_mode = 'XYZ'
+        npb.rotation_euler = (0.0, 0.0, 0.6)
+        bpy.context.view_layer.update()
+        dg.update()
+        hposed = [head.matrix_world @ v.co for v in head.evaluated_get(dg).data.vertices]
+        hmoved = sum(1 for a, b in zip(hrest, hposed) if (a - b).length > 0.02)
+        check(f"{key} head follows the neck", hmoved > 0.8 * len(hrest), (hmoved, len(hrest)))
+        npb.rotation_euler = (0.0, 0.0, 0.0)
         scene.frame_set(1)
 
         # Export: game names, Root without rotation, rest rotations equal the skeleton .nif's.
@@ -134,7 +153,9 @@ def main():
             own = re.sub(r"\.\d+", "", rig.animation_data.action.name)
             check(f"{key} own action first, no other actor's", anames[0] == own and not any(n.startswith("SSF_TMP_") for n in anames), anames)
             driven = {nodes[c["target"]["node"]].get("name", "") for c in clip["animations"][0]["channels"]}
-            check(f"{key} no channels on unkeyed TF_ bones", not any(n.startswith("TF_") for n in driven))
+            check(f"{key} no channels on unkeyed TF_ or face bones",
+                  not any(n.startswith(("TF_", "faceBone_")) for n in driven))
+            check(f"{key} clip carries the face bone nodes", sum(1 for n in cnames if n.startswith("faceBone_")) == 46)
             check(f"{key} body bones still driven", "C_Head" in driven and "L_Forearm" in driven)
             rig_path = [f for f in os.listdir(addon.vco_import.default_cache_root()) if f.startswith("vco-")]
             ref = None

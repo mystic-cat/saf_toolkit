@@ -68,7 +68,8 @@ class SSF_OT_ImportVcoBody(bpy.types.Operator):
             top, _rig, _meshes, info = vco_import.import_vco_body(
                 context, context.scene.ssf_vco_body,
                 vco_folder=bpy.path.abspath(prefs.vco_folder) if prefs and prefs.vco_folder else "",
-                cache_root=bpy.path.abspath(prefs.cache_folder) if prefs and prefs.cache_folder else "")
+                cache_root=bpy.path.abspath(prefs.cache_folder) if prefs and prefs.cache_folder else "",
+                game_data=bpy.path.abspath(prefs.game_data_folder) if prefs and prefs.game_data_folder else "")
         except vco_import.ImportProblem as err:
             self.report({'ERROR'}, str(err))
             return {'CANCELLED'}
@@ -127,7 +128,7 @@ class SSF_OT_ExportClip(bpy.types.Operator):
 
         note = ""
         if report.get("physics_channels_dropped"):
-            note += f" ({report['physics_channels_dropped']} unkeyed TF_ physics bone channels left out)"
+            note += f" ({report['physics_channels_dropped']} unkeyed physics and face bone channels left out)"
         if report["other_animations"]:
             note += f" ({len(report['other_animations'])} other action(s) in the file; OSF plays only '{report['first_animation']}')"
         self.report({'INFO'}, f"Exported OSF clip to {export_path}{note}")

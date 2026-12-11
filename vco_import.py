@@ -1,8 +1,8 @@
 """Import a VCO body (from the user's own VCO install) onto a posable rig.
 
 Route, proven 2026-12-11 in Blender 3.6 with VCO 3.1.3:
-1. vco.unpack copies skeleton.nif, the body and hands .nif and their .mesh files,
-   unchanged, into a local cache.
+1. vco.unpack copies skeleton.nif, skeleton_facebones.nif, the body and hands .nif
+   and their .mesh files (VCO), and the head (the game's own), unchanged, into a local cache.
 2. Starfield Geometry Bridge's MeshConverter reads skeleton.nif; rigbuild turns it
    into a skeleton glTF laid out like the bundled human template (game bone names,
    local transforms, Z-up turn on Root), which imports through the same glTF path
@@ -26,6 +26,8 @@ from . import vco
 
 GB_NAME = "Starfield Geometry Bridge"
 PHYSICS_PREFIX = "TF_"
+FACE_PREFIX = "faceBone_"
+FACE_LAYER = 2
 PHYSICS_LAYER = 1
 
 
@@ -50,14 +52,15 @@ def geometry_bridge():
     raise ImportProblem(f"The '{GB_NAME}' add-on is needed to import VCO bodies and is not installed.")
 
 
-def import_vco_body(context, body_key, vco_folder="", cache_root=""):
+def import_vco_body(context, body_key, vco_folder="", cache_root="", game_data=""):
     """Import the body; returns (top object, armature, meshes, info dict)."""
     if body_key not in vco.BODIES:
         raise ImportProblem(f"Unknown body {body_key}")
     gb = geometry_bridge()
     try:
         folder = vco.find_vco(vco_folder)
-        cache_dir, skel_path, nif_paths = vco.unpack(folder, body_key, cache_root or default_cache_root())
+        data = vco.find_game_data(game_data)
+        cache_dir, skel_path, face_path, nif_paths = vco.unpack(folder, body_key, cache_root or default_cache_root(), data)
     except (vco.VcoError, OSError) as err:
         raise ImportProblem(str(err))
     label = vco.BODIES[body_key][0]
@@ -68,11 +71,16 @@ def import_vco_body(context, body_key, vco_folder="", cache_root=""):
 
     # 1. The rig.
     converter = importlib.import_module(gb + ".MeshConverter")
-    raw = converter.ImportNifAsJson(skel_path, False, os.path.join(cache_dir, "havok_debug.txt"))
-    if not raw:
-        raise ImportProblem(f"{GB_NAME} could not read {skel_path}")
+    def read_skeleton(path):
+        raw = converter.ImportNifAsJson(path, False, os.path.join(cache_dir, "havok_debug.txt"))
+        if not raw:
+            raise ImportProblem(f"{GB_NAME} could not read {path}")
+        return json.loads(raw)
+
+    skeleton = read_skeleton(skel_path)
     try:
-        rig_gltf = rigbuild.build_gltf(json.loads(raw), scene_name=label)
+        face_bones = rigbuild.merge_bones(skeleton, read_skeleton(face_path), FACE_PREFIX)
+        rig_gltf = rigbuild.build_gltf(skeleton, scene_name=label)
     except rigbuild.RigError as err:
         raise ImportProblem(f"VCO skeleton: {err}")
     rig_path = os.path.join(cache_dir, f"rig_{body_key.lower()}.gltf")
@@ -122,7 +130,8 @@ def import_vco_body(context, body_key, vco_folder="", cache_root=""):
             m.matrix_world = world
             mod = m.modifiers.new("Armature", 'ARMATURE')
             mod.object = rig
-            m.name = f"{label} {'Hands' if 'hands' in os.path.basename(nif) else 'Body'}"
+            base = os.path.basename(nif).lower()
+            m.name = f"{label} {'Hands' if 'hands' in base else 'Head' if 'head' in base else 'Body'}"
             m.hide_select = True  # posing reference only: click the bones, not the skin
             meshes.append(m)
         for o in new:
@@ -141,14 +150,19 @@ def import_vco_body(context, body_key, vco_folder="", cache_root=""):
             bone.layers[PHYSICS_LAYER] = True
             bone.layers[0] = False
             physics += 1
+        elif bone.name.startswith(FACE_PREFIX):
+            bone.layers[FACE_LAYER] = True
+            bone.layers[0] = False
     rig.data.layers[PHYSICS_LAYER] = False
+    rig.data.layers[FACE_LAYER] = False
     top[utils.RACE_KEY] = "HumanRace"
     top["ssf_body"] = f"{label} {version}".strip()
     top.name = label.replace(" ", "").replace("(", "_").replace(")", "")
 
     info = {
         "label": label, "version": version, "folder": folder, "cache": cache_dir,
-        "bones": len(bone_names), "physics_bones": physics, "meshes": [m.name for m in meshes],
+        "bones": len(bone_names), "physics_bones": physics, "face_bones": face_bones,
+        "meshes": [m.name for m in meshes],
         "unknown_groups": sorted(unknown_groups),
     }
     _write_report(top.name, info, bone_names)
@@ -159,7 +173,9 @@ def _write_report(name, info, bone_names):
     """A text block comparing the VCO rig's bones with the bundled human template."""
     template = os.path.join(utils.get_templates_dir(), "Human", "Female", "SFF Body.gltf")
     lines = [f"{info['label']} {info['version']} bone report", f"VCO folder: {info['folder']}",
-             f"Bones: {info['bones']} ({info['physics_bones']} TF_ physics bones, on hidden bone layer 2)", ""]
+             f"Bones: {info['bones']} ({info['physics_bones']} TF_ physics bones on hidden bone layer 2, "
+             f"{info['face_bones']} faceBone_ bones on hidden bone layer 3)",
+             "Head: the game's own head mesh (VCO ships none). Face and physics bones get no clip channels unless keyed.", ""]
     if info["unknown_groups"]:
         lines.append("Vertex groups with no matching bone: " + ", ".join(info["unknown_groups"]))
         lines.append("")
