@@ -30,6 +30,9 @@ class SSF_OT_ImportModel(bpy.types.Operator):
             self.report({'WARNING'}, "Please select a valid Race and Model.")
             return {'CANCELLED'}
 
+        if filename.startswith(utils.VCO_MODEL_PREFIX):
+            return import_vco(self, context, filename[len(utils.VCO_MODEL_PREFIX):])
+
         target_dir = os.path.join(utils.get_templates_dir(), race)
         if subfolder and subfolder != "NONE" and os.path.isdir(os.path.join(target_dir, subfolder)):
             target_dir = os.path.join(target_dir, subfolder)
@@ -63,25 +66,30 @@ class SSF_OT_ImportVcoBody(bpy.types.Operator):
     bl_options = {'REGISTER', 'UNDO'}
 
     def execute(self, context):
-        prefs = utils.get_prefs(context)
-        try:
-            top, _rig, _meshes, info = vco_import.import_vco_body(
-                context, context.scene.ssf_vco_body,
-                vco_folder=bpy.path.abspath(prefs.vco_folder) if prefs and prefs.vco_folder else "",
-                cache_root=bpy.path.abspath(prefs.cache_folder) if prefs and prefs.cache_folder else "",
-                game_data=bpy.path.abspath(prefs.game_data_folder) if prefs and prefs.game_data_folder else "")
-        except vco_import.ImportProblem as err:
-            self.report({'ERROR'}, str(err))
-            return {'CANCELLED'}
-        for obj in context.view_layer.objects:
-            obj.select_set(False)
-        top.select_set(True)
-        context.view_layer.objects.active = top
-        if top.name in [o.name for o in context.scene.objects]:
-            context.scene.ssf_export_target = top.name
-        note = f" ({len(info['unknown_groups'])} vertex groups without a bone, see the bone report)" if info["unknown_groups"] else ""
-        self.report({'INFO'}, f"Imported {info['label']} {info['version']}: {info['bones']} bones{note}")
-        return {'FINISHED'}
+        return import_vco(self, context, context.scene.ssf_vco_body)
+
+
+def import_vco(op, context, body_key):
+    """Import a VCO body (shared by the Model list and the VCO operator)."""
+    prefs = utils.get_prefs(context)
+    try:
+        top, _rig, _meshes, info = vco_import.import_vco_body(
+            context, body_key,
+            vco_folder=bpy.path.abspath(prefs.vco_folder) if prefs and prefs.vco_folder else "",
+            cache_root=bpy.path.abspath(prefs.cache_folder) if prefs and prefs.cache_folder else "",
+            game_data=bpy.path.abspath(prefs.game_data_folder) if prefs and prefs.game_data_folder else "")
+    except vco_import.ImportProblem as err:
+        op.report({'ERROR'}, str(err))
+        return {'CANCELLED'}
+    for obj in context.view_layer.objects:
+        obj.select_set(False)
+    top.select_set(True)
+    context.view_layer.objects.active = top
+    if top.name in [o.name for o in context.scene.objects]:
+        context.scene.ssf_export_target = top.name
+    note = f" ({len(info['unknown_groups'])} vertex groups without a bone, see the bone report)" if info["unknown_groups"] else ""
+    op.report({'INFO'}, f"Imported {info['label']} {info['version']}: {info['bones']} bones{note}")
+    return {'FINISHED'}
 
 
 class SSF_OT_ExportClip(bpy.types.Operator):

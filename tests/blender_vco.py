@@ -66,9 +66,14 @@ def main():
 
     for key in ("VCO_F", "VCO_M", "VCO_M_ERECT"):
         scene = bpy.context.scene
-        scene.ssf_vco_body = key
+        # Through the Model Importer, as he uses it: Human > Female / Male > the VCO entry.
+        scene.ssf_selected_race = "Human"
+        scene.ssf_selected_subfolder = "Female" if key == "VCO_F" else "Male"
+        listed = [i[0] for i in addon.utils.get_model_items(None, bpy.context)]
+        check(f"{key} listed under Human {scene.ssf_selected_subfolder}", "vco:" + key in listed, listed)
+        scene.ssf_selected_model = "vco:" + key
         before = set(bpy.data.objects)
-        result = bpy.ops.scene_forge.import_vco_body()
+        result = bpy.ops.scene_forge.import_model()
         new = [o for o in bpy.data.objects if o not in before]
         check(f"{key} import", 'FINISHED' in result, f"{len(new)} objects")
         tops = [o for o in new if o.parent is None]

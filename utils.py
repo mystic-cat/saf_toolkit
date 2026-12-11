@@ -92,9 +92,33 @@ def get_model_items(self, context):
                     display_name = os.path.splitext(f)[0]
                     items.append((f, display_name, f"Import {display_name}"))
 
+    if race == "Human":
+        from . import vco
+        for key in vco_bodies_for_variant(subfolder):
+            label = vco.BODIES[key][0]
+            items.append((VCO_MODEL_PREFIX + key, label,
+                          f"{label}, read from your own VCO install (needs Starfield Geometry Bridge)"))
+
     if not items:
         items.append(("NONE", "No Models Found", "Add .gltf files to this folder"))
+    # Keep a reference: Blender shows garbage for dynamic enum strings Python has freed.
+    global _MODEL_ITEMS
+    _MODEL_ITEMS = items
     return items
+
+
+_MODEL_ITEMS = []
+VCO_MODEL_PREFIX = "vco:"
+
+
+def vco_bodies_for_variant(variant):
+    """VCO body keys listed under the Human template variant (Female / Male)."""
+    v = (variant or "").lower()
+    if v == "female":
+        return ["VCO_F"]
+    if v == "male":
+        return ["VCO_M", "VCO_M_ERECT"]
+    return []
 
 
 def race_has_subfolders(race):
