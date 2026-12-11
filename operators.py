@@ -5,6 +5,7 @@ import bpy
 
 from . import clipfix
 from . import utils
+from . import vco_import
 
 TMP_PREFIX = "SSF_TMP_"
 
@@ -55,6 +56,33 @@ class SSF_OT_ImportModel(bpy.types.Operator):
         return {'FINISHED'}
 
 
+class SSF_OT_ImportVcoBody(bpy.types.Operator):
+    """Import a VCO body from your own VCO install onto a posable rig (needs Starfield Geometry Bridge)"""
+    bl_idname = "scene_forge.import_vco_body"
+    bl_label = "Import VCO Body"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    def execute(self, context):
+        prefs = utils.get_prefs(context)
+        try:
+            top, _rig, _meshes, info = vco_import.import_vco_body(
+                context, context.scene.ssf_vco_body,
+                vco_folder=bpy.path.abspath(prefs.vco_folder) if prefs and prefs.vco_folder else "",
+                cache_root=bpy.path.abspath(prefs.cache_folder) if prefs and prefs.cache_folder else "")
+        except vco_import.ImportProblem as err:
+            self.report({'ERROR'}, str(err))
+            return {'CANCELLED'}
+        for obj in context.view_layer.objects:
+            obj.select_set(False)
+        top.select_set(True)
+        context.view_layer.objects.active = top
+        if top.name in [o.name for o in context.scene.objects]:
+            context.scene.ssf_export_target = top.name
+        note = f" ({len(info['unknown_groups'])} vertex groups without a bone, see the bone report)" if info["unknown_groups"] else ""
+        self.report({'INFO'}, f"Imported {info['label']} {info['version']}: {info['bones']} bones{note}")
+        return {'FINISHED'}
+
+
 class SSF_OT_ExportClip(bpy.types.Operator):
     """Clean the target actor's names, export its animation as a glTF clip, and make the clip ready for OSF"""
     bl_idname = "scene_forge.export_clip"
@@ -91,16 +119,44 @@ class SSF_OT_ExportClip(bpy.types.Operator):
             return {'CANCELLED'}
 
         try:
-            report = clipfix.fix_gltf_file(export_path)
+            report = clipfix.fix_gltf_file(export_path, keyed_names=keyed_bone_names(top_root),
+                                           prefer=own_action_name(top_root), drop_prefix=TMP_PREFIX)
         except clipfix.ClipError as err:
             self.report({'ERROR'}, f"Exported, but the clip is not OSF-ready: {err}")
             return {'CANCELLED'}
 
         note = ""
+        if report.get("physics_channels_dropped"):
+            note += f" ({report['physics_channels_dropped']} unkeyed TF_ physics bone channels left out)"
         if report["other_animations"]:
-            note = f" ({len(report['other_animations'])} other action(s) in the file; OSF plays only '{report['first_animation']}')"
+            note += f" ({len(report['other_animations'])} other action(s) in the file; OSF plays only '{report['first_animation']}')"
         self.report({'INFO'}, f"Exported OSF clip to {export_path}{note}")
         return {'FINISHED'}
+
+
+def own_action_name(top_root):
+    """The clean name of the actor's armature action (what the exporter writes), or None."""
+    armature = utils.find_armature_in_hierarchy(top_root)
+    if armature and armature.animation_data and armature.animation_data.action:
+        return clean_name(armature.animation_data.action.name)
+    return None
+
+
+def keyed_bone_names(top_root):
+    """Bone names with keys in the actor's actions (pose bone F-curves)."""
+    names = set()
+    stack = [top_root]
+    while stack:
+        obj = stack.pop()
+        stack.extend(obj.children)
+        action = obj.animation_data.action if obj.animation_data else None
+        if obj.type != 'ARMATURE' or not action:
+            continue
+        for fc in action.fcurves:
+            path = fc.data_path
+            if path.startswith('pose.bones["'):
+                names.add(clean_name(path.split('"')[1]))
+    return names
 
 
 def export_actor_gltf(context, top_root, export_path):

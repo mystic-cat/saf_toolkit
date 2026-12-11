@@ -1,17 +1,21 @@
 bl_info = {
     "name": "Stellar Scene Forge",
     "author": "Mystic_Cat",
-    "version": (2, 0, 0),
+    "version": (2, 1, 0),
     "blender": (3, 6, 0),
     "location": "View3D > Sidebar > Scene Forge",
-    "description": "Author Starfield animations for OSF Animation: import race rigs, export OSF-ready glTF clips.",
+    "description": "Author Starfield animations for OSF Animation: race rigs and VCO bodies, OSF-ready glTF clips.",
     "category": "Animation",
 }
 
 if "bpy" in locals():
     import importlib
     importlib.reload(clipfix)
+    importlib.reload(ba2)
+    importlib.reload(rigbuild)
+    importlib.reload(vco)
     importlib.reload(utils)
+    importlib.reload(vco_import)
     importlib.reload(operators)
     importlib.reload(ui)
 
@@ -19,12 +23,41 @@ import bpy
 from bpy.app.handlers import persistent
 
 from . import clipfix
+from . import ba2
+from . import rigbuild
+from . import vco
 from . import utils
+from . import vco_import
 from . import operators
 from . import ui
 
+class SSF_AddonPreferences(bpy.types.AddonPreferences):
+    bl_idname = __name__
+
+    vco_folder: bpy.props.StringProperty(
+        name="VCO Folder",
+        description="Folder holding VitruvianCharacterOverhaul.esm and its archives. Blank = find it (Vortex staging, then the game's Data folder)",
+        default="",
+        subtype='DIR_PATH'
+    )
+    cache_folder: bpy.props.StringProperty(
+        name="Cache Folder",
+        description="Where VCO's skeleton, body and hands are unpacked for posing (your machine only). Blank = %LOCALAPPDATA%\\StellarSceneForge\\cache",
+        default="",
+        subtype='DIR_PATH'
+    )
+
+    def draw(self, context):
+        layout = self.layout
+        layout.prop(self, "vco_folder")
+        layout.prop(self, "cache_folder")
+        layout.label(text="VCO bodies are read from your own install and shown for posing only; nothing of VCO's is copied into the add-on or any pack.", icon='INFO')
+
+
 classes = (
+    SSF_AddonPreferences,
     operators.SSF_OT_ImportModel,
+    operators.SSF_OT_ImportVcoBody,
     operators.SSF_OT_ExportClip,
     operators.SSF_OT_OpenExportFolder,
     ui.SSF_PT_Panel,
@@ -79,6 +112,11 @@ def register():
         description="Select the specific .gltf skeleton/mesh to import into the scene",
         items=utils.get_model_items
     )
+    bpy.types.Scene.ssf_vco_body = bpy.props.EnumProperty(
+        name="VCO Body",
+        description="Which VCO body to import from your VCO install",
+        items=utils.get_vco_body_items
+    )
     bpy.types.Scene.ssf_export_target = bpy.props.EnumProperty(
         name="Target Actor",
         description="The top-level object of the actor to export (an object with no parent)",
@@ -113,6 +151,7 @@ def unregister():
     del bpy.types.Scene.ssf_selected_subfolder
     del bpy.types.Scene.ssf_selected_model
     del bpy.types.Scene.ssf_export_target
+    del bpy.types.Scene.ssf_vco_body
 
 
 if __name__ == "__main__":

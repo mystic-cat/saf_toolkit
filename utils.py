@@ -8,6 +8,23 @@ RACE_KEY = "ssf_race"
 OLD_RACE_KEY = "saf_race"
 
 
+def get_prefs(context):
+    addon = context.preferences.addons.get(__package__)
+    return addon.preferences if addon else None
+
+
+_VCO_BODY_ITEMS = []
+
+
+def get_vco_body_items(self, context):
+    # Kept at module level: Blender needs enum item strings to outlive the callback.
+    if not _VCO_BODY_ITEMS:
+        from . import vco
+        _VCO_BODY_ITEMS.extend((key, label, f"Import {label} from your VCO install")
+                               for key, (label, _s, _n) in vco.BODIES.items())
+    return _VCO_BODY_ITEMS
+
+
 def get_templates_dir():
     return os.path.join(os.path.dirname(__file__), "templates")
 

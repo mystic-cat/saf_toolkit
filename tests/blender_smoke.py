@@ -12,6 +12,7 @@ Prints one PASS/FAIL line per check and exits 1 on any failure.
 import importlib.util
 import json
 import os
+import re
 import sys
 import traceback
 
@@ -27,7 +28,7 @@ results = []
 
 def check(name, ok, detail=""):
     results.append(ok)
-    print(("PASS " if ok else "FAIL ") + name + ((": " + detail) if detail else ""))
+    print(("PASS " if ok else "FAIL ") + name + ((": " + str(detail)) if detail else ""))
 
 
 def load_addon():
@@ -120,6 +121,11 @@ def main():
         check(f"export {race}", 'FINISHED' in result and os.path.exists(path), path)
         if os.path.exists(path):
             check_clip(race, path)
+            with open(path, encoding="utf-8") as fh:
+                anames = [a.get("name", "") for a in json.load(fh)["animations"]]
+            own = re.sub(r"\.\d+", "", armature.animation_data.action.name)
+            check(f"{race} own action first, no other actor's", anames[0] == own
+                  and not any(n.startswith("SSF_TMP_") for n in anames), anames)
         after = (root.name, armature.name, clash.name, [b.name for b in armature.data.bones])
         check(f"{race} names restored", after == before, f"{before[:3]} -> {after[:3]}")
         clear_scene()

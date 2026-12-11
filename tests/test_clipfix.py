@@ -30,6 +30,33 @@ def make_gltf():
     }
 
 
+def physics_gltf():
+    return {
+        "nodes": [{"name": "Root"}, {"name": "C_Spine"}, {"name": "TF_Belly"}, {"name": "TF_Butt_L"}],
+        "animations": [{"name": "Body", "samplers": [{"input": 0, "output": i} for i in range(4)],
+                        "channels": [{"sampler": i, "target": {"node": n, "path": "rotation"}}
+                                     for i, n in enumerate((1, 2, 3, 1))]}],
+    }
+
+
+class PhysicsTests(unittest.TestCase):
+    def test_unkeyed_physics_channels_dropped(self):
+        g = physics_gltf()
+        removed = clipfix.drop_unkeyed_physics(g, {"C_Spine"})
+        self.assertEqual(removed, 2)
+        anim = g["animations"][0]
+        self.assertEqual([g["nodes"][c["target"]["node"]]["name"] for c in anim["channels"]], ["C_Spine", "C_Spine"])
+        self.assertEqual([c["sampler"] for c in anim["channels"]], [0, 1])
+        self.assertEqual([s["output"] for s in anim["samplers"]], [0, 3])
+
+    def test_keyed_physics_bone_kept(self):
+        g = physics_gltf()
+        self.assertEqual(clipfix.drop_unkeyed_physics(g, {"TF_Belly"}), 1)
+        names = [g["nodes"][c["target"]["node"]]["name"] for c in g["animations"][0]["channels"]]
+        self.assertIn("TF_Belly", names)
+        self.assertNotIn("TF_Butt_L", names)
+
+
 class FixTests(unittest.TestCase):
     def test_strips_root_rotation_and_moves_body_first(self):
         gltf = make_gltf()
@@ -39,6 +66,21 @@ class FixTests(unittest.TestCase):
         self.assertEqual(report["roots_fixed"], ["Root"])
         self.assertTrue(report["moved_to_first"])
         self.assertEqual(report["other_animations"], ["PropAction"])
+
+    def test_prefer_own_action_and_drop_others(self):
+        gltf = make_gltf()
+        gltf["animations"].append({"name": "SSF_TMP_OtherActorAction", "channels": [
+            {"target": {"node": 1, "path": "rotation"}}] * 5})
+        report = clipfix.fix_gltf_data(gltf, prefer="PropAction", drop_prefix="SSF_TMP_")
+        self.assertEqual([a["name"] for a in gltf["animations"]], ["PropAction", "BodyAction"])
+        self.assertEqual(report["dropped_animations"], ["SSF_TMP_OtherActorAction"])
+
+    def test_refuses_when_only_other_actors_actions(self):
+        gltf = make_gltf()
+        for a in gltf["animations"]:
+            a["name"] = "SSF_TMP_" + a["name"]
+        with self.assertRaises(clipfix.ClipError):
+            clipfix.fix_gltf_data(gltf, drop_prefix="SSF_TMP_")
 
     def test_other_nodes_keep_rotation(self):
         gltf = make_gltf()

@@ -23,6 +23,11 @@ class SSF_PT_Panel(bpy.types.Panel):
         box.prop(scene, "ssf_selected_model", text="Model")
         box.operator("scene_forge.import_model", text="Import Selected Model", icon='MESH_MONKEY')
 
+        vbox = layout.box()
+        vbox.label(text="VCO Body (read from your VCO install)", icon='ARMATURE_DATA')
+        vbox.prop(scene, "ssf_vco_body", text="Body")
+        vbox.operator("scene_forge.import_vco_body", icon='OUTLINER_OB_ARMATURE')
+
         layout.separator()
 
         # --- EXPORT ---

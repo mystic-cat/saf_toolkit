@@ -11,13 +11,16 @@ A Blender 3.6 add-on for authoring Starfield animations for **OSF Animation**. I
 ## Features
 
 * **Model Importer:** spawn base race models and skeletons from the bundled templates (race, variant, model). Rigs display as octahedral bones in front of the mesh.
+* **VCO bodies:** pose and animate on the VCO (Vitruvian Character Overhaul) female, male or erect male body, read from **your own VCO install** (see *VCO bodies* below).
 * **OSF Clip Export:** one click exports the selected actor's animation as an embedded `.gltf` clip ready for OSF Animation:
   * Blender's `.001` name suffixes are stripped from the actor's bones, objects and actions for the export only, and the top node is named `Root`. Your scene is put back exactly as it was afterwards, so several actors can share one `.blend`.
   * The export root carries no rotation (OSF keeps a root's rotation, which would tip the actor over).
   * The body animation is the first animation in the file (OSF plays only the first one). If the actor has other actions, the export message says so.
+  * Only the actor's own action is written; other actors' actions that Blender would add are left out.
+  * Physics bones (`TF_*`, driven in game by TFPhysics) get no channels unless you keyed them, so the clip does not pin them at rest.
   * Animation data only: meshes, materials, skins and morphs are left out.
 
-Coming next: VCO body entries, scene authoring (roles, tags, body-event cues written into the pack's `.osf.json`), and a one-button pack build.
+Coming next: scene authoring (roles, tags, body-event cues written into the pack's `.osf.json`), and a one-button pack build.
 
 ---
 
@@ -45,6 +48,16 @@ Your old `.blend` files open normally. Rigs imported by SAF Toolkit are still re
 * **Variant:** the subfolder (e.g. Male / Female), when the race has them.
 * **Model:** the `.gltf` to import.
 * Click **Import Selected Model**.
+
+### VCO bodies
+Requires VCO installed (through Vortex, or in the game's `Data` folder) and the **Starfield Geometry Bridge** add-on enabled.
+
+1. **VCO Body:** pick VCO Female, VCO Male or VCO Male (erect).
+2. Click **Import VCO Body**. The add-on finds VCO by itself (or set **VCO Folder** in the add-on preferences), unpacks the skeleton, body and hands into a cache on your machine (`%LOCALAPPDATA%\StellarSceneForge\cache`, changeable in the preferences), and binds the body to a rig built from VCO's own `skeleton.nif`, with the game's bone names.
+3. Pose the rig; the body follows. The body is not selectable, so clicks land on the bones.
+4. VCO's `TF_*` physics bones sit on hidden bone layer 2. A text block "<name> bones" lists the rig's bones compared with the SFF Body template.
+
+**Licence:** VCO's assets may not be redistributed or modified. This add-on ships nothing of VCO's: it reads your install, copies the needed files unchanged into your local cache, and shows them for posing only. It never exports or alters a VCO mesh and adds no shape keys. The head is not imported (Starfield heads come from face files).
 
 ### 2. Export a clip
 1. Save your `.blend` (clips go next to it), or set an **Export Path**.
