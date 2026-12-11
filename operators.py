@@ -8,7 +8,7 @@ import mathutils
 
 from . import clipfix
 from . import contact
-from . import retarget
+from . import rigswitch
 from . import utils
 from . import vco_import
 
@@ -97,70 +97,84 @@ def import_vco(op, context, body_key):
     return {'FINISHED'}
 
 
-class SSF_OT_ConvertClipsToVco(bpy.types.Operator):
-    """Convert OSF clips made on the SFF Body to a VCO body: same movement, VCO's rest pose and bone lengths. Writes <name>_vco.gltf next to each clip; the originals are not changed"""
-    bl_idname = "scene_forge.convert_clips_to_vco"
-    bl_label = "Convert Clips to VCO"
+class SSF_OT_SwitchRigToVco(bpy.types.Operator):
+    """Put a VCO body in place of the selected SFF Body actor, carry its animation over, and save the result as a new .blend (the file you have open is not overwritten)"""
+    bl_idname = "scene_forge.switch_rig_to_vco"
+    bl_label = "Switch Rig to VCO"
     bl_options = {'REGISTER'}
 
-    filter_glob: bpy.props.StringProperty(default="*.gltf", options={'HIDDEN'})
-    files: bpy.props.CollectionProperty(type=bpy.types.OperatorFileListElement, options={'HIDDEN', 'SKIP_SAVE'})
-    directory: bpy.props.StringProperty(subtype='DIR_PATH', options={'HIDDEN', 'SKIP_SAVE'})
+    filepath: bpy.props.StringProperty(subtype='FILE_PATH', options={'SKIP_SAVE'})
+    filter_glob: bpy.props.StringProperty(default="*.blend", options={'HIDDEN'})
+    check_existing: bpy.props.BoolProperty(default=True, options={'HIDDEN'})
     body: bpy.props.EnumProperty(
         name="Body",
-        items=[('VCO_F', "VCO Female", "For female clips"),
-               ('VCO_M', "VCO Male", "For male clips"),
-               ('VCO_M_ERECT', "VCO Male (erect)", "For male clips (same skeleton as VCO Male)")],
+        items=[('VCO_F', "VCO Female", "For a female actor"),
+               ('VCO_M', "VCO Male", "For a male actor"),
+               ('VCO_M_ERECT', "VCO Male (erect)", "For a male actor (same skeleton as VCO Male)")],
         default='VCO_F')
-    suffix: bpy.props.StringProperty(name="Name Suffix", default="_vco",
-                                      description="Added to each converted clip's file name")
+
+    @classmethod
+    def poll(cls, context):
+        obj = context.active_object
+        return obj is not None and utils.find_armature_in_hierarchy(top_of(obj)) is not None
 
     def invoke(self, context, event):
+        if bpy.data.filepath:
+            stem = os.path.splitext(os.path.basename(bpy.data.filepath))[0]
+            self.filepath = os.path.join(os.path.dirname(bpy.data.filepath), stem + "_VCO.blend")
+        else:
+            self.filepath = "untitled_VCO.blend"
         context.window_manager.fileselect_add(self)
         return {'RUNNING_MODAL'}
 
     def draw(self, context):
         self.layout.prop(self, "body")
-        self.layout.prop(self, "suffix")
+        self.layout.label(text="Saves as a new file; this one is not changed on disk.", icon='INFO')
 
     def execute(self, context):
-        names = [f.name for f in self.files if f.name.lower().endswith(".gltf")]
-        if not names:
-            self.report({'WARNING'}, "Pick one or more .gltf clips.")
+        path = bpy.path.abspath(self.filepath)
+        if not path.lower().endswith(".blend"):
+            path += ".blend"
+        if bpy.data.filepath and os.path.normcase(os.path.abspath(path)) == os.path.normcase(os.path.abspath(bpy.data.filepath)):
+            self.report({'ERROR'}, "Pick a different name or folder: this would overwrite the file you have open.")
             return {'CANCELLED'}
+        old_top = top_of(context.active_object)
+        old_rig = utils.find_armature_in_hierarchy(old_top)
+        if "ssf_body" in old_top:
+            self.report({'ERROR'}, f"{old_top.name} is already a VCO body.")
+            return {'CANCELLED'}
+        actions = rigswitch.actions_of(old_rig)
+        if not actions:
+            self.report({'ERROR'}, f"{old_rig.name} has no animation to carry over.")
+            return {'CANCELLED'}
+        if context.active_object.mode != 'OBJECT':
+            bpy.ops.object.mode_set(mode='OBJECT')
         prefs = utils.get_prefs(context)
         try:
-            built = vco_import.build_rig(
-                self.body,
+            new_top, new_rig, _meshes, info = vco_import.import_vco_body(
+                context, self.body,
                 vco_folder=bpy.path.abspath(prefs.vco_folder) if prefs and prefs.vco_folder else "",
                 cache_root=bpy.path.abspath(prefs.cache_folder) if prefs and prefs.cache_folder else "",
                 game_data=bpy.path.abspath(prefs.game_data_folder) if prefs and prefs.game_data_folder else "")
         except vco_import.ImportProblem as err:
             self.report({'ERROR'}, str(err))
             return {'CANCELLED'}
-        done, failed = [], []
-        for name in names:
-            src = os.path.join(self.directory, name)
-            stem = os.path.splitext(name)[0]
-            if self.suffix and stem.endswith(self.suffix):
-                failed.append(f"{name}: already converted")
-                continue
-            dst = os.path.join(self.directory, stem + self.suffix + ".gltf")
-            if os.path.normcase(os.path.abspath(dst)) == os.path.normcase(os.path.abspath(src)):
-                failed.append(f"{name}: the suffix is empty, which would overwrite it")
-                continue
-            try:
-                retarget.retarget_file(src, dst, built["rig_path"], contact)
-                done.append(os.path.basename(dst))
-            except (retarget.RetargetError, contact.ContactError, OSError, ValueError, KeyError) as err:
-                failed.append(f"{name}: {err}")
-        msg = f"Converted {len(done)} clip(s) to {built['label']} {built['version']}"
-        if failed:
-            msg += "; not converted: " + "; ".join(failed)
-            self.report({'WARNING'}, msg)
-        else:
-            self.report({'INFO'}, msg)
-        return {'FINISHED'} if done else {'CANCELLED'}
+        try:
+            summary = rigswitch.switch(context, old_top, old_rig, new_top, new_rig, actions)
+        except Exception as err:  # the file on disk is untouched; say how to get back
+            self.report({'ERROR'}, f"Switch failed, nothing saved ({err}). Use File > Revert to undo it in Blender.")
+            return {'CANCELLED'}
+        bpy.ops.wm.save_as_mainfile(filepath=path, check_existing=False)
+        m = summary["check"]
+        msg = (f"Switched to {info['label']} {info['version']}: {summary['actions']} animation(s), "
+               f"{summary['bones']} bones; largest difference {m['max_degrees']:.3f} degrees. "
+               f"Saved as {path}. Old actor kept, hidden, in '{rigswitch.OLD_COLLECTION}'.")
+        if summary["left"]:
+            msg += " Not on the VCO rig, not carried: " + ", ".join(summary["left"])
+        if summary["notes"]:
+            msg += " " + " ".join(summary["notes"])
+        self.report({'INFO'}, msg)
+        return {'FINISHED'}
 
 
 class SSF_OT_ExportClip(bpy.types.Operator):

@@ -8,7 +8,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import contact  # noqa: E402
-import retarget  # noqa: E402
+import ref_retarget as retarget  # noqa: E402
 
 
 def q_axis(axis, deg):

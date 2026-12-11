@@ -59,10 +59,16 @@ Requires VCO installed (through Vortex, or in the game's `Data` folder), the gam
 
 **Licence:** VCO's assets may not be redistributed or modified. This add-on ships nothing of VCO's: it reads your install, copies the needed files unchanged into your local cache, and shows them for posing only. It never exports or alters a VCO mesh and adds no shape keys. The head comes from your game files the same way.
 
-### Convert clips made on the SFF Body to VCO
-**Convert Clips to VCO...** (in the Model Importer box): pick one or more `.gltf` clips, then the body (VCO Female for female clips, VCO Male for male clips). Each clip is written as `<name>_vco.gltf` next to it; the original is not changed.
+### Switch an SFF Body animation file to VCO
+Open the .blend, select the actor (any part of it), and click **Switch Rig to VCO...** (in the Model Importer box). Pick the body (VCO Female for a female actor, VCO Male for a male one) and where to save: the result is always saved as a new file (by default `<name>_VCO.blend` next to the original), and the add-on refuses to save over the file you have open. Your original .blend is not changed on disk.
 
-Every bone keeps its world-space movement exactly, rebuilt on VCO's rest pose and bone lengths; COM keeps its travel. Bones VCO does not have (the SFF Body's toe bones, scene markers) stay as they were. For the female body the two skeletons share proportions, so positions do not move; the conversion corrects the bones whose rest pose differs (wrist twists, `L_Arm`/`R_Arm`, genital bones).
+What it does:
+- Imports the VCO body where the old actor stands, and moves every animation on the old rig onto the VCO rig. Each bone keeps its world-space movement; positions follow VCO's own bone lengths, and the hips keep their travel.
+- The new curves keep the old keys on the same frames, with the same handles (auto-clamped handles become Aligned so the curve shape is kept exactly), so you keep animating as before.
+- The action keeps its name, so **Export OSF Clip** writes the same clip names. The old action stays in the file as `<name> SFF`.
+- The old actor is kept, hidden, in the collection "SFF Body (before VCO)". Nothing is deleted; remove it yourself once you are happy.
+- Export Target and Partner settings that pointed at the old actor are moved to the new one.
+- Bones VCO does not have (the SFF Body's toe bones) are listed in the message and not carried; VCO's game skeleton has no such bones.
 
 ### 2. Export a clip
 1. Save your `.blend` (clips go next to it), or set an **Export Path**.

@@ -179,40 +179,6 @@ def main():
         for obj in list(bpy.data.objects):
             bpy.data.objects.remove(obj, do_unlink=True)
 
-    # Convert Clips to VCO on a copy of a real SFF-made clip (the FF pack itself is never touched).
-    import shutil
-    ff = r"D:\Dev\Starfield\mods\fertility-framework-animations\OSF\FFA\clips\xenogrub_mate_f_1.gltf"
-    if os.path.isfile(ff):
-        work = os.path.join(OUT, "convert")
-        os.makedirs(work, exist_ok=True)
-        src = os.path.join(work, "xenogrub_mate_f_1.gltf")
-        shutil.copyfile(ff, src)
-        with open(src, "rb") as fh:
-            before_bytes = fh.read()
-        result = bpy.ops.scene_forge.convert_clips_to_vco('EXEC_DEFAULT', directory=work,
-                                                         files=[{"name": "xenogrub_mate_f_1.gltf"}], body='VCO_F')
-        out = os.path.join(work, "xenogrub_mate_f_1_vco.gltf")
-        check("convert to VCO Female", 'FINISHED' in result and os.path.isfile(out))
-        with open(src, "rb") as fh:
-            check("original clip unchanged", fh.read() == before_bytes)
-        with open(out, encoding="utf-8") as fh:
-            conv = json.load(fh)
-        rig_path = [os.path.join(r, f) for r, _d, fs in os.walk(addon.vco_import.default_cache_root())
-                    for f in fs if f == "rig_vco_f.gltf"][0]
-        with open(rig_path, encoding="utf-8") as fh:
-            rig_nodes = {n["name"]: n for n in json.load(fh)["nodes"]}
-        arm = [n for n in conv["nodes"] if n["name"] == "L_Arm"][0]
-        check("converted clip carries VCO's rest for L_Arm",
-              max(abs(a - b) for a, b in zip(arm["rotation"], rig_nodes["L_Arm"]["rotation"])) < 1e-6)
-        check("converted clip's Root has no rotation", "rotation" not in [n for n in conv["nodes"] if n["name"] == "Root"][0])
-        try:
-            again = bpy.ops.scene_forge.convert_clips_to_vco('EXEC_DEFAULT', directory=work,
-                                                            files=[{"name": "xenogrub_mate_f_1_vco.gltf"}], body='VCO_F')
-            refused = 'CANCELLED' in again
-        except RuntimeError:
-            refused = True
-        check("a converted clip is not converted twice", refused)
-
     addon.unregister()
 
 

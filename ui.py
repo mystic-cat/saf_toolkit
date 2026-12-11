@@ -22,7 +22,7 @@ class SSF_PT_Panel(bpy.types.Panel):
             box.prop(scene, "ssf_selected_subfolder", text="Variant")
         box.prop(scene, "ssf_selected_model", text="Model")
         box.operator("scene_forge.import_model", text="Import Selected Model", icon='MESH_MONKEY')
-        box.operator("scene_forge.convert_clips_to_vco", text="Convert Clips to VCO...", icon='ARMATURE_DATA')
+        box.operator("scene_forge.switch_rig_to_vco", text="Switch Rig to VCO...", icon='ARMATURE_DATA')
 
 
         layout.separator()

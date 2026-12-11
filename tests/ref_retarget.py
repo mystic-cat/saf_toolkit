@@ -1,4 +1,6 @@
-"""Convert a clip made on one human skeleton (e.g. the SFF Body template) to another (a VCO body).
+"""Reference clip converter, kept for tests only (the add-on now switches the rig inside the .blend: rigswitch.py).
+
+Converts a clip made on one human skeleton (e.g. the SFF Body template) to another (a VCO body).
 
 Pure Python, no bpy. Clips bind to bones by name, and VCO keeps the game's bone names, so
 the clip's tree stays as it is; what changes is each bone's rest pose and length.
