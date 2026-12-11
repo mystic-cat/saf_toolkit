@@ -127,7 +127,16 @@ def main():
 
     for o in bpy.context.view_layer.objects:
         o.select_set(False)
-    bpy.context.view_layer.objects.active = old_top
+    # Select the creature, as he did on Birth_1: the switch must still pick the human actor.
+    creatures = [o for o in bpy.context.scene.objects if o.parent is None and o != old_top
+                 and addon.utils.find_armature_in_hierarchy(o) is not None]
+    creature_top = creatures[0] if creatures else None
+    creature_action = None
+    if creature_top:
+        crig = addon.utils.find_armature_in_hierarchy(creature_top)
+        creature_action = crig.animation_data.action.name if crig.animation_data and crig.animation_data.action else None
+    bpy.context.view_layer.objects.active = creature_top or old_top
+    print("selected:", (creature_top or old_top).name)
 
     # Refuses to write over the open file.
     try:
@@ -144,6 +153,12 @@ def main():
     check("saved under the new name", os.path.isfile(saved) and os.path.normcase(bpy.data.filepath) == os.path.normcase(saved),
           bpy.data.filepath)
     check("the original copy on disk is unchanged", digest(copy) == before)
+    if creature_top:
+        crig = addon.utils.find_armature_in_hierarchy(creature_top)
+        check("the creature is left alone (visible, own action)",
+              creature_top.name in bpy.context.view_layer.objects
+              and crig.animation_data.action is not None and crig.animation_data.action.name == creature_action,
+              creature_action)
 
     new_top = bpy.data.objects.get(old_top_name)
     check("new actor takes the old name", new_top is not None and "ssf_body" in new_top, new_top and dict(new_top.items()).keys())

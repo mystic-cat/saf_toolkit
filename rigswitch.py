@@ -19,8 +19,26 @@ OLD_SUFFIX = " SFF"
 LAST_SUMMARY = {}
 
 
+# Bones every human body has; a creature rig (the grub, a leech) lacks them.
+HUMAN_BONES = ("C_Head", "C_Spine2", "L_Thigh", "R_Thigh", "L_Wrist", "R_Wrist", "L_Foot", "R_Foot")
+MIN_CARRIED = 50
+
+
 class SwitchProblem(Exception):
     pass
+
+
+def is_human_rig(rig):
+    return rig is not None and rig.type == 'ARMATURE' and all(b in rig.data.bones for b in HUMAN_BONES)
+
+
+def human_actors(scene, find_rig):
+    """Top objects in the scene whose rig is a human body not yet switched."""
+    out = []
+    for obj in scene.objects:
+        if obj.parent is None and "ssf_body" not in obj and is_human_rig(find_rig(obj)):
+            out.append(obj)
+    return out
 
 
 def _hierarchy(top):
@@ -346,6 +364,8 @@ def switch(context, old_top, old_rig, new_top, new_rig, actions):
         left.update(rep["left"])
         bones = max(bones, rep["bones"])
         sampled.update(rep["sampled"])
+    if bones < MIN_CARRIED:
+        raise SwitchProblem(f"only {bones} bones matched the VCO body; is {old_top.name} a human actor?")
     first = active if active in carried else actions[0]
     (new_rig.animation_data or new_rig.animation_data_create()).action = carried[first]
     check = measure(context, old_rig, new_rig, first, carried[first])

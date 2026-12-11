@@ -143,11 +143,22 @@ class SSF_OT_SwitchRigToVco(bpy.types.Operator):
         if "ssf_body" in old_top:
             self.report({'ERROR'}, f"{old_top.name} is already a VCO body.")
             return {'CANCELLED'}
+        picked_note = ""
+        if not rigswitch.is_human_rig(old_rig):
+            # The creature was selected: switch the one human actor in the scene, or ask.
+            humans = rigswitch.human_actors(context.scene, utils.find_armature_in_hierarchy)
+            if len(humans) != 1:
+                self.report({'ERROR'}, f"{old_top.name} is not a human actor. Select the human actor to switch"
+                            + (f" (found {len(humans)})." if humans else "; none found in this scene."))
+                return {'CANCELLED'}
+            picked_note = f" (you had {old_top.name} selected, a creature; switched the human actor {humans[0].name})"
+            old_top = humans[0]
+            old_rig = utils.find_armature_in_hierarchy(old_top)
         actions = rigswitch.actions_of(old_rig)
         if not actions:
             self.report({'ERROR'}, f"{old_rig.name} has no animation to carry over.")
             return {'CANCELLED'}
-        if context.active_object.mode != 'OBJECT':
+        if context.active_object and context.active_object.mode != 'OBJECT':
             bpy.ops.object.mode_set(mode='OBJECT')
         prefs = utils.get_prefs(context)
         try:
@@ -166,7 +177,7 @@ class SSF_OT_SwitchRigToVco(bpy.types.Operator):
             return {'CANCELLED'}
         bpy.ops.wm.save_as_mainfile(filepath=path, check_existing=False)
         m = summary["check"]
-        msg = (f"Switched to {info['label']} {info['version']}: {summary['actions']} animation(s), "
+        msg = (f"Switched to {info['label']} {info['version']}{picked_note}: {summary['actions']} animation(s), "
                f"{summary['bones']} bones; largest difference {m['max_degrees']:.3f} degrees. "
                f"Saved as {path}. Old actor kept, hidden, in '{rigswitch.OLD_COLLECTION}'.")
         if summary["left"]:

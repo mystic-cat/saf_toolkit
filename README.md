@@ -60,7 +60,7 @@ Requires VCO installed (through Vortex, or in the game's `Data` folder), the gam
 **Licence:** VCO's assets may not be redistributed or modified. This add-on ships nothing of VCO's: it reads your install, copies the needed files unchanged into your local cache, and shows them for posing only. It never exports or alters a VCO mesh and adds no shape keys. The head comes from your game files the same way.
 
 ### Switch an SFF Body animation file to VCO
-Open the .blend, select the actor (any part of it), and click **Switch Rig to VCO...** (in the Model Importer box). Pick the body (VCO Female for a female actor, VCO Male for a male one) and where to save: the result is always saved as a new file (by default `<name>_VCO.blend` next to the original), and the add-on refuses to save over the file you have open. Your original .blend is not changed on disk.
+Open the .blend, select the human actor (any part of it; if you have the creature selected and the scene has one human actor, that one is used), and click **Switch Rig to VCO...** (in the Model Importer box). Pick the body (VCO Female for a female actor, VCO Male for a male one) and where to save: the result is always saved as a new file (by default `<name>_VCO.blend` next to the original), and the add-on refuses to save over the file you have open. Your original .blend is not changed on disk.
 
 What it does:
 - Imports the VCO body where the old actor stands, and moves every animation on the old rig onto the VCO rig. Each bone keeps its world-space movement; positions follow VCO's own bone lengths, and the hips keep their travel.
