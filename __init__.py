@@ -1,7 +1,7 @@
 bl_info = {
     "name": "Stellar Scene Forge",
     "author": "Mystic_Cat",
-    "version": (2, 2, 2),
+    "version": (2, 3, 0),
     "blender": (3, 6, 0),
     "location": "View3D > Sidebar > Scene Forge",
     "description": "Author Starfield animations for OSF Animation: race rigs and VCO bodies, OSF-ready glTF clips.",
@@ -17,7 +17,7 @@ from bpy.app.handlers import persistent
 # Load (or, after a reinstall in the same Blender session, reload) every part in
 # dependency order. Without the reload Blender keeps the previous version's parts in
 # memory and a reinstall fails until Blender is restarted.
-_PARTS = ("clipfix", "ba2", "rigbuild", "vco", "utils", "vco_import", "operators", "ui")
+_PARTS = ("clipfix", "contact", "ba2", "rigbuild", "vco", "utils", "vco_import", "operators", "ui")
 for _part in _PARTS:
     _full = f"{__name__}.{_part}"
     if _full in sys.modules:
@@ -26,6 +26,7 @@ for _part in _PARTS:
         importlib.import_module(_full)
 
 from . import clipfix  # noqa: E402
+from . import contact  # noqa: E402
 from . import ba2  # noqa: E402
 from . import rigbuild  # noqa: E402
 from . import vco  # noqa: E402
@@ -138,6 +139,39 @@ def register():
         default="",
         subtype='DIR_PATH'
     )
+    bpy.types.Scene.ssf_contact_pivot = bpy.props.BoolProperty(
+        name="Pivot at Contact Point",
+        description="Re-root the clip so the Contact Bone sits at the actor's origin; the actor then scales about that point and the role's scene offset places it",
+        default=False
+    )
+    bpy.types.Scene.ssf_contact_bone = bpy.props.StringProperty(
+        name="Contact Bone",
+        description="The bone whose head is the contact point (e.g. the grub's mouth)",
+        default=""
+    )
+    bpy.types.Scene.ssf_contact_hold = bpy.props.EnumProperty(
+        name="Hold",
+        items=[
+            ('EVERY', "Every Frame", "The point stays at the origin all clip; the body moves around it (latched contact)"),
+            ('FRAME', "At Contact Frame", "Shift once so the point is at the origin on the Contact Frame; travel before and after keeps its shape"),
+        ],
+        default='EVERY'
+    )
+    bpy.types.Scene.ssf_contact_frame = bpy.props.IntProperty(
+        name="Contact Frame",
+        description="Frame where the two actors meet (used for the role offset, and for At Contact Frame)",
+        default=1
+    )
+    bpy.types.Scene.ssf_partner = bpy.props.PointerProperty(
+        name="Partner",
+        description="The other actor, whose origin is the scene anchor: her rig or top object (then pick a Partner Bone), or a marker empty on her such as L_Nipple. Leave empty to skip the role offset",
+        type=bpy.types.Object
+    )
+    bpy.types.Scene.ssf_partner_bone = bpy.props.StringProperty(
+        name="Partner Bone",
+        description="Her matching point (e.g. a nipple bone). Empty = where the Contact Bone is on the Contact Frame",
+        default=""
+    )
     bpy.types.Scene.ssf_export_filename = bpy.props.StringProperty(
         name="Clip Name",
         description="File name for the exported clip (e.g., xenogrub_mate_f_1)",
@@ -156,6 +190,9 @@ def unregister():
         bpy.utils.unregister_class(cls)
 
     del bpy.types.Scene.ssf_custom_export_path
+    for prop in ("ssf_contact_pivot", "ssf_contact_bone", "ssf_contact_hold", "ssf_contact_frame",
+                 "ssf_partner", "ssf_partner_bone"):
+        delattr(bpy.types.Scene, prop)
     del bpy.types.Scene.ssf_export_filename
     del bpy.types.Scene.ssf_selected_race
     del bpy.types.Scene.ssf_selected_subfolder

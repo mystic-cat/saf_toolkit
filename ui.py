@@ -39,4 +39,23 @@ class SSF_PT_Panel(bpy.types.Panel):
             box2.label(text=f"Template: {race}", icon='INFO')
         box2.prop(scene, "ssf_custom_export_path", text="Export Path")
         box2.prop(scene, "ssf_export_filename", text="File Name")
+        cbox = box2.box()
+        cbox.prop(scene, "ssf_contact_pivot")
+        if scene.ssf_contact_pivot:
+            rig = utils.find_armature_in_hierarchy(target) if target else None
+            if rig:
+                cbox.prop_search(scene, "ssf_contact_bone", rig.data, "bones", text="Contact Bone")
+            else:
+                cbox.label(text="Pick a Target with a rig", icon='ERROR')
+            cbox.prop(scene, "ssf_contact_hold", text="Hold")
+            cbox.prop(scene, "ssf_contact_frame")
+            cbox.prop(scene, "ssf_partner")
+            partner = scene.ssf_partner
+            her_rig = None
+            if partner is not None:
+                her_rig = partner if partner.type == 'ARMATURE' else utils.find_armature_in_hierarchy(partner)
+            if her_rig:
+                cbox.prop_search(scene, "ssf_partner_bone", her_rig.data, "bones", text="Partner Bone")
+            elif partner is not None:
+                cbox.label(text=f"Her point: {partner.name}", icon='EMPTY_DATA')
         box2.operator("scene_forge.export_clip", icon='EXPORT')

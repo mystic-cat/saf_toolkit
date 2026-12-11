@@ -1,9 +1,13 @@
+import json
+import math
 import os
 import re
 
 import bpy
+import mathutils
 
 from . import clipfix
+from . import contact
 from . import utils
 from . import vco_import
 
@@ -135,12 +139,126 @@ class SSF_OT_ExportClip(bpy.types.Operator):
             return {'CANCELLED'}
 
         note = ""
+        if scene.ssf_contact_pivot:
+            try:
+                note += contact_pivot(context, top_root, export_path)
+            except (contact.ContactError, ValueError) as err:
+                self.report({'ERROR'}, f"Exported, but the contact-point pivot failed: {err}")
+                return {'CANCELLED'}
         if report.get("physics_channels_dropped"):
             note += f" ({report['physics_channels_dropped']} unkeyed physics and face bone channels left out)"
         if report["other_animations"]:
             note += f" ({len(report['other_animations'])} other action(s) in the file; OSF plays only '{report['first_animation']}')"
         self.report({'INFO'}, f"Exported OSF clip to {export_path}{note}")
         return {'FINISHED'}
+
+
+def top_of(obj):
+    while obj.parent:
+        obj = obj.parent
+    return obj
+
+
+def at_frame(context, frame, fn):
+    """Evaluate fn() with the scene on a frame, then put the scene's frame back."""
+    scene = context.scene
+    keep = (scene.frame_current, scene.frame_subframe)
+    scene.frame_set(frame)
+    try:
+        return fn()
+    finally:
+        scene.frame_set(keep[0], subframe=keep[1])
+
+
+def bone_head_world(context, armature, bone, frame):
+    """World position of a pose bone's head at a frame."""
+    return at_frame(context, frame, lambda: (armature.matrix_world @ armature.pose.bones[bone].head).copy())
+
+
+def actor_yaw(top):
+    """The actor's turn about world Z. Templates' top objects carry a -90 degree X base turn;
+    the X axis is unchanged by it, so the yaw is read from where X points."""
+    x_axis = top.matrix_world.to_3x3() @ mathutils.Vector((1.0, 0.0, 0.0))
+    return math.atan2(x_axis.y, x_axis.x)
+
+
+def in_actor_frame(top, point):
+    """A world point in the actor's upright frame: origin at the top object, +Z up, turned by its yaw."""
+    yaw = actor_yaw(top)
+    d = point - top.matrix_world.translation
+    c, s = math.cos(-yaw), math.sin(-yaw)
+    return mathutils.Vector((c * d.x - s * d.y, s * d.x + c * d.y, d.z))
+
+
+def partner_point(context, frame):
+    """Her point in world space on the frame, or None when the offset comes from the creature.
+
+    Partner an armature (or her top object): Partner Bone's head, None if blank.
+    Partner an empty with no rig under it (e.g. her L_Nipple marker): the empty itself.
+    """
+    scene = context.scene
+    partner = scene.ssf_partner
+    her_rig = partner if partner.type == 'ARMATURE' else utils.find_armature_in_hierarchy(partner)
+    if her_rig is None:
+        return at_frame(context, frame, lambda: partner.matrix_world.translation.copy())
+    if not scene.ssf_partner_bone:
+        return None
+    if scene.ssf_partner_bone not in her_rig.pose.bones:
+        raise ValueError(f"partner bone '{scene.ssf_partner_bone}' is not in {her_rig.name}")
+    return bone_head_world(context, her_rig, scene.ssf_partner_bone, frame)
+
+
+def role_offset(context, top_root, armature, bone, frame):
+    """The creature role's OSF offset so its re-rooted origin lands on her point.
+
+    Measured in her upright actor frame (her origin = the scene anchor): x/y/z in metres,
+    heading in degrees (the creature's turn relative to her). None without a partner.
+    """
+    partner = context.scene.ssf_partner
+    if partner is None:
+        return None
+    her_top = top_of(partner)
+    point = partner_point(context, frame)
+    if point is None:
+        point = bone_head_world(context, armature, bone, frame)
+    local = in_actor_frame(her_top, point)
+    heading = math.degrees(actor_yaw(top_root) - actor_yaw(her_top))
+    heading = (heading + 180.0) % 360.0 - 180.0
+    return {"x": round(local.x, 4), "y": round(local.y, 4), "z": round(local.z, 4), "heading": round(heading, 2)}
+
+
+def contact_pivot(context, top_root, export_path):
+    """Re-root the written clip at the contact bone; returns the note for the export message."""
+    scene = context.scene
+    bone = scene.ssf_contact_bone
+    armature = utils.find_armature_in_hierarchy(top_root)
+    if not bone or armature is None or bone not in armature.pose.bones:
+        raise ValueError(f"pick a Contact Bone of {top_root.name}'s rig")
+    with open(export_path, "r", encoding="utf-8") as fh:
+        gltf = json.load(fh)
+    at_time = None
+    if scene.ssf_contact_hold == 'FRAME':
+        action = armature.animation_data.action if armature.animation_data else None
+        start = action.frame_range[0] if action else scene.frame_start
+        fps = scene.render.fps / scene.render.fps_base
+        at_time = contact.time_range(gltf)[0] + (scene.ssf_contact_frame - start) / fps
+    rep = contact.reroot(gltf, clean_name(bone), at_time=at_time)
+    with open(export_path, "w", encoding="utf-8") as fh:
+        json.dump(gltf, fh, separators=(",", ":"))
+    offset = role_offset(context, top_root, armature, bone, scene.ssf_contact_frame)
+    lines = [f"{os.path.basename(export_path)}: re-rooted at {rep['bone']} ({rep['mode']})."]
+    note = f" (re-rooted at {rep['bone']}, {rep['mode']}"
+    if offset:
+        text = '"offset": {"x": %s, "y": %s, "z": %s, "heading": %s}' % (offset["x"], offset["y"], offset["z"], offset["heading"])
+        lines.append("This clip's role in the scene: " + text)
+        note += "; role " + text
+    note += ")"
+    block = bpy.data.texts.get(OFFSETS_TEXT) or bpy.data.texts.new(OFFSETS_TEXT)
+    block.write("\n".join(lines) + "\n\n")
+    return note
+
+
+OFFSETS_TEXT = "Scene Forge contact offsets"
 
 
 def own_action_name(top_root):

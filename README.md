@@ -67,6 +67,20 @@ Requires VCO installed (through Vortex, or in the game's `Data` folder), the gam
 
 For a two-actor scene, export each actor as its own clip (one clip per role).
 
+### Pivot at Contact Point (creatures that must meet her at any size)
+OSF places each actor's origin at the scene anchor plus the role's `offset` (metres, not scaled), and the actor's scale shrinks the clip's own travel. A grub at scale 0.6 that travels 50 cm to her chest in the clip only travels 30 cm and misses. Re-rooted, its contact point sits at its origin and the role's offset puts that point on her, so newborn, juvenile and adult all meet at the same place.
+
+1. Author both actors in one `.blend`, touching where they should.
+2. Export her clip as usual (her origin is the scene anchor).
+3. Pick the creature as **Target**, tick **Pivot at Contact Point**, and set:
+   * **Contact Bone:** the creature's point, e.g. `L_Mouth1` for the grub.
+   * **Hold:** **Every Frame** (the point stays put all clip, the body moves around it; for latched contact such as nursing) or **At Contact Frame** (one shift so the point is exact on that frame; travel before and after keeps its shape).
+   * **Contact Frame:** the frame where they meet.
+   * **Partner:** her rig or top object plus a **Partner Bone**, or a marker empty on her such as `L_Nipple`. Leave the bone blank to use where the Contact Bone is on the Contact Frame.
+4. **Export OSF Clip.** The message, and the text block "Scene Forge contact offsets", give the creature role's line, e.g. `"offset": {"x": -0.1058, "y": 0.0796, "z": 1.3184, "heading": 0.0}`. Put it on that role in the scene file.
+
+The offset is in her frame: x to her right, y in front of her, z up, metres; heading is the creature's turn relative to her, degrees. This is exact while the contact point stays roughly still during the clip.
+
 Put clips in your pack under `Data/OSF/<YourPack>/` and list them in your pack's `.osf.json` scene file (see OSF Animation's documentation).
 
 ---
