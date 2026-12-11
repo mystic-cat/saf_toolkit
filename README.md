@@ -55,7 +55,7 @@ Requires VCO installed (through Vortex, or in the game's `Data` folder), the gam
 1. **VCO Body:** pick VCO Female, VCO Male or VCO Male (erect).
 2. Click **Import VCO Body**. The add-on finds VCO by itself (or set **VCO Folder** in the add-on preferences), unpacks the skeleton, body, hands and head into a cache on your machine (`%LOCALAPPDATA%\StellarSceneForge\cache`, changeable in the preferences), and binds them to a rig built from VCO's own `skeleton.nif` plus the face bones of its `skeleton_facebones.nif`, with the game's bone names. The head is the game's base head (VCO ships none), attached to the neck like the SFF Body template's; the eyes are a separate game mesh and are not imported.
 3. Pose the rig; the body follows. The body is not selectable, so clicks land on the bones.
-4. VCO's `TF_*` physics bones sit on hidden bone layer 2, the 46 `faceBone_*` bones on hidden bone layer 3. A text block "<name> bones" lists the rig's bones compared with the SFF Body template.
+4. VCO's `TF_*` physics bones sit on hidden bone layer 2, the 46 `faceBone_*` bones on hidden bone layer 3, and helper bones nothing deforms under (cameras, weapon and backpack points, tail stubs) on hidden bone layer 4. Non-deforming bones draw short (8 cm) so they do not cover the body; COM stays visible. A text block "<name> bones" lists the rig's bones compared with the SFF Body template.
 
 **Licence:** VCO's assets may not be redistributed or modified. This add-on ships nothing of VCO's: it reads your install, copies the needed files unchanged into your local cache, and shows them for posing only. It never exports or alters a VCO mesh and adds no shape keys. The head comes from your game files the same way.
 

@@ -89,6 +89,11 @@ def main():
         face = [b for b in rig.data.bones if b.name.startswith("faceBone_")]
         check(f"{key} face bones added, hidden", len(face) == 46 and all(not b.layers[0] for b in face)
               and not rig.data.layers[2], len(face))
+        visible = [b for b in rig.data.bones if b.layers[0]]
+        longest = max(visible, key=lambda b: b.length)
+        check(f"{key} no oversized visible bone", longest.length < 0.4, (longest.name, round(longest.length, 3)))
+        check(f"{key} helpers hidden", all(not rig.data.bones[n].layers[0] for n in ("Camera", "CamTargetParent", "AnimObjectA", "C_Waist") if n in rig.data.bones)
+              and rig.data.bones["COM"].layers[0] and not rig.data.layers[3])
         tf = [b for b in rig.data.bones if b.name.startswith("TF_")]
         check(f"{key} physics bones on hidden layer", all(not b.layers[0] for b in tf) and not rig.data.layers[1], len(tf))
         text = bpy.data.texts.get(f"{top.name} bones")

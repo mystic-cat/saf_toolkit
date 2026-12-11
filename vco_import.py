@@ -29,6 +29,12 @@ PHYSICS_PREFIX = "TF_"
 FACE_PREFIX = "faceBone_"
 FACE_LAYER = 2
 PHYSICS_LAYER = 1
+HELPER_LAYER = 3
+# Non-deforming bones draw at this length (m). The glTF importer gives leaf and helper
+# bones lengths up to 1.7 m, which bury the body. Length is display only: a bone's head
+# and orientation, the only things a clip uses, are kept.
+HELPER_LENGTH = 0.08
+KEEP_VISIBLE = ("Root", "COM")
 
 
 class ImportProblem(Exception):
@@ -50,6 +56,41 @@ def geometry_bridge():
                 raise ImportProblem(f"Enable the '{GB_NAME}' add-on (Preferences, Add-ons) to import VCO bodies.")
             return mod.__name__
     raise ImportProblem(f"The '{GB_NAME}' add-on is needed to import VCO bodies and is not installed.")
+
+
+def tidy_helper_bones(context, rig, meshes):
+    """Shorten non-deforming bones and hide the ones nothing deforms under.
+
+    Returns the number of bones moved to the hidden helper layer.
+    """
+    deform = set()
+    for m in meshes:
+        deform |= {g.name for g in m.vertex_groups}
+
+    def drives_deform(bone):
+        return bone.name in deform or any(drives_deform(c) for c in bone.children)
+
+    hidden = 0
+    for bone in rig.data.bones:
+        if bone.name in KEEP_VISIBLE or bone.name.startswith((PHYSICS_PREFIX, FACE_PREFIX)):
+            continue
+        if not drives_deform(bone):
+            bone.layers[HELPER_LAYER] = True
+            bone.layers[0] = False
+            hidden += 1
+    rig.data.layers[HELPER_LAYER] = False
+
+    shorten = {b.name for b in rig.data.bones if b.name not in deform and b.length > HELPER_LENGTH}
+    if shorten:
+        previous = context.view_layer.objects.active
+        context.view_layer.objects.active = rig
+        bpy.ops.object.mode_set(mode='EDIT')
+        for eb in rig.data.edit_bones:
+            if eb.name in shorten:
+                eb.length = HELPER_LENGTH
+        bpy.ops.object.mode_set(mode='OBJECT')
+        context.view_layer.objects.active = previous
+    return hidden
 
 
 def import_vco_body(context, body_key, vco_folder="", cache_root="", game_data=""):
@@ -155,13 +196,14 @@ def import_vco_body(context, body_key, vco_folder="", cache_root="", game_data="
             bone.layers[0] = False
     rig.data.layers[PHYSICS_LAYER] = False
     rig.data.layers[FACE_LAYER] = False
+    helpers = tidy_helper_bones(context, rig, meshes)
     top[utils.RACE_KEY] = "HumanRace"
     top["ssf_body"] = f"{label} {version}".strip()
     top.name = label.replace(" ", "").replace("(", "_").replace(")", "")
 
     info = {
         "label": label, "version": version, "folder": folder, "cache": cache_dir,
-        "bones": len(bone_names), "physics_bones": physics, "face_bones": face_bones,
+        "bones": len(bone_names), "physics_bones": physics, "face_bones": face_bones, "helper_bones": helpers,
         "meshes": [m.name for m in meshes],
         "unknown_groups": sorted(unknown_groups),
     }
@@ -175,6 +217,7 @@ def _write_report(name, info, bone_names):
     lines = [f"{info['label']} {info['version']} bone report", f"VCO folder: {info['folder']}",
              f"Bones: {info['bones']} ({info['physics_bones']} TF_ physics bones on hidden bone layer 2, "
              f"{info['face_bones']} faceBone_ bones on hidden bone layer 3)",
+             f"{info['helper_bones']} helper bones nothing deforms under (cameras, weapon points, tail stubs) on hidden bone layer 4.",
              "Head: the game's own head mesh (VCO ships none). Face and physics bones get no clip channels unless keyed.", ""]
     if info["unknown_groups"]:
         lines.append("Vertex groups with no matching bone: " + ", ".join(info["unknown_groups"]))
