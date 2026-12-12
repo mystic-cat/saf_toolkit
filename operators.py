@@ -201,7 +201,7 @@ class SSF_OT_SetActorSize(bpy.types.Operator):
             self.report({'WARNING'}, "Pick the actor as the Target first.")
             return {'CANCELLED'}
         top = scene.objects[name]
-        size = round(scene.ssf_actor_size, 4)
+        size = round(utils.stage_size(scene), 4)
         if top.animation_data and top.animation_data.action and any(
                 fc.data_path == "scale" for fc in top.animation_data.action.fcurves):
             self.report({'WARNING'}, f"{top.name} has scale keys; remove them first so the size holds.")

@@ -178,7 +178,11 @@ def main():
     # The clip must equal the full-size one, and Blender's travel must be s times it.
     frames = (1, 10, 20, 30)
     full = [addon.operators.bone_head_world(bpy.context, grub_rig, "L_Mouth1", f) for f in frames]
-    scene.ssf_actor_size = 0.6
+    scene.ssf_size_stage = 'CUSTOM'
+    scene.ssf_actor_size = 0.33
+    bpy.ops.scene_forge.set_actor_size()
+    check("custom size used", abs(grub_top.scale.x - 0.33) < 1e-6, tuple(grub_top.scale))
+    scene.ssf_size_stage = 'XENO_NEWBORN'
     result = bpy.ops.scene_forge.set_actor_size()
     bpy.context.view_layer.update()
     check("set size 0.60", 'FINISHED' in result and abs(grub_top.scale.x - 0.6) < 1e-6
@@ -208,8 +212,9 @@ def main():
     except RuntimeError as err:  # a WARNING does not raise; kept for safety
         refused = "evenly" in str(err)
     check("uneven scale refused before writing", refused and not os.path.exists(os.path.join(OUT, "grub_uneven.gltf")))
-    scene.ssf_actor_size = 1.0
+    scene.ssf_size_stage = 'ADULT'
     bpy.ops.scene_forge.set_actor_size()
+    check("adult stage puts it back to full size", abs(grub_top.scale.x - 1.0) < 1e-6)
     bpy.context.view_layer.update()
 
     # 4. Bad bone named.

@@ -39,7 +39,9 @@ class SSF_PT_Panel(bpy.types.Panel):
         if race:
             box2.label(text=f"Template: {race}", icon='INFO')
         row = box2.row(align=True)
-        row.prop(scene, "ssf_actor_size")
+        row.prop(scene, "ssf_size_stage", text="Size")
+        if scene.ssf_size_stage == 'CUSTOM':
+            row.prop(scene, "ssf_actor_size", text="")
         row.operator("scene_forge.set_actor_size", text="Set Size", icon='FULLSCREEN_ENTER')
         if target is not None:
             shown = utils.actor_size(target)

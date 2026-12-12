@@ -161,3 +161,28 @@ def actor_size(top):
     if max(abs(sx - sy), abs(sx - sz)) > 1e-4:
         return None
     return sx
+
+
+# Stage sizes FF jumps young creatures between (his ruling 12-12, FF batch 4). Xenogrub young
+# are born at 0.60; the other species' stages start at 0.20 and are added here once set.
+# (key, label, size)
+SIZE_STAGES = (
+    ("XENO_NEWBORN", "Xenogrub Newborn (0.60)", 0.60),
+    ("XENO_JUVENILE", "Xenogrub Juvenile (0.75)", 0.75),
+    ("XENO_ADOLESCENT", "Xenogrub Adolescent (0.90)", 0.90),
+    ("ADULT", "Adult / full size (1.00)", 1.00),
+)
+
+
+def size_stage_items(_self=None, _context=None):
+    items = [(key, label, f"Scale {size:.2f}") for key, label, size in SIZE_STAGES]
+    items.append(("CUSTOM", "Custom", "Type any size"))
+    return items
+
+
+def stage_size(scene):
+    """The size the picker resolves to: the stage's size, or the typed one for Custom."""
+    for key, _label, size in SIZE_STAGES:
+        if scene.ssf_size_stage == key:
+            return size
+    return scene.ssf_actor_size
