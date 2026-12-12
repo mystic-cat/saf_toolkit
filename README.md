@@ -79,6 +79,14 @@ What it does:
 
 For a two-actor scene, export each actor as its own clip (one clip per role).
 
+### Pose a creature at its in-game size
+For a scene that plays at one creature size (e.g. a Xenogrub nurse version at 0.60):
+1. Pick the creature's top object as the **Target**, type the **Size** (0.60) and click **Set Size**. The creature shrinks evenly about where it stands, the way the game scales it.
+2. Pose and animate at that size: what you see is what plays.
+3. Export as usual. The clip carries no scale; the export message says the size it was posed at, and the scene's size window should match it.
+
+Set Size 1.0 puts it back to full size.
+
 ### Pivot at Contact Point (creatures that must meet her at any size)
 OSF places each actor's origin at the scene anchor plus the role's `offset` (metres, not scaled), and the actor's scale shrinks the clip's own travel. A grub at scale 0.6 that travels 50 cm to her chest in the clip only travels 30 cm and misses. Re-rooted, its contact point sits at its origin and the role's offset puts that point on her, so newborn, juvenile and adult all meet at the same place.
 

@@ -23,12 +23,15 @@ class ClipError(Exception):
     """The clip cannot be fixed safely."""
 
 
-def fix_gltf_data(gltf, prefer=None, drop_prefix=None):
+def fix_gltf_data(gltf, prefer=None, drop_prefix=None, strip_scale=False):
     """Fix a loaded glTF dict in place. Returns a report dict.
 
     prefer: the actor's own action name; it is put first when present.
     drop_prefix: animations whose name starts with this are removed (Blender's
     "actions" export mode also writes other actors' actions that fit the rig).
+    strip_scale: the actor was posed at a size (its top object scaled evenly). The root's
+    scale is removed: the game applies the actor's own scale to the whole clip, travel
+    included, so the clip plays as posed when the game shows the actor at that size.
     """
     anims = gltf.get("animations") or []
     if not anims:
@@ -44,8 +47,20 @@ def fix_gltf_data(gltf, prefer=None, drop_prefix=None):
         anims[:] = kept
     roots = _root_node_indices(gltf)
     stripped = []
+    scales = []
     for index in roots:
         node = gltf["nodes"][index]
+        if strip_scale and "scale" in node:
+            sx, sy, sz = node["scale"]
+            if max(abs(sx - sy), abs(sx - sz)) > 1e-4:
+                raise ClipError("the root '%s' is not evenly scaled" % node.get("name", index))
+            for anim in anims:
+                for channel in anim.get("channels", []):
+                    target = channel.get("target", {})
+                    if target.get("node") == index and target.get("path") == "scale":
+                        raise ClipError("an animation scales the root node '%s'" % node.get("name", index))
+            scales.append(round(sx, 4))
+            del node["scale"]
         if "rotation" not in node:
             continue
         for anim in anims:
@@ -63,6 +78,7 @@ def fix_gltf_data(gltf, prefer=None, drop_prefix=None):
         anims.insert(0, anims.pop(body))
     return {
         "roots_fixed": stripped,
+        "root_scale": scales[0] if scales else 1.0,
         "first_animation": anims[0].get("name", ""),
         "channels": len(anims[0].get("channels", [])),
         "moved_to_first": moved,
@@ -103,7 +119,7 @@ def drop_unkeyed_physics(gltf, keyed_names):
     return removed
 
 
-def fix_gltf_file(path, keyed_names=None, prefer=None, drop_prefix=None):
+def fix_gltf_file(path, keyed_names=None, prefer=None, drop_prefix=None, strip_scale=False):
     """Fix a .gltf file on disk in place. Returns the report dict.
 
     keyed_names: bone names the author keyed; when given, unkeyed physics bones lose
@@ -113,7 +129,7 @@ def fix_gltf_file(path, keyed_names=None, prefer=None, drop_prefix=None):
         raise ClipError("only .gltf files are fixed: %s" % path)
     with open(path, "r", encoding="utf-8") as fh:
         gltf = json.load(fh)
-    report = fix_gltf_data(gltf, prefer=prefer, drop_prefix=drop_prefix)
+    report = fix_gltf_data(gltf, prefer=prefer, drop_prefix=drop_prefix, strip_scale=strip_scale)
     report["physics_channels_dropped"] = drop_unkeyed_physics(gltf, keyed_names) if keyed_names is not None else 0
     with open(path, "w", encoding="utf-8") as fh:
         json.dump(gltf, fh, separators=(",", ":"))

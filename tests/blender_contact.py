@@ -173,6 +173,45 @@ def main():
     travel_frame = [a - b for a, b in zip(track3[-1], track3[0])]
     check("travel keeps its shape", length([a - b for a, b in zip(travel_plain, travel_frame)]) < 1e-4)
 
+    # 3b. Posed at a size (Set Size 0.60): Blender scales the grub about where it stands, the
+    # export drops the root scale, and the game scales the clip by the actor's own scale.
+    # The clip must equal the full-size one, and Blender's travel must be s times it.
+    frames = (1, 10, 20, 30)
+    full = [addon.operators.bone_head_world(bpy.context, grub_rig, "L_Mouth1", f) for f in frames]
+    scene.ssf_actor_size = 0.6
+    result = bpy.ops.scene_forge.set_actor_size()
+    bpy.context.view_layer.update()
+    check("set size 0.60", 'FINISHED' in result and abs(grub_top.scale.x - 0.6) < 1e-6
+          and abs(grub_top.get("ssf_size", 0) - 0.6) < 1e-6, tuple(grub_top.scale))
+    check("set size keeps where it stands", (grub_top.location - mathutils.Vector((0.4, -0.6, 0.0))).length < 1e-6)
+    sized = [addon.operators.bone_head_world(bpy.context, grub_rig, "L_Mouth1", f) for f in frames]
+    worst = max(((sized[i] - sized[-1]) - 0.6 * (full[i] - full[-1])).length for i in range(len(frames)))
+    check("Blender shows the travel at 0.60 of full", worst < 1e-5, worst)
+    scene.ssf_export_filename = "grub_s060"
+    result = bpy.ops.scene_forge.export_clip()
+    check("export at size 0.60", 'FINISHED' in result)
+    spath = os.path.join(OUT, "grub_s060.gltf")
+    track5, g5 = mouth_track(addon, spath, times)
+    root5 = [n for n in g5["nodes"] if n.get("name") == "Root"][0]
+    check("sized clip root has no scale or rotation", "scale" not in root5 and "rotation" not in root5, root5)
+    check("sized clip passes the final check", addon.clipfix.check_file(spath) == ([], []), addon.clipfix.check_file(spath))
+    worst = max(length([a - b for a, b in zip(p5, p3)]) for p5, p3 in zip(track5, track3))
+    check("sized clip equals the full-size clip (the game applies the size)", worst < 1e-4, worst)
+    offset5 = addon.operators.role_offset(bpy.context, grub_top, grub_rig, "L_Mouth1", 30)
+    want5 = sized[-1] - her_top.matrix_world.translation
+    check("sized role offset = the sized mouth on the contact frame",
+          max(abs(offset5["x"] - want5.x), abs(offset5["y"] - want5.y), abs(offset5["z"] - want5.z)) < 1e-3, offset5)
+    grub_top.scale = (0.6, 0.5, 0.6)
+    scene.ssf_export_filename = "grub_uneven"
+    try:
+        refused = 'CANCELLED' in bpy.ops.scene_forge.export_clip()
+    except RuntimeError as err:  # a WARNING does not raise; kept for safety
+        refused = "evenly" in str(err)
+    check("uneven scale refused before writing", refused and not os.path.exists(os.path.join(OUT, "grub_uneven.gltf")))
+    scene.ssf_actor_size = 1.0
+    bpy.ops.scene_forge.set_actor_size()
+    bpy.context.view_layer.update()
+
     # 4. Bad bone named.
     scene.ssf_contact_bone = "NoSuchBone"
     scene.ssf_export_filename = "grub_bad"

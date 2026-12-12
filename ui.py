@@ -38,6 +38,15 @@ class SSF_PT_Panel(bpy.types.Panel):
         race = utils.get_race_stamp(target)
         if race:
             box2.label(text=f"Template: {race}", icon='INFO')
+        row = box2.row(align=True)
+        row.prop(scene, "ssf_actor_size")
+        row.operator("scene_forge.set_actor_size", text="Set Size", icon='FULLSCREEN_ENTER')
+        if target is not None:
+            shown = utils.actor_size(target)
+            if shown is None:
+                box2.label(text="Target is not evenly scaled", icon='ERROR')
+            elif abs(shown - 1.0) > 1e-4:
+                box2.label(text=f"Target shown at size {shown:.2f}", icon='INFO')
         box2.prop(scene, "ssf_custom_export_path", text="Export Path")
         box2.prop(scene, "ssf_export_filename", text="File Name")
         cbox = box2.box()

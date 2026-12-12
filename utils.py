@@ -153,3 +153,11 @@ def resolve_export_dir(scene):
     if not bpy.data.filepath:
         return "", "Save your .blend file first, or set an Export Path."
     return os.path.dirname(bpy.data.filepath), ""
+
+
+def actor_size(top):
+    """The actor's uniform scale (its top object's), or None when the axes differ."""
+    sx, sy, sz = top.matrix_world.to_scale()
+    if max(abs(sx - sy), abs(sx - sz)) > 1e-4:
+        return None
+    return sx

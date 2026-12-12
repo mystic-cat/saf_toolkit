@@ -1,7 +1,7 @@
 bl_info = {
     "name": "Stellar Scene Forge",
     "author": "Mystic_Cat",
-    "version": (2, 4, 3),
+    "version": (2, 4, 4),
     "blender": (3, 6, 0),
     "location": "View3D > Sidebar > Scene Forge",
     "description": "Author Starfield animations for OSF Animation: race rigs and VCO bodies, OSF-ready glTF clips.",
@@ -71,6 +71,7 @@ classes = (
     operators.SSF_OT_ImportModel,
     operators.SSF_OT_ImportVcoBody,
     operators.SSF_OT_SwitchRigToVco,
+    operators.SSF_OT_SetActorSize,
     operators.SSF_OT_ExportClip,
     operators.SSF_OT_OpenExportFolder,
     ui.SSF_PT_Panel,
@@ -174,6 +175,11 @@ def register():
         description="Her matching point (e.g. a nipple bone). Empty = where the Contact Bone is on the Contact Frame",
         default=""
     )
+    bpy.types.Scene.ssf_actor_size = bpy.props.FloatProperty(
+        name="Size",
+        description="The Target actor's in-game scale (Xenogrub young: 0.60, 0.75, 0.90). Set Size shows it at that size; the clip then plays right at that size",
+        default=1.0, min=0.05, max=3.0, precision=2, step=5
+    )
     bpy.types.Scene.ssf_export_filename = bpy.props.StringProperty(
         name="Clip Name",
         description="File name for the exported clip (e.g., xenogrub_mate_f_1)",
@@ -192,7 +198,7 @@ def unregister():
         bpy.utils.unregister_class(cls)
 
     del bpy.types.Scene.ssf_custom_export_path
-    for prop in ("ssf_contact_pivot", "ssf_contact_bone", "ssf_contact_hold", "ssf_contact_frame",
+    for prop in ("ssf_actor_size", "ssf_contact_pivot", "ssf_contact_bone", "ssf_contact_hold", "ssf_contact_frame",
                  "ssf_partner", "ssf_partner_bone"):
         delattr(bpy.types.Scene, prop)
     del bpy.types.Scene.ssf_export_filename

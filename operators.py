@@ -188,6 +188,31 @@ class SSF_OT_SwitchRigToVco(bpy.types.Operator):
         return {'FINISHED'}
 
 
+class SSF_OT_SetActorSize(bpy.types.Operator):
+    """Show the Target actor at its in-game size: scale its top object evenly about where it stands"""
+    bl_idname = "scene_forge.set_actor_size"
+    bl_label = "Set Size"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    def execute(self, context):
+        scene = context.scene
+        name = scene.ssf_export_target
+        if name == "NONE" or name not in scene.objects:
+            self.report({'WARNING'}, "Pick the actor as the Target first.")
+            return {'CANCELLED'}
+        top = scene.objects[name]
+        size = round(scene.ssf_actor_size, 4)
+        if top.animation_data and top.animation_data.action and any(
+                fc.data_path == "scale" for fc in top.animation_data.action.fcurves):
+            self.report({'WARNING'}, f"{top.name} has scale keys; remove them first so the size holds.")
+            return {'CANCELLED'}
+        top.scale = (size, size, size)
+        top["ssf_size"] = size
+        self.report({'INFO'}, f"{top.name} shown at size {size:.2f}. Pose and export at this size; "
+                              f"the game must show this actor at {size:.2f} for the clip to line up.")
+        return {'FINISHED'}
+
+
 class SSF_OT_ExportClip(bpy.types.Operator):
     """Clean the target actor's names, export its animation as a glTF clip, and make the clip ready for OSF"""
     bl_idname = "scene_forge.export_clip"
@@ -217,6 +242,10 @@ class SSF_OT_ExportClip(bpy.types.Operator):
         if custom_name.lower().endswith(".gltf"):
             custom_name = custom_name[:-5]
 
+        if utils.actor_size(top_root) is None:
+            self.report({'WARNING'}, f"{top_root.name} is not evenly scaled; use Set Size.")
+            return {'CANCELLED'}
+
         export_path = os.path.join(export_dir, f"{custom_name}.gltf")
         result = export_actor_gltf(context, top_root, export_path)
         if result:
@@ -242,9 +271,14 @@ def finish_clip(context, top_root, export_path):
     Returns the note for the export message; raises ClipNotReady naming what failed.
     """
     scene = context.scene
+    size = utils.actor_size(top_root)
+    if size is None:
+        raise ClipNotReady(f"{top_root.name} is not evenly scaled; use Set Size")
+    sized = abs(size - 1.0) > 1e-4
     try:
         report = clipfix.fix_gltf_file(export_path, keyed_names=keyed_bone_names(top_root),
-                                       prefer=own_action_name(top_root), drop_prefix=clipfix.TMP_PREFIXES)
+                                       prefer=own_action_name(top_root), drop_prefix=clipfix.TMP_PREFIXES,
+                                       strip_scale=sized)
     except clipfix.ClipError as err:
         raise ClipNotReady(str(err))
     note = ""
@@ -256,6 +290,8 @@ def finish_clip(context, top_root, export_path):
     problems, warnings = clipfix.check_file(export_path)
     if problems:
         raise ClipNotReady("; ".join(problems))
+    if sized:
+        note += f" (posed at size {size:.2f}: it lines up when the game shows this actor at {size:.2f})"
     if report.get("physics_channels_dropped"):
         note += f" ({report['physics_channels_dropped']} unkeyed physics and face bone channels left out)"
     if report["other_animations"]:

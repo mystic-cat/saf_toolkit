@@ -189,6 +189,33 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(report["first_animation"], "SAF_TMP_COMAction")
         self.assertEqual(clipfix.check_gltf(gltf)[0], [])
 
+    def test_strip_scale_removes_even_root_scale(self):
+        gltf = make_gltf()
+        gltf["nodes"][0]["scale"] = [0.6, 0.6, 0.6]
+        self.assertTrue(any("scale" in p for p in clipfix.check_gltf(gltf)[0]))
+        report = clipfix.fix_gltf_data(gltf, strip_scale=True)
+        self.assertEqual(report["root_scale"], 0.6)
+        self.assertNotIn("scale", gltf["nodes"][0])
+        self.assertEqual(clipfix.check_gltf(gltf), ([], []))
+
+    def test_scale_kept_without_strip_and_refused_by_check(self):
+        gltf = make_gltf()
+        gltf["nodes"][0]["scale"] = [0.6, 0.6, 0.6]
+        clipfix.fix_gltf_data(gltf)
+        self.assertIn("scale", gltf["nodes"][0])
+        self.assertTrue(clipfix.check_gltf(gltf)[0])
+
+    def test_strip_scale_refuses_uneven_or_animated(self):
+        gltf = make_gltf()
+        gltf["nodes"][0]["scale"] = [0.6, 0.5, 0.6]
+        with self.assertRaises(clipfix.ClipError):
+            clipfix.fix_gltf_data(gltf, strip_scale=True)
+        gltf = make_gltf()
+        gltf["nodes"][0]["scale"] = [0.6, 0.6, 0.6]
+        gltf["animations"][1]["channels"].append({"target": {"node": 0, "path": "scale"}})
+        with self.assertRaises(clipfix.ClipError):
+            clipfix.fix_gltf_data(gltf, strip_scale=True)
+
     def test_check_clips_tool_names_the_failing_file(self):
         import io
         sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
