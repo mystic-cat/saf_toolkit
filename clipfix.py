@@ -14,6 +14,10 @@ import json
 
 ROOT_NAMES = ("root", "humanexportroot")
 
+# Animations the export writes for other actors' actions while it renames them out of the
+# way. SAF_TMP_ is the name used before the rename to Stellar Scene Forge.
+TMP_PREFIXES = ("SSF_TMP_", "SAF_TMP_")
+
 
 class ClipError(Exception):
     """The clip cannot be fixed safely."""
@@ -31,7 +35,9 @@ def fix_gltf_data(gltf, prefer=None, drop_prefix=None):
         raise ClipError("the file has no animation")
     dropped_anims = []
     if drop_prefix:
-        kept = [a for a in anims if not a.get("name", "").startswith(drop_prefix)]
+        # The actor's own action is kept even if an old export left it with a temp name.
+        kept = [a for a in anims if not a.get("name", "").startswith(drop_prefix)
+                or (prefer and a.get("name") == prefer)]
         if not kept:
             raise ClipError("the actor has no action of its own")
         dropped_anims = [a.get("name", "") for a in anims if a not in kept]
@@ -112,6 +118,56 @@ def fix_gltf_file(path, keyed_names=None, prefer=None, drop_prefix=None):
     with open(path, "w", encoding="utf-8") as fh:
         json.dump(gltf, fh, separators=(",", ":"))
     return report
+
+
+def check_gltf(gltf, temp_prefixes=TMP_PREFIXES):
+    """Check a clip the way OSF will play it. Returns (problems, warnings), lists of text.
+
+    Problems stop the clip playing right: the export root turned or scaled (the actor
+    pitches or resizes), or the body animation not first (OSF plays only the first).
+    Warnings do not: a leftover temp animation (OSF ignores it; it doubles the file).
+    """
+    problems, warnings = [], []
+    anims = gltf.get("animations") or []
+    if not anims:
+        return ["the file has no animation"], warnings
+    nodes = gltf.get("nodes") or []
+    roots = set(_root_node_indices(gltf))
+    for scene in gltf.get("scenes") or []:
+        roots.update(scene.get("nodes") or [])
+    for index in sorted(roots):
+        node = nodes[index]
+        name = node.get("name", str(index))
+        rot = node.get("rotation")
+        if rot and (abs(abs(rot[3]) - 1.0) > 1e-6 or any(abs(v) > 1e-6 for v in rot[:3])):
+            problems.append("the export root '%s' has a rotation" % name)
+        if any(abs(v - 1.0) > 1e-6 for v in node.get("scale", (1.0, 1.0, 1.0))):
+            problems.append("the export root '%s' has a scale" % name)
+        if "matrix" in node:
+            problems.append("the export root '%s' has a matrix" % name)
+    temps = [a.get("name", "") for a in anims if a.get("name", "").startswith(temp_prefixes)]
+    # A temp-named first animation passes only when no other animation could be the body
+    # (an actor whose own action kept an old temp name).
+    first = anims[0]
+    most = max(len(a.get("channels", [])) for a in anims)
+    own = [len(a.get("channels", [])) for a in anims if not a.get("name", "").startswith(temp_prefixes)]
+    if first.get("name", "").startswith(temp_prefixes) and own and max(own) >= len(first.get("channels", [])):
+        problems.append("the first animation is the temp copy '%s'" % first.get("name", ""))
+    elif len(first.get("channels", [])) < most:
+        problems.append("the body animation is not first ('%s' has %d channels, another has %d)"
+                        % (first.get("name", ""), len(first.get("channels", [])), most))
+    if temps:
+        warnings.append("leftover temp animation(s) %s (OSF ignores them; they double the file)"
+                        % ", ".join(temps))
+    return problems, warnings
+
+
+def check_file(path):
+    """check_gltf on a .gltf file on disk."""
+    if not path.lower().endswith(".gltf"):
+        return ["only .gltf clips are checked"], []
+    with open(path, "r", encoding="utf-8") as fh:
+        return check_gltf(json.load(fh))
 
 
 def _root_node_indices(gltf):

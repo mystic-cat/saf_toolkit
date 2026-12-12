@@ -116,6 +116,10 @@ def main():
         # A name clash on purpose: the export must still write clean names.
         clash = bpy.data.objects.new(root.name, None)
         bone = key_pose(armature)
+        # A leftover from an old SAF export, as his .blend files carry: it fits the rig.
+        stale = armature.animation_data.action.copy()
+        stale.name = "SAF_TMP_SAF_TMP_COMAction"
+        stale.use_fake_user = True
         before = (root.name, armature.name, clash.name, [b.name for b in armature.data.bones])
         result, path = export_clip(root, clip)
         check(f"export {race}", 'FINISHED' in result and os.path.exists(path), path)
@@ -125,7 +129,9 @@ def main():
                 anames = [a.get("name", "") for a in json.load(fh)["animations"]]
             own = re.sub(r"\.\d+", "", armature.animation_data.action.name)
             check(f"{race} own action first, no other actor's", anames[0] == own
-                  and not any(n.startswith("SSF_TMP_") for n in anames), anames)
+                  and not any(n.startswith(("SSF_TMP_", "SAF_TMP_")) for n in anames), anames)
+            check(f"{race} final clip check passes", addon.clipfix.check_file(path) == ([], []),
+                  addon.clipfix.check_file(path))
         after = (root.name, armature.name, clash.name, [b.name for b in armature.data.bones])
         check(f"{race} names restored", after == before, f"{before[:3]} -> {after[:3]}")
         clear_scene()

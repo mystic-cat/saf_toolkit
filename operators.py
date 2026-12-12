@@ -12,7 +12,7 @@ from . import rigswitch
 from . import utils
 from . import vco_import
 
-TMP_PREFIX = "SSF_TMP_"
+TMP_PREFIX = clipfix.TMP_PREFIXES[0]
 
 
 def clean_name(name_str):
@@ -224,25 +224,45 @@ class SSF_OT_ExportClip(bpy.types.Operator):
             return {'CANCELLED'}
 
         try:
-            report = clipfix.fix_gltf_file(export_path, keyed_names=keyed_bone_names(top_root),
-                                           prefer=own_action_name(top_root), drop_prefix=TMP_PREFIX)
-        except clipfix.ClipError as err:
-            self.report({'ERROR'}, f"Exported, but the clip is not OSF-ready: {err}")
+            note = finish_clip(context, top_root, export_path)
+        except ClipNotReady as err:
+            self.report({'ERROR'}, f"Exported, but {os.path.basename(export_path)} is not OSF-ready: {err}")
             return {'CANCELLED'}
-
-        note = ""
-        if scene.ssf_contact_pivot:
-            try:
-                note += contact_pivot(context, top_root, export_path)
-            except (contact.ContactError, ValueError) as err:
-                self.report({'ERROR'}, f"Exported, but the contact-point pivot failed: {err}")
-                return {'CANCELLED'}
-        if report.get("physics_channels_dropped"):
-            note += f" ({report['physics_channels_dropped']} unkeyed physics and face bone channels left out)"
-        if report["other_animations"]:
-            note += f" ({len(report['other_animations'])} other action(s) in the file; OSF plays only '{report['first_animation']}')"
         self.report({'INFO'}, f"Exported OSF clip to {export_path}{note}")
         return {'FINISHED'}
+
+
+class ClipNotReady(Exception):
+    """A written clip failed the fix, the contact pivot or the final check."""
+
+
+def finish_clip(context, top_root, export_path):
+    """Every clip writer ends here: clip fix, contact pivot if on, then a check of the file.
+
+    Returns the note for the export message; raises ClipNotReady naming what failed.
+    """
+    scene = context.scene
+    try:
+        report = clipfix.fix_gltf_file(export_path, keyed_names=keyed_bone_names(top_root),
+                                       prefer=own_action_name(top_root), drop_prefix=clipfix.TMP_PREFIXES)
+    except clipfix.ClipError as err:
+        raise ClipNotReady(str(err))
+    note = ""
+    if scene.ssf_contact_pivot:
+        try:
+            note += contact_pivot(context, top_root, export_path)
+        except (contact.ContactError, ValueError) as err:
+            raise ClipNotReady(f"the contact-point pivot failed: {err}")
+    problems, warnings = clipfix.check_file(export_path)
+    if problems:
+        raise ClipNotReady("; ".join(problems))
+    if report.get("physics_channels_dropped"):
+        note += f" ({report['physics_channels_dropped']} unkeyed physics and face bone channels left out)"
+    if report["other_animations"]:
+        note += f" ({len(report['other_animations'])} other action(s) in the file; OSF plays only '{report['first_animation']}')"
+    for warning in warnings:
+        note += f" ({warning})"
+    return note
 
 
 def top_of(obj):

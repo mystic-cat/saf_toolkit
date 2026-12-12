@@ -19,6 +19,7 @@ A Blender 3.6 add-on for authoring Starfield animations for **OSF Animation**. I
   * Only the actor's own action is written; other actors' actions that Blender would add are left out.
   * Physics bones (`TF_*`, driven in game by TFPhysics) and face bones (`faceBone_*`, the game's expressions) get no channels unless you keyed them, so the clip does not pin them at rest.
   * Animation data only: meshes, materials, skins and morphs are left out.
+  * Every written clip is checked last (no rotation or scale on the export root, body animation first). A clip that fails is named in the error and the export stops. Leftover temp copies from older exports (`SAF_TMP_*`) are dropped.
 
 Coming next: scene authoring (roles, tags, body-event cues written into the pack's `.osf.json`), and a one-button pack build.
 
@@ -93,6 +94,8 @@ OSF places each actor's origin at the scene anchor plus the role's `offset` (met
 The offset is in her frame: x to her right, y in front of her, z up, metres; heading is the creature's turn relative to her, degrees. This is exact while the contact point stays roughly still during the clip.
 
 Put clips in your pack under `Data/OSF/<YourPack>/` and list them in your pack's `.osf.json` scene file (see OSF Animation's documentation).
+
+To check clips already on disk (a pack folder, or single files): `python tools/check_clips.py <folder or .gltf>`. It names each clip that fails and exits with an error, so a pack build stops on it.
 
 ---
 

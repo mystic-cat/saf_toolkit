@@ -132,5 +132,79 @@ class FixTests(unittest.TestCase):
             clipfix.fix_gltf_file("clip.glb")
 
 
+class CheckTests(unittest.TestCase):
+    """The final check every export and the pack build run."""
+
+    def test_raw_export_fails_on_root_rotation_and_order(self):
+        problems, _ = clipfix.check_gltf(make_gltf())
+        self.assertTrue(any("rotation" in p for p in problems))
+        self.assertTrue(any("not first" in p for p in problems))
+
+    def test_fixed_clip_passes(self):
+        gltf = make_gltf()
+        clipfix.fix_gltf_data(gltf)
+        self.assertEqual(clipfix.check_gltf(gltf), ([], []))
+
+    def test_identity_rotation_passes_and_scale_fails(self):
+        gltf = make_gltf()
+        clipfix.fix_gltf_data(gltf)
+        gltf["nodes"][0]["rotation"] = [0, 0, 0, 1]
+        self.assertEqual(clipfix.check_gltf(gltf)[0], [])
+        gltf["nodes"][0]["scale"] = [0.5, 0.5, 0.5]
+        self.assertTrue(any("scale" in p for p in clipfix.check_gltf(gltf)[0]))
+
+    def test_scene_top_node_is_checked_whatever_its_name(self):
+        gltf = make_gltf()
+        clipfix.fix_gltf_data(gltf)
+        gltf["nodes"][0]["name"] = "Armature"
+        gltf["nodes"][0]["rotation"] = [0.7071, 0, 0, 0.7071]
+        gltf["scenes"] = [{"nodes": [0]}]
+        self.assertTrue(any("rotation" in p for p in clipfix.check_gltf(gltf)[0]))
+
+    def test_leftover_temp_animation_is_a_warning(self):
+        gltf = make_gltf()
+        clipfix.fix_gltf_data(gltf)
+        gltf["animations"].append({"name": "SAF_TMP_COMAction", "channels": [{}, {}]})
+        problems, warnings = clipfix.check_gltf(gltf)
+        self.assertEqual(problems, [])
+        self.assertIn("SAF_TMP_COMAction", warnings[0])
+
+    def test_temp_copy_first_fails(self):
+        gltf = make_gltf()
+        clipfix.fix_gltf_data(gltf)
+        gltf["animations"].insert(0, {"name": "SSF_TMP_COMAction", "channels": [{}, {}]})
+        self.assertTrue(any("temp copy" in p for p in clipfix.check_gltf(gltf)[0]))
+
+    def test_fix_drops_old_and_new_temp_names(self):
+        gltf = make_gltf()
+        gltf["animations"] += [{"name": "SAF_TMP_A", "channels": [{}]}, {"name": "SSF_TMP_B", "channels": [{}]}]
+        report = clipfix.fix_gltf_data(gltf, prefer="BodyAction", drop_prefix=clipfix.TMP_PREFIXES)
+        self.assertEqual(sorted(report["dropped_animations"]), ["SAF_TMP_A", "SSF_TMP_B"])
+        self.assertEqual(clipfix.check_gltf(gltf), ([], []))
+
+    def test_own_action_with_old_temp_name_is_kept(self):
+        gltf = make_gltf()
+        gltf["animations"][1]["name"] = "SAF_TMP_COMAction"
+        report = clipfix.fix_gltf_data(gltf, prefer="SAF_TMP_COMAction", drop_prefix=clipfix.TMP_PREFIXES)
+        self.assertEqual(report["first_animation"], "SAF_TMP_COMAction")
+        self.assertEqual(clipfix.check_gltf(gltf)[0], [])
+
+    def test_check_clips_tool_names_the_failing_file(self):
+        import io
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
+        import check_clips
+        with tempfile.TemporaryDirectory() as folder:
+            good = make_gltf()
+            clipfix.fix_gltf_data(good)
+            for name, data in (("good.gltf", good), ("bad.gltf", make_gltf())):
+                with open(os.path.join(folder, name), "w", encoding="utf-8") as fh:
+                    json.dump(data, fh)
+            out = io.StringIO()
+            self.assertEqual(check_clips.check([folder], out), (2, 1))
+            self.assertIn("FAIL", out.getvalue())
+            self.assertIn("bad.gltf", out.getvalue())
+            self.assertNotIn("good.gltf", out.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()
