@@ -161,6 +161,48 @@ class PoseTests(unittest.TestCase):
         self.assertGreater(gamepose.max_error(a, b), 0.01)
         self.assertEqual(len(gamepose.frame_times(take)), 6)
 
+    def test_take_in_place_and_with_travel(self):
+        take = gamepose.load_capture(os.path.join(DATA, "sample_take.json"))
+        here = gamepose.identity()
+        last = gamepose.frame_count(take) - 1
+        still0 = gamepose.take_frame_targets(take, 0, 1.0, False, "Root", here)
+        still5 = gamepose.take_frame_targets(take, last, 1.0, False, "Root", here)
+        self.assertLess(gamepose.max_error(still0["Root"], still5["Root"]), 1e-9)
+        walk0 = gamepose.take_frame_targets(take, 0, 1.0, True, "Root", here)
+        walk5 = gamepose.take_frame_targets(take, last, 1.0, True, "Root", here)
+        self.assertLess(gamepose.max_error(walk0["Root"], still0["Root"]), 1e-9)
+        moved = [walk5["Root"][i][3] - walk0["Root"][i][3] for i in range(3)]
+        # The made-up actor walked along its own +Y; the rig's Root frame is the actor's frame.
+        self.assertAlmostEqual(moved[1], last * make_sample_capture.WALK_STEP, places=6)
+        self.assertAlmostEqual(moved[0], 0.0, places=6)
+        # The pose itself is the same either way: only the whole body moved.
+        rel_still = gamepose.mul(gamepose.inverse(still5["Root"]), still5["L_Calf"])
+        rel_walk = gamepose.mul(gamepose.inverse(walk5["Root"]), walk5["L_Calf"])
+        self.assertLess(gamepose.max_error(rel_still, rel_walk), 1e-9)
+
+    def test_version_1_take_still_reads(self):
+        take = gamepose.load_capture(os.path.join(DATA, "sample_take.json"))
+        old = copy.deepcopy(take)
+        old["formatVersion"] = 1
+        for fr in old["frames"]:
+            root = gamepose.xf_matrix(fr.pop("root"))
+            fr["world"] = [self._flat(gamepose.mul(root, gamepose.xf_matrix(x))) for x in fr["world"]]
+        old = gamepose.load_capture(old)
+        for k in (0, 3):
+            a = gamepose.take_frame_targets(take, k, 1.0, True, "Root", gamepose.identity())
+            b = gamepose.take_frame_targets(old, k, 1.0, True, "Root", gamepose.identity())
+            self.assertLess(gamepose.max_error(a["C_Head"], b["C_Head"]), 1e-6)
+
+    def test_version_2_frame_needs_root(self):
+        take = copy.deepcopy(gamepose.load_capture(os.path.join(DATA, "sample_take.json")))
+        del take["frames"][1]["root"]
+        with self.assertRaises(gamepose.CaptureError):
+            gamepose.load_capture(take)
+
+    @staticmethod
+    def _flat(m):
+        return [m[i][j] for i in range(3) for j in range(3)] + [m[0][3], m[1][3], m[2][3], 1.0]
+
     def test_name_matching(self):
         got = gamepose.match_names(["C_Hips", "l_thigh", "Extra"], ["C_Hips", "L_Thigh", "R_Thigh"])
         self.assertEqual(got, {"C_Hips": "C_Hips", "L_Thigh": "l_thigh"})

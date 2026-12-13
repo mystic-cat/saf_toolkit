@@ -25,7 +25,7 @@ import json
 import math
 
 FORMAT = "PoseCapture"
-FORMAT_VERSIONS = (1,)
+FORMAT_VERSIONS = (1, 2)  # 2: take frames carry "root" (travel) and node world relative to it
 
 # --- the conventions; every one is used only inside game_to_blender() ---
 # Turn from game space to the rig's space (identity: proven for the rest skeleton).
@@ -159,6 +159,8 @@ def load_capture(source):
     for n, fr in enumerate(cap.get("frames") or []):
         if len(fr.get("world", [])) != len(bones):
             raise CaptureError(f"frame {n} has {len(fr.get('world', []))} transforms for {len(bones)} bones")
+        if cap["formatVersion"] >= 2 and "root" not in fr:
+            raise CaptureError(f"frame {n} has no root transform")
     return cap
 
 
@@ -175,6 +177,14 @@ def worlds(cap, frame=None):
     if frame is None:
         return [xf_matrix(b["world"]) for b in cap["bones"]]
     return [xf_matrix(x) for x in cap["frames"][frame]["world"]]
+
+
+def frame_root(cap, frame):
+    """The actor root's world 4x4 at a recorded frame (its travel through the world)."""
+    fr = cap["frames"][frame]
+    if "root" in fr:
+        return xf_matrix(fr["root"])
+    return xf_matrix(fr["world"][0])  # version 1: node 0's absolute world
 
 
 def relative_to_top(world_list):
@@ -202,6 +212,35 @@ def actor_frame(root_object_world, has_turn=True):
     if not has_turn:
         return root_object_world
     return mul(root_object_world, inverse(ROOT_OBJECT_TURN))
+
+
+def game_motion_to_blender(d_game, unit_scale=1.0):
+    """The actor root's movement between two frames (a game-space delta) in the rig's frame.
+
+    Part of the same conversion as game_to_blender(): AXIS * d (translation times unit_scale) * AXIS^-1.
+    """
+    d = [row[:] for row in d_game]
+    for i in range(3):
+        d[i][3] *= unit_scale
+    return mul(mul(AXIS, d), inverse(AXIS))
+
+
+def take_frame_targets(cap, frame, unit_scale, travel, anchor_name, anchor_matrix):
+    """Targets for one recorded frame, anchored like a single pose.
+
+    travel False (in place): every frame is anchored on its own Root node, so the actor stays put.
+    travel True: frame 0 is anchored, later frames move by the actor root's travel since frame 0.
+    """
+    here = capture_targets(cap, frame, unit_scale)
+    if not travel:
+        return anchor(here, anchor_name, anchor_matrix)
+    first = capture_targets(cap, 0, unit_scale)
+    base = anchor_matrix
+    if anchor_name in first:
+        base = mul(anchor_matrix, inverse(first[anchor_name]))
+    moved = game_motion_to_blender(mul(inverse(frame_root(cap, 0)), frame_root(cap, frame)), unit_scale)
+    base = mul(base, moved)
+    return {n: mul(base, m) for n, m in here.items()}
 
 
 def detect_unit_scale(cap_rel, names, rest_heads, parent_of):

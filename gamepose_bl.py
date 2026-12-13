@@ -53,7 +53,7 @@ def rig_rest(armature):
     return rest, parent_of, order
 
 
-def solve(context, top, armature, cap, frame=None, unit_mode='AUTO'):
+def solve(context, top, armature, cap, frame=None, unit_mode='AUTO', travel=False):
     """Pose-bone basis matrices for one capture frame. Returns (basis, matched, unit_scale).
 
     unit_mode: 'AUTO' (measure), 'ONE' (as is) or a number (rig units per game unit).
@@ -80,8 +80,10 @@ def solve(context, top, armature, cap, frame=None, unit_mode='AUTO'):
         unit, _pairs = gamepose.detect_unit_scale(rel_rig, list(matched), heads,
                                                   {b: parent_of[b] for b in matched})
 
-    targets = gamepose.capture_targets(cap, frame, unit)
-    targets = gamepose.anchor(targets, ANCHOR, _rows(root_in_arm))
+    if frame is None:
+        targets = gamepose.anchor(gamepose.capture_targets(cap, None, unit), ANCHOR, _rows(root_in_arm))
+    else:
+        targets = gamepose.take_frame_targets(cap, frame, unit, travel, ANCHOR, _rows(root_in_arm))
     wanted = {b: targets[c] for b, c in matched.items()}
     basis = gamepose.pose_basis(wanted, rest, parent_of, order)
     return basis, matched, unit
@@ -178,6 +180,11 @@ class SSF_OT_LoadGamePose(bpy.types.Operator, ImportHelper):
     take_frame: bpy.props.IntProperty(
         name="Take frame", default=0, min=0,
         description="For a recorded take: which recorded frame to use as the pose (0 = first)")
+    take_travel: bpy.props.EnumProperty(
+        name="Take", default='IN_PLACE',
+        items=(('IN_PLACE', "In place", "The actor stays where it stands; only the body moves"),
+               ('TRAVEL', "With travel", "The body moves through the scene as the actor moved in the game")),
+    )
     take_as_action: bpy.props.BoolProperty(
         name="Recorded take as action", default=True,
         description="For a recorded take: also write every recorded frame into a new action named after the take")
@@ -196,6 +203,7 @@ class SSF_OT_LoadGamePose(bpy.types.Operator, ImportHelper):
         layout.prop(self, "save_to_library")
         layout.prop(self, "take_frame")
         layout.prop(self, "take_as_action")
+        layout.prop(self, "take_travel")
         layout.prop(self, "unit_mode")
 
     def execute(self, context):
@@ -235,12 +243,13 @@ class SSF_OT_LoadGamePose(bpy.types.Operator, ImportHelper):
             times = gamepose.frame_times(cap)
             t0 = times[0] if times else 0.0
             for i in range(frames):
-                b, _m, _u = solve(context, top, armature, cap, i, unit)
+                b, _m, _u = solve(context, top, armature, cap, i, unit, self.take_travel == 'TRAVEL')
                 keyed.append((start + (times[i] - t0) * fps, {n: b[n] for n in bones}))
             action = bpy.data.actions.new(name)
             action.use_fake_user = True
             write_action(action, armature, keyed)
-            notes.append(f"take action '{action.name}' ({frames} frames)")
+            how = "with travel" if self.take_travel == 'TRAVEL' else "in place"
+            notes.append(f"take action '{action.name}' ({frames} frames, {how})")
         armature["ssf_game_pose"] = name
         self.report({'INFO'}, f"Game pose '{name}': " + ", ".join(notes))
         return {'FINISHED'}

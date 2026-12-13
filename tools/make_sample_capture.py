@@ -28,6 +28,7 @@ BENDS = {
     "C_Head": ("z", 15.0),
 }
 HIPS_DROP = 0.18  # the hips sink this far (metres) like a crouch
+WALK_STEP = 0.05  # in the take the actor walks this far forward (its own +Y) per frame
 
 
 def _quat_matrix(x, y, z, w):
@@ -108,10 +109,12 @@ def rest_tree(template=TEMPLATE):
     return out
 
 
-def build(tree, amount=1.0, unit=1.0):
-    """Bones (name, parent, local, world) for the pose at `amount` of the bends, in game units."""
+def build(tree, amount=1.0, unit=1.0, walked=0.0):
+    """Bones (name, parent, local, world) for the pose at `amount` of the bends, in game units.
+    walked: how far (metres) the actor has walked forward along its own +Y."""
     actor = _mul([[1, 0, 0, ACTOR_AT[0]], [0, 1, 0, ACTOR_AT[1]], [0, 0, 1, ACTOR_AT[2]], [0, 0, 0, 1]],
                  _axis_rot("z", math.degrees(ACTOR_YAW)))
+    actor = _mul(actor, [[1, 0, 0, 0], [0, 1, 0, walked * unit], [0, 0, 1, 0], [0, 0, 0, 1]])
     # Node 0 is the actor's 3D root (the plugin's data3D); the template's Root hangs under it.
     names = ["skeleton.nif"] + [n for n, _, _ in tree]
     parents = [-1] + [p + 1 for _, p, _ in tree]
@@ -140,7 +143,7 @@ def capture(kind, name, frames=None, unit=1.0):
         bones.append({"name": n, "parent": parents[i], "parentName": names[parents[i]] if parents[i] >= 0 else "",
                       "rigIndex": i - 1, "local": _xf(locals_[i]), "world": _xf(worlds[i])})
     cap = {
-        "format": "PoseCapture", "formatVersion": 1, "plugin": "sample", "game": "1.16.244.0",
+        "format": "PoseCapture", "formatVersion": 2, "plugin": "sample", "game": "1.16.244.0",
         "name": name, "kind": kind, "captured": "2026-12-13T00:00:00",
         "sample": "MADE UP for tests from the human template; not game data",
         "actor": {"formId": "00000014", "isPlayer": True, "race": "HumanRace", "raceFormId": "00000000",
@@ -153,8 +156,10 @@ def capture(kind, name, frames=None, unit=1.0):
         out = []
         for k in range(frames):
             amount = 0.5 + 0.5 * math.sin(2 * math.pi * k / frames)
-            _, _, loc, wor = build(tree, amount, unit)
-            out.append({"t": round(k / 30.0, 6), "local": [_flat(m) for m in loc], "world": [_flat(m) for m in wor]})
+            _, _, loc, wor = build(tree, amount, unit, walked=k * WALK_STEP)
+            inv_root = _inverse_rigid(wor[0])
+            out.append({"t": round(k / 30.0, 6), "root": _flat(wor[0]),
+                        "world": [_flat(_mul(inv_root, m)) for m in wor]})
         cap.update({"frameCount": frames, "frameTime": 1 / 30.0, "stopReason": "time reached", "frames": out})
     return cap
 

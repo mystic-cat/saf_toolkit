@@ -134,6 +134,20 @@ def main():
           fc and len(fc.keyframe_points))
     check("armature kept its own action", arm.animation_data.action == action)
 
+    # 3b. The same take with travel: the first frame equal, the last moved, along the actor's facing.
+    res = bpy.ops.scene_forge.load_game_pose(filepath=os.path.join(DATA, "sample_take.json"),
+                                            take_as_action=True, take_travel='TRAVEL')
+    check("load sample take with travel", 'FINISHED' in res)
+    walk = bpy.data.actions.get("sample_take.001")
+    def hips_loc(act, k):
+        return Vector([act.fcurves.find('pose.bones["C_Hips"].location', index=i).keyframe_points[k].co[1]
+                       for i in range(3)])
+    same_start = (hips_loc(walk, 0) - hips_loc(take, 0)).length
+    moved = (hips_loc(walk, 5) - hips_loc(take, 5)).length
+    check("travel take starts where the in-place take starts", same_start < 1e-4, f"{same_start:.2e}")
+    # 5 steps of 0.05 m at size 0.75; bone-space length equals world length up to that size.
+    check("travel take moved by the walk", abs(moved - 5 * 0.05) < 1e-3, f"{moved:.4f}")
+
     # 4. A file that is not a capture is refused without touching the pose.
     bad = os.path.join(bpy.app.tempdir or REPO, "not_a_capture.json")
     with open(bad, "w", encoding="utf-8") as f:
