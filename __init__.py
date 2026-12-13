@@ -1,7 +1,7 @@
 bl_info = {
     "name": "Stellar Scene Forge",
     "author": "Mystic_Cat",
-    "version": (2, 4, 5),
+    "version": (2, 5, 0),
     "blender": (3, 6, 0),
     "location": "View3D > Sidebar > Scene Forge",
     "description": "Author Starfield animations for OSF Animation: race rigs and VCO bodies, OSF-ready glTF clips.",
@@ -17,7 +17,7 @@ from bpy.app.handlers import persistent
 # Load (or, after a reinstall in the same Blender session, reload) every part in
 # dependency order. Without the reload Blender keeps the previous version's parts in
 # memory and a reinstall fails until Blender is restarted.
-_PARTS = ("clipfix", "contact", "rigswitch", "ba2", "rigbuild", "vco", "utils", "vco_import", "operators", "ui")
+_PARTS = ("clipfix", "contact", "rigswitch", "ba2", "rigbuild", "gamepose", "vco", "utils", "vco_import", "gamepose_bl", "operators", "ui")
 for _part in _PARTS:
     _full = f"{__name__}.{_part}"
     if _full in sys.modules:
@@ -30,9 +30,11 @@ from . import contact  # noqa: E402
 from . import rigswitch  # noqa: E402
 from . import ba2  # noqa: E402
 from . import rigbuild  # noqa: E402
+from . import gamepose  # noqa: E402
 from . import vco  # noqa: E402
 from . import utils  # noqa: E402
 from . import vco_import  # noqa: E402
+from . import gamepose_bl  # noqa: E402
 from . import operators  # noqa: E402
 from . import ui  # noqa: E402
 
@@ -72,6 +74,7 @@ classes = (
     operators.SSF_OT_ImportVcoBody,
     operators.SSF_OT_SwitchRigToVco,
     operators.SSF_OT_SetActorSize,
+    gamepose_bl.SSF_OT_LoadGamePose,
     operators.SSF_OT_ExportClip,
     operators.SSF_OT_OpenExportFolder,
     ui.SSF_PT_Panel,
