@@ -290,5 +290,144 @@ class TimingTests(unittest.TestCase):
                     self.assertEqual(sp.build_stage(st, st["clips"], st.get("cue"), sp.timing_of(st)), st)
 
 
+def read_text(path):
+    with open(path, "rb") as fh:
+        return fh.read().decode("utf-8")
+
+
+HUMAN = "Starfield.esm|0x0000347D"
+DRAIN_ROLES = [{"name": "human", "filters": {"race": HUMAN}}]
+
+
+def drain_scene(**kw):
+    parts = kw.pop("parts", [
+        (None, ["OSF/FFA/clips/drain_in_f_1.gltf"], []),
+        (None, ["OSF/FFA/clips/drain_loop_f_1.gltf"], [{"at": 0.5, "id": "sif.seed_gut=0.1", "repeat": "loop"}]),
+        (None, ["OSF/FFA/clips/drain_out_f_1.gltf"], []),
+    ])
+    return sp.build_three_part(kw.pop("raw", None), "ffa.human.seeddrain.01", "Seed drain",
+                               ["ff", "sif.word.seed_drain"], DRAIN_ROLES, parts)
+
+
+class ThreePartTests(unittest.TestCase):
+    """In, loop, out in OSF 1.4.0's graph form (SceneRegistry.cpp ParseOsfNode, ParseEdge, ValidateGraph)."""
+
+    def test_written_form(self):
+        sc = drain_scene()
+        self.assertEqual(list(sc.keys()), ["id", "name", "tags", "roles", "entry", "nodes"])
+        self.assertEqual(sc["entry"], "in")
+        n_in, n_loop, n_out = sc["nodes"]
+        self.assertEqual(n_in, {"id": "in", "stages": [{"clips": ["OSF/FFA/clips/drain_in_f_1.gltf"]}],
+                                "edges": [{"to": "loop", "when": "end"}]})
+        self.assertEqual(n_loop, {"id": "loop", "stages": [{"clips": ["OSF/FFA/clips/drain_loop_f_1.gltf"]}], "loops": 0,
+                                  "cue": [{"at": 0.5, "id": "sif.seed_gut=0.1", "repeat": "loop"}],
+                                  "edges": [{"id": "out", "label": "Out", "to": "out", "when": "advance", "default": True}]})
+        self.assertEqual(n_out["edges"], [{"to": "$end", "when": "end"}])
+        self.assertNotIn("loops", n_out)
+        self.assertEqual(sp.check_scene(sc), [])
+        self.assertEqual(sp.graph_warnings(sc), [])
+
+    def test_recognised_and_round_trips(self):
+        sc = drain_scene()
+        parts = sp.three_part_nodes(sc)
+        self.assertEqual([n["id"] for n in parts], ["in", "loop", "out"])
+        again = sp.build_three_part(sc, sc["id"], sc["name"], sc["tags"], sc["roles"],
+                                    [(n, sp.part_clips(n), n.get("cue")) for n in parts])
+        self.assertEqual(again, sc)
+        # Keys the panel does not show stay: a sound lane and a clip object's offset.
+        loop = dict(parts[1])
+        loop["sound"] = [{"at": "enter", "spec": "event:Breath"}]
+        loop["stages"] = [{"clips": [{"path": "OSF/FFA/clips/drain_loop_f_1.gltf", "offset": {"y": 0.1}}]}]
+        node = sp.build_part(loop, "loop", loop["stages"][0]["clips"], loop["cue"])
+        self.assertEqual(node["sound"], loop["sound"])
+        self.assertEqual(node["stages"][0]["clips"][0]["offset"], {"y": 0.1})
+        # Not ours: other graphs are not taken as three-part scenes.
+        for change in (lambda g: g.update(entry="loop"),
+                       lambda g: g["nodes"][1].update(loops=2),
+                       lambda g: g["nodes"][1]["edges"][0].update(id="exit"),
+                       lambda g: g["nodes"].append({"id": "extra", "stages": [["x"]]}),
+                       lambda g: g["nodes"][0].pop("stages") and g["nodes"][0].update(use="other.scene")):
+            g = json.loads(json.dumps(sc))
+            change(g)
+            self.assertIsNone(sp.three_part_nodes(g))
+
+    def test_stage_list_and_parts_never_both(self):
+        sc = drain_scene()
+        sc["stages"] = [{"clips": ["x"]}]
+        self.assertIn("both parts (nodes) and stages", " | ".join(sp.check_scene(sc)))
+        mate_like = {"id": "a", "stages": [{"clips": ["x"]}], "entry": "in", "nodes": [1]}
+        flat = sp.build_scene(mate_like, "a", "", [], [], [{"clips": ["x"]}])
+        self.assertNotIn("nodes", flat)
+        self.assertNotIn("entry", flat)
+        three = drain_scene(raw={"id": "a", "stages": [{"clips": ["x"]}], "priority": 5})
+        self.assertNotIn("stages", three)
+        self.assertEqual(three["priority"], 5)
+
+    def test_osf_load_rules(self):
+        def probs(change):
+            sc = json.loads(json.dumps(drain_scene()))
+            change(sc)
+            return " | ".join(sp.check_scene(sc))
+        n = lambda sc, i: sc["nodes"][i]  # noqa: E731
+        cases = [
+            (lambda sc: sc.pop("entry"), "needs 'entry'"),
+            (lambda sc: sc.update(entry="start"), "entry 'start' is not a part"),
+            (lambda sc: sc.update(id="a#b"), "scene id may not contain '#'"),
+            (lambda sc: n(sc, 0).update(id="in#1"), "may not contain '#'"),
+            (lambda sc: n(sc, 2).update(id="in"), "two parts share an id"),
+            (lambda sc: n(sc, 0).update(use="x.y"), "both 'use' and 'stages'"),
+            (lambda sc: n(sc, 0).pop("stages"), "needs 'stages'"),
+            (lambda sc: n(sc, 1)["stages"][0].update(cue=[{"at": 0.1, "id": "x"}]), "go on the part"),
+            (lambda sc: n(sc, 1)["stages"][0]["clips"].append("b.gltf"), "2 clip(s) but the scene has 1 role(s)"),
+            (lambda sc: n(sc, 1)["stages"][0].update(clips=[""]), "empty clip"),
+            (lambda sc: n(sc, 1)["edges"][0].pop("label"), "needs an id and a label"),
+            (lambda sc: n(sc, 1)["edges"].append({"to": "out", "when": "end"}), "can never fire"),
+            (lambda sc: n(sc, 0)["edges"].append({"to": "out", "when": "loops"}), "needs a counted loop"),
+            (lambda sc: n(sc, 0)["edges"].append({"to": "out", "when": "timer"}), "timer above 0"),
+            (lambda sc: n(sc, 0)["edges"].append({"to": "out", "when": "trigger:sif.x"}), "not on this part"),
+            (lambda sc: n(sc, 0)["edges"].append({"to": "out", "when": "sometime"}), "unknown edge 'when'"),
+            (lambda sc: n(sc, 1)["edges"].append({"id": "OUT", "label": "b", "to": "in", "when": "advance"}), "share the id"),
+            (lambda sc: n(sc, 1)["edges"].append({"id": "b", "label": "b", "to": "in", "default": True}), "more than one default"),
+            (lambda sc: n(sc, 0)["edges"][0].update(to="middle"), "goes to 'middle'"),
+            (lambda sc: n(sc, 0)["edges"][0].pop("to"), "missing 'to'"),
+            (lambda sc: n(sc, 1).update(loops=-1), "0 or more"),
+            (lambda sc: n(sc, 1).update(loops=0.5), "whole number"),
+            (lambda sc: n(sc, 1)["cue"][0].update(at=1.0), "outside [0, 1)"),
+            (lambda sc: sc["roles"].append({"name": "human"}), "share a name"),
+        ]
+        for change, words in cases:
+            self.assertIn(words, probs(change), words)
+
+    def test_warnings(self):
+        sc = drain_scene(parts=[(None, ["a"], [{"at": 0.2, "id": "sif.contact"}]),
+                                (None, ["b"], [{"at": 0.5, "id": "sif.suckle"}]),
+                                (None, ["c"], [{"at": 0.2, "id": "sif.born=1", "repeat": "loop"}])])
+        sc["roles"] = []
+        w = " | ".join(sp.graph_warnings(sc))
+        self.assertIn("no roles", w)
+        self.assertIn("part 'loop': cue sif.suckle fires on the first pass only", w)
+        self.assertIn("part 'in': cue sif.contact has no value", w)
+        self.assertIn("part 'out': cue sif.born=1 is set to every loop but this part plays once", w)
+
+    def test_written_into_a_pack_copy(self):
+        d = tempfile.mkdtemp()
+        try:
+            pack = os.path.join(d, "OSF", "FFA", "ffa.osf.json")
+            os.makedirs(os.path.dirname(pack))
+            shutil.copyfile(PACK, pack)
+            before = read_text(pack)
+            sc = drain_scene()
+            rep = sp.write_scene(pack, sc, now=datetime.datetime(2026, 12, 14, 16, 0, 0))
+            self.assertEqual(rep["action"], "added")
+            text = read_text(pack)
+            self.assertTrue(text.startswith(before[:before.rindex("}", 0, before.rindex("]"))]))
+            _t, data = sp.load_pack(pack)
+            self.assertEqual(sp.get_scene(data, sc["id"]), sc)
+            self.assertIn('\n        { "id": "loop", ', text.replace("\r\n", "\n"))
+            self.assertEqual(sp.write_scene(pack, sc)["action"], "unchanged")
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+
+
 if __name__ == "__main__":
     unittest.main()

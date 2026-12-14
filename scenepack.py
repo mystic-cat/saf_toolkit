@@ -17,6 +17,20 @@ src/Registry/SceneRegistry.cpp):
   * OSF only loads files whose name ends in ".osf.json" (scan in SceneRegistry.cpp), so the
     backup written beside the pack ("<file>.bak-<time>") is never loaded as a pack.
 
+Three-part scenes (in, loop, out) use OSF's graph form (SceneRegistry.cpp ParseOsfNode,
+ParseEdge, ValidateGraph; docs/SCENE_SCHEMA.md "Graph scenes"), because SIF.Step(interaction,
+branch) calls OSF.NavigateScene, which only follows a named "advance" edge, and a stage list's
+stages have no named edge:
+  "entry": "in",
+  "nodes": [ { "id": "in",   "stages": [ { "clips": [...] } ], "cue": [...],
+               "edges": [ { "to": "loop", "when": "end" } ] },
+             { "id": "loop", "stages": [ { "clips": [...] } ], "loops": 0, "cue": [...],
+               "edges": [ { "id": "out", "label": "Out", "to": "out", "when": "advance", "default": true } ] },
+             { "id": "out",  "stages": [ { "clips": [...] } ], "cue": [...],
+               "edges": [ { "to": "$end", "when": "end" } ] } ]
+In a node the cues sit on the node, not on its stage (OSF refuses lanes on a stage inside a node).
+The "out" edge is the default, so the player's advance key also takes it.
+
 Writing replaces only the text of the one scene object inside "scenes" (or adds one at the
 end); every other byte of the file stays the same. The new scene text is written in the
 pack's own layout: one key per line, roles one per line, everything else on one line.
@@ -204,7 +218,7 @@ def render_scene(scene, nl="\n", indent="    ", step="  "):
     for n, key in enumerate(keys):
         value = scene[key]
         comma = "," if n < len(keys) - 1 else ""
-        if key == "roles" and isinstance(value, list) and value and all(isinstance(r, dict) for r in value):
+        if key in ("roles", "nodes") and isinstance(value, list) and value and all(isinstance(r, dict) for r in value):
             lines.append(inner + json.dumps(key) + ": [")
             for m, role in enumerate(value):
                 lines.append(inner + step + inline(role) + ("," if m < len(value) - 1 else ""))
@@ -355,9 +369,14 @@ def build_stage(raw, clips, cue_lane, timing=None):
     return stage
 
 
+GRAPH_KEYS = ("nodes", "entry", "linearStages")
+
+
 def build_scene(raw, scene_id, name, tags, roles, stages):
     """The scene dict from the original (kept keys, kept order) and the panel's fields."""
     scene = dict(raw) if raw else {}
+    for k in GRAPH_KEYS + ("clip",):
+        scene.pop(k, None)
     scene["id"] = scene_id
     scene["name"] = name or scene_id
     scene["tags"] = list(tags)
@@ -368,12 +387,219 @@ def build_scene(raw, scene_id, name, tags, roles, stages):
     return scene
 
 
+# ---------------------------------------------------------------------------------------------
+# Three-part scenes: in, loop, out (OSF graph form)
+# ---------------------------------------------------------------------------------------------
+
+PART_IDS = ("in", "loop", "out")
+EXIT_ID = "out"
+EXIT_LABEL = "Out"
+
+
+def part_edges(part):
+    if part == "in":
+        return [{"to": "loop", "when": "end"}]
+    if part == "loop":
+        return [{"id": EXIT_ID, "label": EXIT_LABEL, "to": "out", "when": "advance", "default": True}]
+    return [{"to": "$end", "when": "end"}]
+
+
+def build_part(raw, part, clips, cue_lane):
+    """One node of a three-part scene. Keys the panel does not show (sound, action, camera,
+    a clip object's own keys) are kept from raw; id, the stage's clips, loops, cue and edges are set."""
+    node = dict(raw) if raw else {}
+    node["id"] = part
+    old_stages = node.get("stages") if isinstance(node.get("stages"), list) else []
+    stage = dict(old_stages[0]) if old_stages and isinstance(old_stages[0], dict) else {}
+    for k in ("cue", "action", "sound", "camera", "loops", "timer"):
+        stage.pop(k, None)
+    stage["clips"] = list(clips)
+    node["stages"] = [stage]
+    node.pop("use", None)
+    node.pop("loops", None)
+    node.pop("timer", None)
+    if part == "loop":
+        node["loops"] = 0
+    if cue_lane:
+        node["cue"] = lane_entries(cue_lane)
+    else:
+        node.pop("cue", None)
+    node["edges"] = part_edges(part)
+    if not raw:
+        node = {k: node[k] for k in ("id", "stages", "loops", "cue", "edges") if k in node}
+    return node
+
+
+def build_three_part(raw, scene_id, name, tags, roles, parts):
+    """The scene dict for a three-part scene. parts: [(raw node or None, clips, cue lane)] for in, loop, out."""
+    if len(parts) != 3:
+        raise PackError("a three-part scene needs exactly three parts: in, loop and out")
+    scene = dict(raw) if raw else {}
+    for k in ("stages", "clip", "linearStages"):
+        scene.pop(k, None)
+    scene["id"] = scene_id
+    scene["name"] = name or scene_id
+    scene["tags"] = list(tags)
+    scene["roles"] = list(roles)
+    scene["entry"] = "in"
+    scene["nodes"] = [build_part(r, pid, c, q) for pid, (r, c, q) in zip(PART_IDS, parts)]
+    if not raw:
+        scene = {k: scene[k] for k in ("id", "name", "tags", "roles", "entry", "nodes")}
+    return scene
+
+
+def three_part_nodes(scene):
+    """[in, loop, out] node dicts when the scene is a three-part scene this tool writes, else None."""
+    nodes = scene.get("nodes")
+    if not isinstance(nodes, list) or len(nodes) != 3 or scene.get("entry") != "in":
+        return None
+    by_id = {n.get("id"): n for n in nodes if isinstance(n, dict)}
+    if set(by_id) != set(PART_IDS):
+        return None
+    out = [by_id[p] for p in PART_IDS]
+    for part, node in zip(PART_IDS, out):
+        st = node.get("stages")
+        if "use" in node or not isinstance(st, list) or len(st) != 1:
+            return None
+        if node.get("edges") != part_edges(part):
+            return None
+        if timing_of(node)[0] != ("HOLD" if part == "loop" else "ONCE") or "timer" in node:
+            return None
+    return out
+
+
+def part_clips(node):
+    st = (node.get("stages") or [{}])[0]
+    if isinstance(st, list):
+        return st
+    if isinstance(st, dict):
+        return st.get("clips") or []
+    return []
+
+
+def graph_problems(scene):
+    """OSF 1.4.0's load errors for a graph scene (SceneRegistry.cpp ParseOsfNode, ParseEdge,
+    ValidateGraph), plus "both forms" and reserved ids."""
+    problems = []
+    nodes = scene.get("nodes")
+    if not isinstance(nodes, list) or not nodes:
+        return ["'nodes' must be a non-empty list"]
+    entry = scene.get("entry")
+    if not entry:
+        problems.append("a three-part scene needs 'entry'")
+    n_roles = len(scene.get("roles") or [])
+    ids = []
+    for i, nd in enumerate(nodes):
+        if not isinstance(nd, dict):
+            problems.append(f"node {i + 1} is not an object")
+            continue
+        nid = str(nd.get("id", ""))
+        where = f"part '{nid or i + 1}'"
+        if not nid:
+            problems.append(f"node {i + 1} has no id")
+        if "#" in nid:
+            problems.append(f"{where}: an id may not contain '#'")
+        ids.append(nid.lower())
+        has_use = isinstance(nd.get("use"), str) and nd.get("use")
+        has_stages = "stages" in nd
+        if has_use and has_stages:
+            problems.append(f"{where} has both 'use' and 'stages'")
+        if not has_use and not has_stages:
+            problems.append(f"{where} needs 'stages'")
+        for j, st in enumerate(nd.get("stages") or [] if has_stages else []):
+            clips = st if isinstance(st, list) else st.get("clips") if isinstance(st, dict) else None
+            if isinstance(st, dict) and any(k in st for k in ("cue", "action", "sound", "camera")):
+                problems.append(f"{where}: cues on a stage inside a part are refused by OSF; they go on the part")
+            if not clips:
+                problems.append(f"{where} has no clips")
+            elif any(not (c if isinstance(c, str) else c.get("path", "") if isinstance(c, dict) else "") for c in clips):
+                problems.append(f"{where} has an empty clip")
+            elif n_roles and len(clips) != n_roles:
+                problems.append(f"{where} has {len(clips)} clip(s) but the scene has {n_roles} role(s)")
+        problems.extend(timing_problems(nd, where))
+        problems.extend(cue_problems(nd.get("cue"), where))
+        mode, _loops, timer = timing_of(nd)
+        cue_ids = {str(c.get("id", "")).lower() for c in nd.get("cue") or [] if isinstance(c, dict)}
+        edge_ids, defaults, timer_edge = set(), 0, False
+        for e in nd.get("edges") or []:
+            if not isinstance(e, dict) or not e.get("to"):
+                problems.append(f"{where}: an edge is missing 'to'")
+                continue
+            when = str(e.get("when", "advance")).lower()
+            if when not in ("end", "loops", "timer", "advance") and not when.startswith("trigger:"):
+                problems.append(f"{where}: unknown edge 'when' '{when}'")
+            if when == "advance" and (not e.get("id") or not e.get("label")):
+                problems.append(f"{where}: a branch (advance edge) needs an id and a label")
+            if when == "end" and mode == "HOLD":
+                problems.append(f"{where}: an 'end' edge on a holding part can never fire")
+            if when == "loops" and mode != "COUNT":
+                problems.append(f"{where}: a 'loops' edge needs a counted loop")
+            if when == "timer":
+                timer_edge = True
+            if when.startswith("trigger:") and when[8:] not in cue_ids:
+                problems.append(f"{where}: edge waits for cue '{when[8:]}', which is not on this part")
+            if e.get("default"):
+                defaults += 1
+            if e.get("id"):
+                if str(e["id"]).lower() in edge_ids:
+                    problems.append(f"{where}: two edges share the id '{e['id']}'")
+                edge_ids.add(str(e["id"]).lower())
+        if defaults > 1:
+            problems.append(f"{where}: more than one default branch")
+        if timer_edge and not (timer and timer > 0):
+            problems.append(f"{where}: a 'timer' edge needs a timer above 0")
+    if len(ids) != len(set(ids)):
+        problems.append("two parts share an id")
+    if entry and str(entry).lower() not in ids:
+        problems.append(f"entry '{entry}' is not a part")
+    for nd in nodes:
+        if isinstance(nd, dict):
+            for e in nd.get("edges") or []:
+                if isinstance(e, dict) and e.get("to") and e["to"] != "$end" and str(e["to"]).lower() not in ids:
+                    problems.append(f"part '{nd.get('id')}': edge goes to '{e['to']}', which is not a part")
+    return problems
+
+
+def graph_warnings(scene):
+    """Loads in OSF but may not do what was meant (three-part scenes and SIF)."""
+    out = []
+    if not scene.get("roles"):
+        out.append("no roles: SIF.dll cannot count the actors of a three-part scene without them and leaves it out")
+    for nd in scene.get("nodes") or []:
+        if not isinstance(nd, dict):
+            continue
+        where = f"part '{nd.get('id')}'"
+        out.extend(lane_warnings(nd, where))
+        for c in nd.get("cue") or []:
+            cid = str(c.get("id", "")) if isinstance(c, dict) else ""
+            if cid.lower().startswith("sif.") and "=" not in cid and c.get("repeat") != "loop":
+                out.append(f"{where}: cue {cid} has no value; SIF.dll counts cues on stage lists only, "
+                           "so in a three-part scene its share count is 0; give it a value")
+    return out
+
+
 def check_scene(scene):
     """Problems that would make OSF 1.4.0 refuse the scene (empty list = fine)."""
     problems = []
     sid = scene.get("id", "")
     if not sid:
         problems.append("the scene needs an id")
+    if "#" in str(sid):
+        problems.append("the scene id may not contain '#'")
+    if "nodes" in scene and ("stages" in scene or "clip" in scene):
+        problems.append("the scene has both parts (nodes) and stages; OSF takes one")
+    if "nodes" in scene:
+        names = [r.get("name", "") for r in scene.get("roles") or []]
+        named = [n for n in names if n]
+        if len(named) != len(set(named)):
+            problems.append("two roles share a name")
+        for r in scene.get("roles") or []:
+            rv = (r.get("filters") or {}).get("race")
+            for ref in ([rv] if isinstance(rv, str) else rv or []):
+                p = check_race_ref(ref)
+                if p:
+                    problems.append(p)
+        return problems + graph_problems(scene)
     if not scene.get("stages"):
         problems.append("the scene needs at least one stage")
     n_roles = len(scene.get("roles") or [])

@@ -115,6 +115,22 @@ class SSF_StageItem(bpy.types.PropertyGroup):
     raw: bpy.props.StringProperty(default="")
 
 
+SHAPE_ITEMS = [
+    ('STAGES', "Stage list", "Stages play one after another and the last one ends the scene"),
+    ('THREE', "In, Loop, Out", "Three parts: In plays once, Loop holds until a mod steps it out "
+              "(SIF.Step \"out\") or the player advances, Out plays once and ends the scene"),
+]
+PART_LABELS = ("In: plays once, then the loop", "Loop: holds until \"out\"", "Out: plays once, then the scene ends")
+
+
+def on_shape(self, _context):
+    if self.shape == 'THREE':
+        while len(self.stages) < 3:
+            st = self.stages.add()
+            for _ in self.roles:
+                st.clips.add()
+
+
 class SSF_SceneData(bpy.types.PropertyGroup):
     pack_path: bpy.props.StringProperty(
         name="Pack File", subtype='FILE_PATH', default="",
@@ -126,6 +142,7 @@ class SSF_SceneData(bpy.types.PropertyGroup):
     extra_tag: bpy.props.StringProperty(name="More Tags", description="Tags to add, separated by commas", default="")
     roles: bpy.props.CollectionProperty(type=SSF_RoleItem)
     stages: bpy.props.CollectionProperty(type=SSF_StageItem)
+    shape: bpy.props.EnumProperty(name="Shape", items=SHAPE_ITEMS, default='STAGES', update=on_shape)
     raw: bpy.props.StringProperty(default="")
     loaded_from: bpy.props.StringProperty(default="")
 
@@ -189,11 +206,24 @@ def fill_scene(sd, scene, source=""):
     for role in scene.get("roles") or []:
         fill_role(sd.roles.add(), role if isinstance(role, dict) else {"name": str(role)})
     sd.stages.clear()
+    if "nodes" in scene:
+        parts = scenepack.three_part_nodes(scene)
+        if parts is None:
+            raise scenepack.PackError(f"{scene.get('id')} uses parts (nodes) in a way this panel does not edit; "
+                                      "it edits stage lists and In, Loop, Out scenes")
+        for node in parts:
+            item = sd.stages.add()
+            fill_stage(item, {"clips": scenepack.part_clips(node), "cue": node.get("cue") or []}, len(sd.roles))
+            item.raw = json.dumps(node)
+        sd.shape = 'THREE'   # after the parts are in: its update only adds parts when fewer than three
+        return
+    sd.shape = 'STAGES'
     for stage in scene.get("stages") or []:
         fill_stage(sd.stages.add(), stage if isinstance(stage, dict) else {"clips": stage}, len(sd.roles))
 
 
 def new_scene(sd):
+    sd.shape = 'STAGES'
     fill_scene(sd, {})
     sd.raw = ""
     role = sd.roles.add()
@@ -245,15 +275,19 @@ def gather(context):
             rraw = {}
         offset = scenepack.offset_value(item.ox, item.oy, item.oz, item.heading) if item.use_offset else None
         roles.append(scenepack.build_role(rraw, item.name.strip(), role_race(item), offset))
-    stages = []
+    three = sd.shape == 'THREE'
+    if three and len(sd.stages) != 3:
+        problems.append(f"an In, Loop, Out scene has exactly three parts; this one has {len(sd.stages)}")
+    stages, parts = [], []
     for i, st in enumerate(sd.stages):
         try:
             sraw = json.loads(st.raw) if st.raw else {}
         except ValueError:
             sraw = {}
+        where = f"part {scenepack.PART_IDS[i]}" if three and i < 3 else f"stage {i + 1}"
         clips = [c.path.strip().replace("\\", "/") for c in st.clips][:len(sd.roles)]
         # A clip given as an object in the pack keeps its other keys.
-        old_clips = sraw.get("clips") or []
+        old_clips = (scenepack.part_clips(sraw) if three and "stages" in sraw else sraw.get("clips")) or []
         for n, c in enumerate(clips):
             if n < len(old_clips) and isinstance(old_clips[n], dict):
                 kept = dict(old_clips[n])
@@ -261,23 +295,44 @@ def gather(context):
                 clips[n] = kept
         cues = stage_cues(scene, st, notes)
         if cues is None:
-            problems.append(f"stage {i + 1}: no cue list recorded for its clips; export the first role's clip "
+            problems.append(f"{where}: no cue list recorded for its clips; export the first role's clip "
                             "with Write Cues on Export, or pick Keep or None")
             cues = []
-        stages.append(scenepack.build_stage(sraw, clips, cues, item_timing(st)))
+        if three:
+            # A part loaded from a stage list (shape switched) starts without the stage's keys.
+            parts.append(((sraw if "edges" in sraw else None), clips, cues))
+        else:
+            if "edges" in sraw:
+                sraw = {}
+            stages.append(scenepack.build_stage(sraw, clips, cues, item_timing(st)))
     tags = [t.name for t in sd.tags if t.on]
-    out = scenepack.build_scene(raw, sd.scene_id.strip(), sd.scene_name.strip(), tags, roles, stages)
+    if three:
+        if len(parts) != 3:
+            return {"id": sd.scene_id.strip(), "nodes": []}, notes, problems
+        out = scenepack.build_three_part(raw, sd.scene_id.strip(), sd.scene_name.strip(), tags, roles, parts)
+    else:
+        out = scenepack.build_scene(raw, sd.scene_id.strip(), sd.scene_name.strip(), tags, roles, stages)
     problems.extend(scenepack.check_scene(out))
     return out, notes, problems
 
 
-def clip_lengths(path, stages):
-    """{clip ref: seconds or None} for the stages' clips, read from the pack's data folder."""
+def scene_clip_lists(out):
+    """[[clip ref per role]] per stage or part, for the length check."""
+    if "nodes" in out:
+        return [[clip_text(c) for c in scenepack.part_clips(n)] for n in out.get("nodes") or []]
+    return [[clip_text(c) for c in st["clips"]] for st in out.get("stages") or []]
+
+
+def scene_warnings(out):
+    return scenepack.graph_warnings(out) if "nodes" in out else scenepack.timing_warnings(out)
+
+
+def clip_lengths(path, clip_lists):
+    """{clip ref: seconds or None} for the clips, read from the pack's data folder."""
     from . import contact
     out = {}
-    for st in stages:
-        for c in st.get("clips") or []:
-            ref = clip_text(c)
+    for clips in clip_lists:
+        for ref in clips:
             if ref in out:
                 continue
             try:
@@ -316,6 +371,10 @@ class SSF_OT_SceneLoad(bpy.types.Operator):
         found = scenepack.get_scene(data, sd.scene_pick)
         if found is None:
             self.report({'WARNING'}, "Pick a scene from the pack")
+            return {'CANCELLED'}
+        if "nodes" in found and scenepack.three_part_nodes(found) is None:
+            self.report({'ERROR'}, f"{found['id']} uses parts (nodes) in a way this panel does not edit; "
+                                   "it edits stage lists and In, Loop, Out scenes. Nothing loaded")
             return {'CANCELLED'}
         fill_scene(sd, found, path)
         self.report({'INFO'}, f"Loaded {found['id']} from {os.path.basename(path)}")
@@ -479,9 +538,9 @@ class SSF_OT_ScenePreview(bpy.types.Operator):
     def execute(self, context):
         out, notes, problems = gather(context)
         lines = [scenepack.render_scene(out)]
-        lengths = clip_lengths(pack_path(context.scene.ssf_scene), out["stages"])
-        warnings = scenepack.length_warnings([[clip_text(c) for c in st["clips"]] for st in out["stages"]], lengths)
-        warnings += scenepack.timing_warnings(out)
+        lists = scene_clip_lists(out)
+        warnings = scenepack.length_warnings(lists, clip_lengths(pack_path(context.scene.ssf_scene), lists))
+        warnings += scene_warnings(out)
         lines += [""] + [f"PROBLEM: {p}" for p in problems] + [f"WARNING: {w}" for w in warnings] + [f"NOTE: {n}" for n in notes]
         show_text(lines)
         if problems:
@@ -508,9 +567,9 @@ class SSF_OT_SceneWrite(bpy.types.Operator):
             show_text([f"NOT WRITTEN: {p}" for p in problems])
             self.report({'ERROR'}, "Not written: " + "; ".join(problems))
             return {'CANCELLED'}
-        lengths = clip_lengths(path, out["stages"])
-        warnings = scenepack.length_warnings([[clip_text(c) for c in st["clips"]] for st in out["stages"]], lengths)
-        warnings += scenepack.timing_warnings(out)
+        lists = scene_clip_lists(out)
+        warnings = scenepack.length_warnings(lists, clip_lengths(path, lists))
+        warnings += scene_warnings(out)
         try:
             report = scenepack.write_scene(path, out, game_data=game_data_folder(context))
         except scenepack.PackError as err:
@@ -601,12 +660,22 @@ class SSF_PT_SceneData(bpy.types.Panel):
         box.operator("scene_forge.role_add", icon='ADD')
 
         box = layout.box()
-        box.label(text=f"Stages ({len(sd.stages)})", icon='SEQUENCE')
+        three = sd.shape == 'THREE'
+        box.prop(sd, "shape")
+        box.label(text=("Parts" if three else f"Stages ({len(sd.stages)})"), icon='SEQUENCE')
+        if three:
+            box.label(text="A mod ends the loop with SIF.Step(interaction, \"out\")", icon='INFO')
         for s, st in enumerate(sd.stages):
             sb = box.box()
             row = sb.row()
-            row.label(text=f"Stage {s + 1}")
-            row.operator("scene_forge.stage_remove", text="", icon='X').index = s
+            if three:
+                row.label(text=PART_LABELS[s] if s < 3 else f"Extra stage {s + 1}: remove it",
+                          icon='BLANK1' if s < 3 else 'ERROR')
+                if s >= 3:
+                    row.operator("scene_forge.stage_remove", text="", icon='X').index = s
+            else:
+                row.label(text=f"Stage {s + 1}")
+                row.operator("scene_forge.stage_remove", text="", icon='X').index = s
             for n, c in enumerate(st.clips):
                 if n >= len(sd.roles):
                     break
@@ -614,7 +683,8 @@ class SSF_PT_SceneData(bpy.types.Panel):
                 row.prop(c, "path", text=sd.roles[n].name or f"role {n + 1}")
                 op = row.operator("scene_forge.clip_from_export", text="", icon='EXPORT')
                 op.stage, op.role = s, n
-            draw_timing(sb, st)
+            if not three:
+                draw_timing(sb, st)
             sb.prop(st, "cue_source")
             notes = []
             lane = stage_cues(scene, st, notes)
@@ -625,7 +695,8 @@ class SSF_PT_SceneData(bpy.types.Panel):
             else:
                 for c in lane:
                     sb.label(text=f"  {c.get('id')}  at {c.get('at')}" + ("  every loop" if c.get("repeat") == "loop" else ""))
-        box.operator("scene_forge.stage_add", icon='ADD')
+        if not three:
+            box.operator("scene_forge.stage_add", icon='ADD')
         row = layout.row(align=True)
         row.operator("scene_forge.scene_preview", icon='TEXT')
         row.operator("scene_forge.scene_write", icon='FILE_TICK')

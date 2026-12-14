@@ -264,6 +264,75 @@ def run_timing_tests(addon, scene, sd):
     check("timer alone", st.get("timer") == 8.0 and "loops" not in st, st)
     bpy.ops.scene_forge.scene_load()
     check("timer loads back", (sd.stages[0].timing, sd.stages[0].timer) == ('TIMER', 8.0))
+    run_three_part_tests(addon, scene, sd)
+
+
+DRAIN = "ffa.human.seeddrain.01"
+
+
+def run_three_part_tests(addon, scene, sd):
+    """2.5.7: In, Loop, Out scenes (OSF graph form), written and read back (on the copy)."""
+    fresh_pack()
+    old = scene_texts(addon, PACK)
+    bpy.ops.scene_forge.scene_new()
+    sd.scene_id, sd.scene_name = DRAIN, "Seed drain"
+    sd.extra_tag = "ff, sif.word.seed_drain"
+    bpy.ops.scene_forge.tag_add()
+    sd.shape = 'THREE'
+    check("three parts", len(sd.stages) == 3 and all(len(st.clips) == 1 for st in sd.stages))
+    for st, name in zip(sd.stages, ("in", "loop", "out")):
+        st.clips[0].path = f"OSF/FFA/clips/drain_{name}_f_1.gltf"
+        st.cue_source = 'NONE'
+    sd.stages[1].cue_source = 'KEEP'
+    sd.stages[1].cue_json = json.dumps([{"at": 0.5, "id": "sif.seed_gut=0.1", "repeat": "loop"}])
+    seen = draw_panel(addon.scene_bl.SSF_PT_SceneData)
+    ops = [a for n, a in seen if n == "operator"]
+    check("three-part panel: shape shown, no timing, no Add Stage",
+          ("prop", "shape") in seen and ("prop", "timing") not in seen and "scene_forge.stage_add" not in ops)
+    bpy.ops.scene_forge.scene_preview()
+    text = bpy.data.texts[addon.scene_bl.PREVIEW_TEXT].as_string()
+    check("preview: entry and the out branch", '"entry": "in"' in text and '"id": "out", "label": "Out"' in text
+          and "PROBLEM" not in text, text[:900])
+    check("write the three-part scene", 'FINISHED' in bpy.ops.scene_forge.scene_write())
+    new = scene_texts(addon, PACK)
+    check("added; every other scene byte-identical", DRAIN in new and all(new[k] == old[k] for k in old))
+    _t, data = addon.scenepack.load_pack(PACK)
+    written = addon.scenepack.get_scene(data, DRAIN)
+    check("pack holds in, loop, out", [n["id"] for n in written["nodes"]] == ["in", "loop", "out"]
+          and written["nodes"][1]["loops"] == 0 and "stages" not in written, written)
+
+    bpy.ops.scene_forge.scene_new()
+    sd.scene_pick = DRAIN
+    check("load it back", 'FINISHED' in bpy.ops.scene_forge.scene_load())
+    check("loads as three parts", sd.shape == 'THREE' and len(sd.stages) == 3
+          and [st.clips[0].path for st in sd.stages] == [f"OSF/FFA/clips/drain_{n}_f_1.gltf" for n in ("in", "loop", "out")])
+    out, _notes, problems = addon.scene_bl.gather(bpy.context)
+    check("unchanged panel gives back the same scene", out == written and not problems, problems)
+    before = open(PACK, "rb").read()
+    bpy.ops.scene_forge.scene_write()
+    check("writing it unchanged writes nothing", open(PACK, "rb").read() == before)
+
+    # A stage-list scene switched to three parts, and back.
+    sd.scene_pick = MATE
+    bpy.ops.scene_forge.scene_load()
+    sd.shape = 'THREE'
+    out, _notes, problems = addon.scene_bl.gather(bpy.context)
+    check("switched scene needs clips in the new parts", any("part 'loop' has no clips" in p or "empty clip" in p
+                                                              for p in problems), problems)
+    sd.shape = 'STAGES'
+    for _ in range(2):
+        bpy.ops.scene_forge.stage_remove(index=1)
+    out, _notes, problems = addon.scene_bl.gather(bpy.context)
+    check("switched back: the mate scene as it was", out == addon.scenepack.get_scene(data, MATE) and not problems, problems)
+
+    # A graph scene of another shape is not loaded.
+    _t, data = addon.scenepack.load_pack(PACK)
+    other = json.loads(json.dumps(written))
+    other["id"] = "ffa.other.graph"
+    other["nodes"][1]["edges"][0]["id"] = "finish"
+    addon.scenepack.write_scene(PACK, other)
+    sd.scene_pick = "ffa.other.graph"
+    check("other graph refused, panel untouched", refused(bpy.ops.scene_forge.scene_load) and sd.scene_id == MATE)
 
 
 try:

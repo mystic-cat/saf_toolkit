@@ -124,6 +124,16 @@ The **Scene** panel edits one scene of a pack file and writes it back.
 5. **Stages**: one clip per role, as the pack lists it (`OSF/FFA/clips/x.gltf`). The export button beside each fills in the clip you exported last, if it is inside the pack's folder. **Plays**: Once (no key), Times (`"loops": N`), Hold (`"loops": 0`, loops until advanced or stopped) or Timer (`"timer"`: loops for that many seconds); Times and Hold can also stop after a number of seconds, whichever comes first. **Cues**: Keep the pack's, From export (the cue list worked out when the first role's clip was last exported), or None. Preview warns about a cue that fires on the first pass only in a looping stage, a blank-value cue that repeats (SIF counts one pass), and a held stage list, which `SIF.Step` cannot move (use a three-part scene).
 6. **Preview Scene** shows the scene as it would be written, with any problem or warning, in the text "Scene Forge scene". **Write Scene to Pack** writes it.
 
+#### In, Loop, Out scenes
+
+Set **Shape** to **In, Loop, Out** for a scene with a start, a loop a mod ends, and a finish (squat down, a squat idle, stand up). It has three parts, each with a clip per role and its own cues:
+
+- **In** plays once, then the loop starts.
+- **Loop** holds (loops) until a mod calls `SIF.Step(interaction, "out")`, or the player presses the advance key; then **Out** plays.
+- **Out** plays once and the scene ends.
+
+It is written in OSF's graph form: `"entry": "in"` and `"nodes"` with `in`, `loop` (`"loops": 0`) and `out`, the loop's only branch being `out` (id `out`, label `Out`, the default). A stage list cannot be stepped by `SIF.Step`: its stages have no named branch. Cues sit on each part, not on its stage, because OSF refuses cues on a stage inside a part. Tick **Every Loop** on a loop cue that should fire on each pass. A cue with no value counts 0 shares in a three-part scene (SIF counts cues on stage lists only), so give such cues a value. Loading a scene with parts of any other shape is refused, so it is never rewritten by mistake.
+
 Writing changes only that scene's text (or adds it at the end); every other scene, the file's own settings, key order and line endings stay byte for byte. Keys the panel does not show (gender, equip, timers and so on) are kept. A copy of the file before the write is saved beside it as `<file>.bak-<date-time>`; OSF only loads files ending in `.osf.json`, so the copy is never loaded. A file that does not parse, a scene OSF would refuse, or a file in the game folder is not written, and the text says why. If a stage's clips differ in length the write goes ahead with a warning, because OSF times the cues on the first role's clip.
 
 Put clips in your pack under `Data/OSF/<YourPack>/` and list them in your pack's `.osf.json` scene file (see OSF Animation's documentation).
