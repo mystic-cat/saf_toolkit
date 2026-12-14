@@ -234,7 +234,7 @@ class SSF_OT_LoadGamePose(bpy.types.Operator, ImportHelper):
         name = cap.get("name") or os.path.splitext(os.path.basename(self.filepath))[0]
         bones = list(matched)
         apply_pose(armature, basis, bones)
-        notes = [f"{len(bones)} of {len(armature.data.bones)} bones matched"]
+        notes = [f"{len(bones)} of {len(armature.data.bones)} bones matched", gamepose.layout_note(cap)]
         if abs(unit - 1.0) > 1e-3:
             notes.append(f"units x{unit:.4g}")
         if self.key_pose:

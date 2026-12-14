@@ -32,9 +32,14 @@ FORMAT_VERSIONS = (1, 2)  # 2: take frames carry "root" (travel) and node world 
 AXIS = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]]
 # Per-bone correction between a game node's frame and the Blender bone's frame (identity: proven).
 BONE_CORRECTION = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]]
-# The plugin writes NiMatrix3 rows as stored, applied to column vectors (CommonLibSF
-# NiMatrix3::operator*). Set True if the first capture shows the rotations transposed.
-ROTATION_TRANSPOSED = False
+# How a capture's 9 rotation numbers are laid out. The plugin's "convention" text says rows
+# applied to column vectors, but the first real captures (PoseCapture 0.2.0, 12-14) are the
+# TRANSPOSE of that: only with each 3x3 transposed does parent.world * local == world hold
+# (391 of 391 nodes; 38 of 391 as stated). Read as stated, every bone turns the wrong way and
+# the body twists into spirals. So the layout is decided per file from that consistency test
+# (rotation_layout); this default is used only when a file cannot tell (no parent pairs).
+ROTATION_TRANSPOSED = True
+LAYOUT_TOLERANCE = 1e-3
 # The toolkit's top "Root" object carries the glTF Z-up to Y-up turn (rigbuild.UP_TURN, -90
 # degrees about X; templates the same). The actor's game frame is that object's world matrix
 # with this turn taken back out (proven in tests/blender_gamepose.py).
@@ -83,15 +88,17 @@ def translation(m):
     return [m[0][3], m[1][3], m[2][3]]
 
 
-def xf_matrix(xf):
-    """A capture transform ({"r":[9],"t":[3],"s":x} or flat [r0..r8,tx,ty,tz,s]) as a 4x4."""
+def xf_matrix(xf, transposed=None):
+    """A capture transform ({"r":[9],"t":[3],"s":x} or flat [r0..r8,tx,ty,tz,s]) as a 4x4.
+
+    transposed: read the 9 numbers as columns (None = ROTATION_TRANSPOSED)."""
     if isinstance(xf, dict):
         r, t, s = xf["r"], xf["t"], xf.get("s", 1.0)
     else:
         r, t, s = xf[:9], xf[9:12], xf[12]
     if any(v is None for v in list(r) + list(t)) or s is None:
         raise CaptureError("a transform holds an invalid number")
-    if ROTATION_TRANSPOSED:
+    if ROTATION_TRANSPOSED if transposed is None else transposed:
         r = [r[j * 3 + i] for i in range(3) for j in range(3)]
     return [
         [r[0] * s, r[1] * s, r[2] * s, t[0]],
@@ -164,6 +171,43 @@ def load_capture(source):
     return cap
 
 
+def rotation_layout(cap):
+    """(transposed, counts): which reading of the rotations makes the file agree with itself.
+
+    For every node with a parent, parent.world * local must equal world. counts =
+    {"as_stated": n, "transposed": n, "of": n}. The reading with more agreeing nodes wins;
+    a tie (no evidence) keeps ROTATION_TRANSPOSED."""
+    bones = cap["bones"]
+    counts = {"as_stated": 0, "transposed": 0, "of": 0}
+    for b in bones:
+        p = b.get("parent", -1)
+        if p < 0:
+            continue
+        counts["of"] += 1
+        for key, tp in (("as_stated", False), ("transposed", True)):
+            want = xf_matrix(b["world"], tp)
+            got = mul(xf_matrix(bones[p]["world"], tp), xf_matrix(b["local"], tp))
+            if max_error(want, got) < LAYOUT_TOLERANCE:
+                counts[key] += 1
+    if counts["transposed"] == counts["as_stated"]:
+        return ROTATION_TRANSPOSED, counts
+    return counts["transposed"] > counts["as_stated"], counts
+
+
+def layout_of(cap):
+    """The capture's rotation reading, worked out once and kept on the dict."""
+    if "_transposed" not in cap:
+        cap["_transposed"], cap["_layout_counts"] = rotation_layout(cap)
+    return cap["_transposed"]
+
+
+def layout_note(cap):
+    tp = layout_of(cap)
+    c = cap["_layout_counts"]
+    return (f"rotations read {'transposed' if tp else 'as stated'}: "
+            f"{c['transposed' if tp else 'as_stated']} of {c['of']} nodes agree with their parent")
+
+
 def frame_count(cap):
     return len(cap.get("frames") or [])
 
@@ -174,17 +218,19 @@ def frame_times(cap):
 
 def worlds(cap, frame=None):
     """Every bone's world 4x4 (the single pose, or one recorded frame)."""
+    tp = layout_of(cap)
     if frame is None:
-        return [xf_matrix(b["world"]) for b in cap["bones"]]
-    return [xf_matrix(x) for x in cap["frames"][frame]["world"]]
+        return [xf_matrix(b["world"], tp) for b in cap["bones"]]
+    return [xf_matrix(x, tp) for x in cap["frames"][frame]["world"]]
 
 
 def frame_root(cap, frame):
     """The actor root's world 4x4 at a recorded frame (its travel through the world)."""
     fr = cap["frames"][frame]
+    tp = layout_of(cap)
     if "root" in fr:
-        return xf_matrix(fr["root"])
-    return xf_matrix(fr["world"][0])  # version 1: node 0's absolute world
+        return xf_matrix(fr["root"], tp)
+    return xf_matrix(fr["world"][0], tp)  # version 1: node 0's absolute world
 
 
 def relative_to_top(world_list):

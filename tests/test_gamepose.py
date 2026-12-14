@@ -182,11 +182,13 @@ class PoseTests(unittest.TestCase):
 
     def test_version_1_take_still_reads(self):
         take = gamepose.load_capture(os.path.join(DATA, "sample_take.json"))
+        tp = gamepose.layout_of(take)   # the made-up sample is written as stated
+        self.assertFalse(tp)
         old = copy.deepcopy(take)
         old["formatVersion"] = 1
         for fr in old["frames"]:
-            root = gamepose.xf_matrix(fr.pop("root"))
-            fr["world"] = [self._flat(gamepose.mul(root, gamepose.xf_matrix(x))) for x in fr["world"]]
+            root = gamepose.xf_matrix(fr.pop("root"), tp)
+            fr["world"] = [self._flat(gamepose.mul(root, gamepose.xf_matrix(x, tp))) for x in fr["world"]]
         old = gamepose.load_capture(old)
         for k in (0, 3):
             a = gamepose.take_frame_targets(take, k, 1.0, True, "Root", gamepose.identity())
@@ -206,6 +208,61 @@ class PoseTests(unittest.TestCase):
     def test_name_matching(self):
         got = gamepose.match_names(["C_Hips", "l_thigh", "Extra"], ["C_Hips", "L_Thigh", "R_Thigh"])
         self.assertEqual(got, {"C_Hips": "C_Hips", "L_Thigh": "l_thigh"})
+
+
+class RealCaptureTests(unittest.TestCase):
+    """A real PoseCapture 0.2.0 file (standing idle, VCO female, 12-14). Its rotations are the
+    transpose of what its "convention" text says; read as stated, Load Game Pose twisted the
+    body into spirals. The layout must be found from the file itself."""
+
+    def setUp(self):
+        self.cap = gamepose.load_capture(os.path.join(DATA, "real_standing_idle_f.json"))
+
+    def test_layout_found_transposed(self):
+        tp, counts = gamepose.rotation_layout(self.cap)
+        self.assertTrue(tp)
+        self.assertEqual(counts["of"], 391)
+        self.assertEqual(counts["transposed"], 391)
+        self.assertLess(counts["as_stated"], 50)
+        self.assertIn("transposed: 391 of 391", gamepose.layout_note(self.cap))
+
+    def test_layout_wins_over_the_default(self):
+        old = gamepose.ROTATION_TRANSPOSED
+        try:
+            gamepose.ROTATION_TRANSPOSED = False
+            self.assertTrue(gamepose.rotation_layout(self.cap)[0])
+            gamepose.ROTATION_TRANSPOSED = True
+            sample = gamepose.load_capture(os.path.join(DATA, "sample_pose.json"))
+            self.assertFalse(gamepose.rotation_layout(sample)[0])
+        finally:
+            gamepose.ROTATION_TRANSPOSED = old
+
+    def test_every_node_agrees_with_its_parent(self):
+        tp = gamepose.layout_of(self.cap)
+        bones = self.cap["bones"]
+        w = gamepose.worlds(self.cap)
+        for i, b in enumerate(bones):
+            if b.get("parent", -1) >= 0:
+                got = gamepose.mul(w[b["parent"]], gamepose.xf_matrix(b["local"], tp))
+                self.assertLess(gamepose.max_error(got, w[i]), 1e-3, b.get("name"))
+
+    def test_rotations_are_proper(self):
+        for b in self.cap["bones"]:
+            m = gamepose.xf_matrix(dict(b["world"], s=1.0), gamepose.layout_of(self.cap))
+            r = [row[:3] for row in m[:3]]
+            det = (r[0][0] * (r[1][1] * r[2][2] - r[1][2] * r[2][1])
+                   - r[0][1] * (r[1][0] * r[2][2] - r[1][2] * r[2][0])
+                   + r[0][2] * (r[1][0] * r[2][1] - r[1][1] * r[2][0]))
+            self.assertGreater(det, 0.5, b["name"])   # never a mirror
+            if not b["name"].startswith("faceBone_"):  # face bones carry face-morph squash
+                self.assertAlmostEqual(det, 1.0, places=2, msg=b["name"])
+
+    def test_standing_heights_in_metres(self):
+        targets = gamepose.anchor(gamepose.capture_targets(self.cap), "Root", gamepose.identity())
+        z = {n: targets[n][2][3] for n in ("C_Head", "C_hips", "L_Foot", "R_Foot")}
+        self.assertTrue(1.5 < z["C_Head"] < 1.75, z)
+        self.assertTrue(z["C_Head"] > z["C_hips"] > max(z["L_Foot"], z["R_Foot"]), z)
+        self.assertLess(max(z["L_Foot"], z["R_Foot"]), 0.2, z)
 
 
 if __name__ == "__main__":

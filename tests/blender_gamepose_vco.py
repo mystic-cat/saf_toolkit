@@ -9,6 +9,11 @@ same up turn as a template's "Root". Up to 2.5.4 Load Game Pose looked for that 
 name "Root" only and laid a VCO body flat (head along -Y). Checks: the top carries the turn,
 every capture bone the rig has lands on the capture with the actor moved, turned and sized,
 and the body stands up (head above hips above feet).
+Then the real standing capture (tests/data/real_standing_idle_f.json, PoseCapture 0.2.0): its
+rotations are the transpose of its convention text. Read as stated (2.5.8 and before) the body
+twisted into spirals; read as the file proves, every main bone stays near rest (under 50
+degrees), the head is at standing height and the feet are on the floor. The check is also run
+on the as-stated reading to show it catches the spirals.
 Prints one PASS/FAIL line per check and exits 1 on any failure.
 """
 import importlib.util
@@ -105,7 +110,53 @@ def main():
     check("stands up: head above hips above feet", up("C_Head") > up("C_Hips") > up("L_Foot"),
           f"head {up('C_Head'):.3f}, hips {up('C_Hips'):.3f}, foot {up('L_Foot'):.3f}")
 
+    real_capture_checks(addon, top, arm, actor)
     addon.unregister()
+
+
+MAIN_BONES = ["L_Thigh", "R_Thigh", "L_Calf", "R_Calf", "L_Foot", "R_Foot", "C_Spine", "C_Spine1",
+              "C_Spine2", "C_Neck", "C_Head", "L_Clavicle", "R_Clavicle", "L_Biceps", "R_Biceps",
+              "L_Forearm", "R_Forearm", "L_Wrist", "R_Wrist", "L_Index1", "R_Index1"]
+
+
+def load_real(addon, arm, as_stated):
+    gp = addon.gamepose
+    real = gp.rotation_layout
+    if as_stated:   # how 2.5.8 and before read the file
+        gp.rotation_layout = lambda cap: (False, {"as_stated": 0, "transposed": 0, "of": 0})
+    try:
+        for pb in arm.pose.bones:
+            pb.matrix_basis.identity()
+        res = bpy.ops.scene_forge.load_game_pose(filepath=os.path.join(DATA, "real_standing_idle_f.json"))
+        bpy.context.view_layer.update()
+    finally:
+        gp.rotation_layout = real
+    angles = {b: math.degrees(arm.pose.bones[b].matrix_basis.to_quaternion().angle)
+              for b in MAIN_BONES if b in arm.pose.bones}
+    return res, angles
+
+
+def real_capture_checks(addon, top, arm, actor):
+    res, angles = load_real(addon, arm, False)
+    check("load real standing capture", 'FINISHED' in res)
+    check("real capture: every main bone on the rig", len(angles) == len(MAIN_BONES),
+          sorted(set(MAIN_BONES) - set(angles)))
+    worst_bone = max(angles, key=angles.get)
+    check("real capture: no bone twisted (all within 50 degrees of rest)", angles[worst_bone] < 50,
+          f"worst {worst_bone} {angles[worst_bone]:.0f}")
+    inv = actor.inverted()
+
+    def up(bone):
+        return (inv @ arm.matrix_world @ arm.pose.bones[bone].head).z
+
+    feet = max(up("L_Foot"), up("R_Foot"))
+    check("real capture: standing height, feet on the floor",
+          1.5 < up("C_Head") < 1.75 and up("C_Head") > up("C_Hips") > feet and feet < 0.2,
+          f"head {up('C_Head'):.3f}, hips {up('C_Hips'):.3f}, feet {feet:.3f}")
+    _, bad = load_real(addon, arm, True)
+    twisted = sorted(b for b, a in bad.items() if a > 80)
+    check("the twist check catches the as-stated reading (5+ bones past 80 degrees)",
+          len(twisted) >= 5, twisted)
 
 
 try:
