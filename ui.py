@@ -1,5 +1,6 @@
 import bpy
 
+from . import gamepose_bl
 from . import utils
 
 
@@ -24,6 +25,7 @@ class SSF_PT_Panel(bpy.types.Panel):
         box.operator("scene_forge.import_model", text="Import Selected Model", icon='MESH_MONKEY')
         box.operator("scene_forge.switch_rig_to_vco", text="Switch Rig to VCO...", icon='ARMATURE_DATA')
         box.operator("scene_forge.load_game_pose", text="Load Game Pose...", icon='POSE_HLT')
+        gamepose_bl.draw_take_loop(box, context)
 
 
         layout.separator()

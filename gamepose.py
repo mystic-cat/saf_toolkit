@@ -271,20 +271,22 @@ def game_motion_to_blender(d_game, unit_scale=1.0):
     return mul(mul(AXIS, d), inverse(AXIS))
 
 
-def take_frame_targets(cap, frame, unit_scale, travel, anchor_name, anchor_matrix):
+def take_frame_targets(cap, frame, unit_scale, travel, anchor_name, anchor_matrix, first=0, pose_frame=None):
     """Targets for one recorded frame, anchored like a single pose.
 
     travel False (in place): every frame is anchored on its own Root node, so the actor stays put.
-    travel True: frame 0 is anchored, later frames move by the actor root's travel since frame 0.
+    travel True: frame `first` is anchored, later frames move by the actor root's travel since it.
+    pose_frame: take the body's pose from this frame instead (the travel still runs to `frame`);
+    a trimmed loop's last key is its first pose carried on by one cycle's travel.
     """
-    here = capture_targets(cap, frame, unit_scale)
+    here = capture_targets(cap, frame if pose_frame is None else pose_frame, unit_scale)
     if not travel:
         return anchor(here, anchor_name, anchor_matrix)
-    first = capture_targets(cap, 0, unit_scale)
+    start = capture_targets(cap, first, unit_scale)
     base = anchor_matrix
-    if anchor_name in first:
-        base = mul(anchor_matrix, inverse(first[anchor_name]))
-    moved = game_motion_to_blender(mul(inverse(frame_root(cap, 0)), frame_root(cap, frame)), unit_scale)
+    if anchor_name in start:
+        base = mul(anchor_matrix, inverse(start[anchor_name]))
+    moved = game_motion_to_blender(mul(inverse(frame_root(cap, first)), frame_root(cap, frame)), unit_scale)
     base = mul(base, moved)
     return {n: mul(base, m) for n, m in here.items()}
 

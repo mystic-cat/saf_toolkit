@@ -79,6 +79,16 @@ What it does:
 
 For a two-actor scene, export each actor as its own clip (one clip per role).
 
+### Trim a recorded take to one loop
+Record the take a little longer than one cycle (PoseCapture), then:
+
+1. **Load Game Pose...**, pick the take's `.json`; tick **Recorded take as action** and **Trim to one loop** (choose **In place** or **With travel**).
+2. The add-on finds the cycle: the frame where the main body bones (not cloth, face or helper bones) come back to an earlier frame's pose, moving the same way. It cuts the action to frames start .. end-1 and keys the start pose again at the end's time, so the last key flows into the first. The action is marked cyclic, with its frame range set.
+3. The **Take** box under Load Game Pose shows what it chose: start and end (recorded frame numbers, 0 = first), the cycle length in seconds, and the worst bone mismatch at the join in degrees.
+4. To choose by hand, set **Start** and **End** and click **Re-trim**; the take is cut again from its file without loading it again. **Find Loop** searches again (using **Join limit**); **Whole** puts every recorded frame back.
+5. If no cycle comes back within the join limit (10 degrees by default), it says so and nothing is trimmed.
+6. **With travel**: the actor's travel over one cycle is kept. The last key is the start pose carried on by that travel, and the report gives the travel in metres and the turn in degrees. Playing the action on repeat jumps back by that much; the travel is never zeroed without telling you.
+
 ### Pose a creature at its in-game size
 For a scene that plays at one creature size (e.g. a Xenogrub nurse version at 0.60):
 1. Pick the creature's top object as the **Target**, pick its stage in **Size** (Xenogrub Newborn 0.60, Juvenile 0.75, Adolescent 0.90, Adult 1.00, or **Custom** to type any size) and click **Set Size**. The creature shrinks evenly about where it stands, the way the game scales it.

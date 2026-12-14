@@ -10,6 +10,7 @@ from bpy_extras.io_utils import ImportHelper
 from mathutils import Matrix
 
 from . import gamepose
+from . import takeloop
 from . import utils
 
 ANCHOR = "Root"
@@ -62,10 +63,11 @@ def rig_rest(armature):
     return rest, parent_of, order
 
 
-def solve(context, top, armature, cap, frame=None, unit_mode='AUTO', travel=False):
+def solve(context, top, armature, cap, frame=None, unit_mode='AUTO', travel=False, first=0, pose_frame=None):
     """Pose-bone basis matrices for one capture frame. Returns (basis, matched, unit_scale).
 
     unit_mode: 'AUTO' (measure), 'ONE' (as is) or a number (rig units per game unit).
+    first, pose_frame: see gamepose.take_frame_targets.
     """
     rest, parent_of, order = rig_rest(armature)
     names = [b["name"] for b in cap["bones"]]
@@ -92,7 +94,8 @@ def solve(context, top, armature, cap, frame=None, unit_mode='AUTO', travel=Fals
     if frame is None:
         targets = gamepose.anchor(gamepose.capture_targets(cap, None, unit), ANCHOR, _rows(root_in_arm))
     else:
-        targets = gamepose.take_frame_targets(cap, frame, unit, travel, ANCHOR, _rows(root_in_arm))
+        targets = gamepose.take_frame_targets(cap, frame, unit, travel, ANCHOR, _rows(root_in_arm),
+                                              first, pose_frame)
     wanted = {b: targets[c] for b, c in matched.items()}
     basis = gamepose.pose_basis(wanted, rest, parent_of, order)
     return basis, matched, unit
@@ -169,6 +172,65 @@ def save_pose_asset(armature, basis, bones, name):
     action.asset_data.tags.new("game pose")
     return action
 
+def write_take(context, top, armature, cap, action, bones, unit, travel, plan):
+    """Key the take into action. plan: [(frame whose pose is keyed, frame whose time and travel)]."""
+    fps = context.scene.render.fps / context.scene.render.fps_base
+    start = context.scene.frame_start
+    times = gamepose.frame_times(cap)
+    first = plan[0][1]
+    t0 = times[first] if times else 0.0
+    keyed = []
+    for pose_frame, at in plan:
+        b, _m, _u = solve(context, top, armature, cap, at, unit, travel, first,
+                          None if pose_frame == at else pose_frame)
+        keyed.append((start + (times[at] - t0) * fps, {n: b[n] for n in bones}))
+    for fc in list(action.fcurves):
+        action.fcurves.remove(fc)
+    write_action(action, armature, keyed)
+    action.use_frame_range = True
+    action.frame_start = keyed[0][0]
+    action.frame_end = max(keyed[-1][0], keyed[0][0] + 1)
+    return keyed
+
+
+def apply_loop(context, top, armature, cap, action, bones, unit, travel, result):
+    """Write the take trimmed to result (a takeloop.LoopResult), or whole when no loop was found.
+    Returns the note for the report and stores what was chosen on the action and the scene."""
+    n = gamepose.frame_count(cap)
+    if result is not None and result.found:
+        plan = takeloop.trim_plan(cap, result.start, result.end)
+    else:
+        plan = [(k, k) for k in range(n)]
+    write_take(context, top, armature, cap, action, bones, unit, travel, plan)
+    action.use_cyclic = bool(result is not None and result.found)
+    if result is None:
+        note = ""
+    else:
+        note = result.text()
+        if result.found and travel:
+            dist, yaw = takeloop.travel_per_cycle(cap, result.start, result.end)
+            note += (f"; travel per loop {dist:.3f} m, turn {yaw:.1f} deg, kept: the last key is the "
+                     f"first pose carried on by it (a plain repeat jumps back by that much)")
+        elif not result.found:
+            note += "; nothing trimmed"
+    action["ssf_loop_found"] = bool(result is not None and result.found)
+    action["ssf_loop_text"] = note
+    scene = context.scene
+    if result is not None and result.end > result.start:
+        scene.ssf_loop_start, scene.ssf_loop_end = result.start, result.end
+    else:
+        scene.ssf_loop_start, scene.ssf_loop_end = 0, max(0, n - 1)
+    return note
+
+
+def take_action(armature):
+    """The recorded take last loaded onto this rig (an action that knows its capture file)."""
+    name = armature.get("ssf_take_action") if armature is not None else None
+    action = bpy.data.actions.get(name) if name else None
+    if action is None or "ssf_take_path" not in action:
+        return None
+    return action
+
 
 class SSF_OT_LoadGamePose(bpy.types.Operator, ImportHelper):
     """Pose the Target actor's rig from a PoseCapture file written by the game"""
@@ -197,6 +259,14 @@ class SSF_OT_LoadGamePose(bpy.types.Operator, ImportHelper):
     take_as_action: bpy.props.BoolProperty(
         name="Recorded take as action", default=True,
         description="For a recorded take: also write every recorded frame into a new action named after the take")
+    trim_loop: bpy.props.BoolProperty(
+        name="Trim to one loop", default=False,
+        description="For a recorded take: find the cycle and cut the action to exactly one loop, "
+                    "its first key repeated at the end")
+    loop_join_limit: bpy.props.FloatProperty(
+        name="Join limit", default=takeloop.JOIN_LIMIT_DEG, min=0.1, max=180.0, subtype='NONE',
+        description="Worst bone mismatch in degrees at the loop's join above which no loop is "
+                    "reported and nothing is trimmed")
     unit_mode: bpy.props.EnumProperty(
         name="Units", default='AUTO',
         items=(('AUTO', "Measure", "Measure game units against the rig's bone lengths"),
@@ -212,6 +282,12 @@ class SSF_OT_LoadGamePose(bpy.types.Operator, ImportHelper):
         layout.prop(self, "save_to_library")
         layout.prop(self, "take_frame")
         layout.prop(self, "take_as_action")
+        row = layout.row()
+        row.enabled = self.take_as_action
+        row.prop(self, "trim_loop")
+        row = layout.row()
+        row.enabled = self.take_as_action and self.trim_loop
+        row.prop(self, "loop_join_limit")
         layout.prop(self, "take_travel")
         layout.prop(self, "unit_mode")
 
@@ -246,19 +322,110 @@ class SSF_OT_LoadGamePose(bpy.types.Operator, ImportHelper):
             action = save_pose_asset(armature, basis, bones, name)
             notes.append(f"pose asset '{action.name}'")
         if frames and self.take_as_action:
-            fps = context.scene.render.fps / context.scene.render.fps_base
-            start = context.scene.frame_start
-            keyed = []
-            times = gamepose.frame_times(cap)
-            t0 = times[0] if times else 0.0
-            for i in range(frames):
-                b, _m, _u = solve(context, top, armature, cap, i, unit, self.take_travel == 'TRAVEL')
-                keyed.append((start + (times[i] - t0) * fps, {n: b[n] for n in bones}))
+            travel = self.take_travel == 'TRAVEL'
+            result = None
+            if self.trim_loop:
+                try:
+                    result = takeloop.find_loop(cap, self.loop_join_limit)
+                except gamepose.CaptureError as e:
+                    result = takeloop.LoopResult(False, str(e))
             action = bpy.data.actions.new(name)
             action.use_fake_user = True
-            write_action(action, armature, keyed)
-            how = "with travel" if self.take_travel == 'TRAVEL' else "in place"
+            action["ssf_take_path"] = bpy.path.abspath(self.filepath)
+            action["ssf_take_travel"] = travel
+            action["ssf_take_unit"] = float(unit)
+            action["ssf_take_frames"] = frames
+            note = apply_loop(context, top, armature, cap, action, bones, unit, travel, result)
+            armature["ssf_take_action"] = action.name
+            how = "with travel" if travel else "in place"
             notes.append(f"take action '{action.name}' ({frames} frames, {how})")
+            if note:
+                notes.append(note)
         armature["ssf_game_pose"] = name
         self.report({'INFO'}, f"Game pose '{name}': " + ", ".join(notes))
         return {'FINISHED'}
+
+
+class SSF_OT_RetrimTake(bpy.types.Operator):
+    """Cut the last loaded take again: from the start and end frames given, or find the loop anew"""
+    bl_idname = "scene_forge.retrim_take"
+    bl_label = "Re-trim Take"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    start: bpy.props.IntProperty(name="Start", default=0, min=0,
+                                 description="Recorded frame the loop starts on (0 = first)")
+    end: bpy.props.IntProperty(name="End", default=1, min=0,
+                               description="Recorded frame whose pose is the start again (its key becomes the start's pose)")
+    find: bpy.props.BoolProperty(name="Find the loop", default=False,
+                                 description="Search the take for the loop instead of using Start and End")
+    whole: bpy.props.BoolProperty(name="Whole take", default=False,
+                                  description="Put the whole take back, untrimmed")
+
+    def execute(self, context):
+        top, armature = target_actor(context)
+        action = take_action(armature)
+        if action is None:
+            self.report({'WARNING'}, "Load a recorded take on the Target first (Load Game Pose, Recorded take as action).")
+            return {'CANCELLED'}
+        path = action["ssf_take_path"]
+        try:
+            cap = gamepose.load_capture(path)
+            bones = list(gamepose.match_names([b["name"] for b in cap["bones"]], rig_rest(armature)[2]))
+            if self.whole:
+                result = None
+            elif self.find:
+                result = takeloop.find_loop(cap, context.scene.ssf_loop_join_limit)
+            else:
+                result = takeloop.check_loop(cap, self.start, self.end)
+        except gamepose.CaptureError as e:
+            self.report({'ERROR'}, f"Re-trim: {e} ({path})")
+            return {'CANCELLED'}
+        if result is not None and not result.found and not self.find:
+            self.report({'WARNING'}, f"Re-trim: {result.reason}")
+            return {'CANCELLED'}
+        note = apply_loop(context, top, armature, cap, action, bones, action["ssf_take_unit"],
+                          bool(action["ssf_take_travel"]), result)
+        self.report({'INFO'}, f"Take '{action.name}': " + (note or "whole take, untrimmed"))
+        return {'FINISHED'}
+
+
+def draw_take_loop(layout, context):
+    """The Take Loop box under Load Game Pose: what was chosen, and start/end to change it."""
+    _top_obj, armature = target_actor(context)
+    action = take_action(armature)
+    if action is None:
+        return
+    scene = context.scene
+    box = layout.box()
+    box.label(text=f"Take: {action.name}", icon='ACTION')
+    text = action.get("ssf_loop_text") or "whole take, untrimmed"
+    for part in text.split("; "):
+        box.label(text=part)
+    row = box.row(align=True)
+    row.prop(scene, "ssf_loop_start", text="Start")
+    row.prop(scene, "ssf_loop_end", text="End")
+    row = box.row(align=True)
+    op = row.operator("scene_forge.retrim_take", text="Re-trim", icon='FILE_REFRESH')
+    op.start, op.end, op.find, op.whole = scene.ssf_loop_start, scene.ssf_loop_end, False, False
+    op = row.operator("scene_forge.retrim_take", text="Find Loop", icon='VIEWZOOM')
+    op.find, op.whole = True, False
+    op = row.operator("scene_forge.retrim_take", text="Whole", icon='LOOP_BACK')
+    op.find, op.whole = False, True
+    box.prop(scene, "ssf_loop_join_limit")
+
+
+def register_props():
+    bpy.types.Scene.ssf_loop_start = bpy.props.IntProperty(
+        name="Loop start", default=0, min=0,
+        description="Recorded frame the take's loop starts on (0 = first recorded frame)")
+    bpy.types.Scene.ssf_loop_end = bpy.props.IntProperty(
+        name="Loop end", default=1, min=0,
+        description="Recorded frame where the pose is the start again; its key becomes the start's pose")
+    bpy.types.Scene.ssf_loop_join_limit = bpy.props.FloatProperty(
+        name="Join limit", default=takeloop.JOIN_LIMIT_DEG, min=0.1, max=180.0,
+        description="Find Loop: worst bone mismatch in degrees at the join above which no loop is reported")
+
+
+def unregister_props():
+    for prop in ("ssf_loop_start", "ssf_loop_end", "ssf_loop_join_limit"):
+        delattr(bpy.types.Scene, prop)
