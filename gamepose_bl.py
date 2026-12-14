@@ -21,6 +21,15 @@ def _top(obj):
     return obj
 
 
+def carries_up_turn(top):
+    """Whether the actor's top object carries the glTF Z-up to Y-up turn (gamepose.ROOT_OBJECT_TURN).
+
+    Every top object the toolkit's importers make does: a template's "Root" empty, and a VCO
+    body's armature, which the VCO import renames (e.g. "VCOFemale") and stamps with the race.
+    Telling them by name alone laid a VCO body flat (found 12-14, tests/blender_gamepose_vco.py)."""
+    return top.name.split(".")[0] == ANCHOR or bool(utils.get_race_stamp(top))
+
+
 def target_actor(context):
     """(top object, armature) of the panel's Target, else of the active object."""
     scene = context.scene
@@ -66,7 +75,7 @@ def solve(context, top, armature, cap, frame=None, unit_mode='AUTO', travel=Fals
 
     # The rig's frame relative to the actor's top object (Root): anchor matrix in armature space.
     arm_inv = armature.matrix_world.inverted()
-    has_turn = top.name.split(".")[0] == ANCHOR
+    has_turn = carries_up_turn(top)
     anchor_obj = Matrix(gamepose.actor_frame(_rows(top.matrix_world), has_turn))
     root_in_arm = arm_inv @ anchor_obj
 
