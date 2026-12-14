@@ -274,7 +274,7 @@ DRAIN = "ffa.human.seeddrain.01"
 
 
 def run_three_part_tests(addon, scene, sd):
-    """2.5.7: In, Loop, Out scenes (OSF graph form), written and read back (on the copy)."""
+    """2.5.7: Start, Loop, End scenes (OSF graph form), written and read back (on the copy)."""
     fresh_pack()
     old = scene_texts(addon, PACK)
     bpy.ops.scene_forge.scene_new()
@@ -301,6 +301,10 @@ def run_three_part_tests(addon, scene, sd):
     check("added; every other scene byte-identical", DRAIN in new and all(new[k] == old[k] for k in old))
     _t, data = addon.scenepack.load_pack(PACK)
     written = addon.scenepack.get_scene(data, DRAIN)
+    check("the Shape reads Start, Loop, End", "Start, Loop, End" in [i.name for i in
+          sd.bl_rna.properties["shape"].enum_items])
+    check("the pack still holds OSF's ids in, loop, out and the loop's branch id out (what FF sends)",
+          written["entry"] == "in" and written["nodes"][1]["edges"][0]["id"] == "out")
     check("pack holds in, loop, out", [n["id"] for n in written["nodes"]] == ["in", "loop", "out"]
           and written["nodes"][1]["loops"] == 0 and "stages" not in written, written)
 
@@ -320,7 +324,7 @@ def run_three_part_tests(addon, scene, sd):
     bpy.ops.scene_forge.scene_load()
     sd.shape = 'THREE'
     out, _notes, problems = addon.scene_bl.gather(bpy.context)
-    check("switched scene needs clips in the new parts", any("part 'loop' has no clips" in p or "empty clip" in p
+    check("switched scene needs clips in the new parts", any("the Loop part has no clips" in p or "empty clip" in p
                                                               for p in problems), problems)
     sd.shape = 'STAGES'
     for _ in range(2):
@@ -354,7 +358,7 @@ def run_picked_clips_tests(addon, scene, sd):
     check("each part falls back to no cues", all(n.get("cue", []) == [] for n in out["nodes"]), out["nodes"])
     check("one plain line per part says so",
           [n for n in notes if addon.scene_bl.NO_EXPORT_NONE in n] ==
-          [f"part {p}: {addon.scene_bl.NO_EXPORT_NONE}" for p in ("in", "loop", "out")], notes)
+          [f"{p} part: {addon.scene_bl.NO_EXPORT_NONE}" for p in ("Start", "Loop", "End")], notes)
     seen = draw_panel(addon.scene_bl.SSF_PT_SceneData)
     labels = [a for n, a in seen if n == "label"]
     check("panel shows the line under each part", labels.count(addon.scene_bl.NO_EXPORT_NONE) == 3,
@@ -373,12 +377,12 @@ def run_picked_clips_tests(addon, scene, sd):
           and any(addon.scene_bl.NO_EXPORT_KEEP in n for n in notes), (problems, notes))
 
     # Several problems: one per line, a short status line.
-    probs = ["part in: " + "a long reason " * 12, "part loop: another", "part out: a third"]
+    probs = ["Start part: " + "a long reason " * 12, "Loop part: another", "End part: a third"]
     msg = addon.scene_bl.problem_summary(probs)
     check("status line is short", len(msg) < 100 and "3 problem(s)" in msg, msg)
     lines = addon.scene_bl.problem_lines(probs)
     check("popup: one entry per problem, long ones wrapped", [t for t, i in lines if i == 'ERROR'][1:] ==
-          ["part loop: another", "part out: a third"] and all(len(t) <= 90 for t, _i in lines), lines)
+          ["Loop part: another", "End part: a third"] and all(len(t) <= 90 for t, _i in lines), lines)
     sd.scene_id = ""
     sd.stages[0].clips[0].path = ""
     refused(bpy.ops.scene_forge.scene_write)

@@ -106,7 +106,7 @@ def main():
     check("loading a scene puts its pack first in the recent packs",
           folders.recent_packs()[:1] == [os.path.normpath(pack)], folders.recent_packs())
     sd.shape = 'THREE'
-    check("In, Loop, Out: three parts, two roles", len(sd.stages) == 3 and len(sd.roles) == 2,
+    check("Start, Loop, End: three parts, two roles", len(sd.stages) == 3 and len(sd.roles) == 2,
           (len(sd.stages), [r.race_pick for r in sd.roles]))
 
     # the clip dropdown: this role's race first, stored as the pack lists it
@@ -170,8 +170,8 @@ def main():
     check("pack file: recent packs dropdown and browse",
           "scene_forge.pack_recent" in ops and "scene_forge.pick_path" in ops)
     check("parts read as a sequence",
-          "Parts, played in order: In, then Loop, then Out" in labels and "1. In: plays once, then Loop starts" in labels
-          and "3. Out: plays once, then the scene ends" in labels, [x for x in labels if "In" in x][:4])
+          "Parts, played in order: Start, then Loop, then End" in labels and "1. Start: plays once, then Loop starts" in labels
+          and "3. End: plays once, then the scene ends" in labels, [x for x in labels if "Start" in x][:4])
     check("a picked clip shows its name, race and length", "Xenogrub Drain Loop: Xenogrub, 4.00 s" in labels,
           [x for x in labels if " s" in x])
     check("Show All Clips and the human role's Clips For are on the panel",

@@ -129,11 +129,21 @@ class SSF_StageItem(bpy.types.PropertyGroup):
 
 SHAPE_ITEMS = [
     ('STAGES', "Stage list", "Stages play one after another and the last one ends the scene"),
-    ('THREE', "In, Loop, Out", "Three parts: In plays once, Loop holds until a mod steps it out "
-              "(SIF.Step \"out\") or the player advances, Out plays once and ends the scene"),
+    ('THREE', "Start, Loop, End", "Three parts: Start plays once, Loop holds until a mod ends it "
+              "(SIF.Step \"out\") or the player advances, End plays once and ends the scene"),
 ]
-PART_LABELS = ("1. In: plays once, then Loop starts", "2. Loop: repeats until a mod sends \"out\"",
-               "3. Out: plays once, then the scene ends")
+PART_LABELS = ("1. Start: plays once, then Loop starts", "2. Loop: repeats until a mod sends \"out\"",
+               "3. End: plays once, then the scene ends")
+# What the tool calls the three parts; the pack keeps OSF node ids in, loop, out (scenepack.PART_IDS),
+# and the loop's branch keeps the id "out" that mods send with SIF.Step.
+PART_NAMES = ("Start", "Loop", "End")
+
+
+def part_words(text):
+    """A message about the pack's part ids in the tool's words: part 'in' -> the Start part."""
+    for pid, name in zip(scenepack.PART_IDS, PART_NAMES):
+        text = text.replace(f"part '{pid}'", f"the {name} part")
+    return text
 PART_ICONS = ('PLAY', 'FILE_REFRESH', 'FORWARD')
 
 
@@ -228,7 +238,7 @@ def fill_scene(sd, scene, source=""):
         parts = scenepack.three_part_nodes(scene)
         if parts is None:
             raise scenepack.PackError(f"{scene.get('id')} uses parts (nodes) in a way this panel does not edit; "
-                                      "it edits stage lists and In, Loop, Out scenes")
+                                      "it edits stage lists and Start, Loop, End scenes")
         for node in parts:
             item = sd.stages.add()
             fill_stage(item, {"clips": scenepack.part_clips(node), "cue": node.get("cue") or []}, len(sd.roles))
@@ -314,14 +324,14 @@ def gather(context):
         roles.append(scenepack.build_role(rraw, item.name.strip(), role_race(item), offset))
     three = sd.shape == 'THREE'
     if three and len(sd.stages) != 3:
-        problems.append(f"an In, Loop, Out scene has exactly three parts; this one has {len(sd.stages)}")
+        problems.append(f"a Start, Loop, End scene has exactly three parts; this one has {len(sd.stages)}")
     stages, parts = [], []
     for i, st in enumerate(sd.stages):
         try:
             sraw = json.loads(st.raw) if st.raw else {}
         except ValueError:
             sraw = {}
-        where = f"part {scenepack.PART_IDS[i]}" if three and i < 3 else f"stage {i + 1}"
+        where = f"{PART_NAMES[i]} part" if three and i < 3 else f"stage {i + 1}"
         clips = [c.path.strip().replace("\\", "/") for c in st.clips][:len(sd.roles)]
         # A clip given as an object in the pack keeps its other keys.
         old_clips = (scenepack.part_clips(sraw) if three and "stages" in sraw else sraw.get("clips")) or []
@@ -347,7 +357,7 @@ def gather(context):
         out = scenepack.build_three_part(raw, sd.scene_id.strip(), sd.scene_name.strip(), tags, roles, parts)
     else:
         out = scenepack.build_scene(raw, sd.scene_id.strip(), sd.scene_name.strip(), tags, roles, stages)
-    problems.extend(scenepack.check_scene(out))
+    problems.extend(part_words(p) for p in scenepack.check_scene(out))
     return out, notes, problems
 
 
@@ -359,7 +369,7 @@ def scene_clip_lists(out):
 
 
 def scene_warnings(out):
-    return scenepack.graph_warnings(out) if "nodes" in out else scenepack.timing_warnings(out)
+    return [part_words(w) for w in scenepack.graph_warnings(out)] if "nodes" in out else scenepack.timing_warnings(out)
 
 
 def clip_lengths(path, clip_lists):
@@ -441,7 +451,7 @@ class SSF_OT_SceneLoad(bpy.types.Operator):
             return {'CANCELLED'}
         if "nodes" in found and scenepack.three_part_nodes(found) is None:
             self.report({'ERROR'}, f"{found['id']} uses parts (nodes) in a way this panel does not edit; "
-                                   "it edits stage lists and In, Loop, Out scenes. Nothing loaded")
+                                   "it edits stage lists and Start, Loop, End scenes. Nothing loaded")
             return {'CANCELLED'}
         fill_scene(sd, found, path)
         folders.add_recent_pack(path)
@@ -907,7 +917,7 @@ class SSF_PT_SceneData(bpy.types.Panel):
 
         box = layout.box()
         three = sd.shape == 'THREE'
-        box.label(text=("Parts, played in order: In, then Loop, then Out" if three
+        box.label(text=("Parts, played in order: Start, then Loop, then End" if three
                         else f"Stages ({len(sd.stages)}), played in order"), icon='SEQUENCE')
         if three:
             box.label(text="A mod ends the loop with SIF.Step(interaction, \"out\")", icon='INFO')
