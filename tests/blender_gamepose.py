@@ -124,7 +124,8 @@ def main():
     asset = bpy.data.actions.get("sample_pose")
     check("pose asset saved", asset is not None and asset.asset_data is not None and asset.use_fake_user)
 
-    # 3. The recorded take as an action, the rig untouched by the action itself.
+    # 3. The recorded take as an action, put on the rig (2.5.11: an unassigned take left his
+    #    rig static); the rig's own action is kept with a fake user.
     res = bpy.ops.scene_forge.load_game_pose(filepath=os.path.join(DATA, "sample_take.json"),
                                             take_frame=1, take_as_action=True)
     check("load sample take", 'FINISHED' in res)
@@ -132,7 +133,9 @@ def main():
     fc = take and take.fcurves.find('pose.bones["L_Calf"].rotation_quaternion', index=1)
     check("take action has one key per frame", fc is not None and len(fc.keyframe_points) == 6,
           fc and len(fc.keyframe_points))
-    check("armature kept its own action", arm.animation_data.action == action)
+    check("take plays on the rig, its own action kept (fake user)",
+          arm.animation_data.action == take and action.use_fake_user and
+          bpy.data.actions.get(action.name) is not None)
 
     # 3b. The same take with travel: the first frame equal, the last moved, along the actor's facing.
     res = bpy.ops.scene_forge.load_game_pose(filepath=os.path.join(DATA, "sample_take.json"),

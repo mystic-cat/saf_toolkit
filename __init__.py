@@ -1,7 +1,7 @@
 bl_info = {
     "name": "Stellar Scene Forge",
     "author": "Mystic_Cat",
-    "version": (2, 5, 10),
+    "version": (2, 5, 11),
     "blender": (3, 6, 0),
     "location": "View3D > Sidebar > Scene Forge",
     "description": "Author Starfield animations for OSF Animation: race rigs and VCO bodies, OSF-ready glTF clips.",
@@ -81,6 +81,7 @@ classes = (
     operators.SSF_OT_SetActorSize,
     gamepose_bl.SSF_OT_LoadGamePose,
     gamepose_bl.SSF_OT_RetrimTake,
+    gamepose_bl.SSF_OT_TakeToRig,
     operators.SSF_OT_ExportClip,
     operators.SSF_OT_OpenExportFolder,
     ui.SSF_PT_Panel,

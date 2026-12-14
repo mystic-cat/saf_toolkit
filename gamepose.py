@@ -216,6 +216,15 @@ def frame_times(cap):
     return [float(fr.get("t", 0.0)) for fr in (cap.get("frames") or [])]
 
 
+def frame_rate(cap):
+    """Frames per second the take was recorded at, as a whole number (median step; 0 if unknown)."""
+    t = frame_times(cap)
+    steps = sorted(b - a for a, b in zip(t, t[1:]) if b > a)
+    if not steps:
+        return 0
+    return max(1, int(round(1.0 / steps[len(steps) // 2])))
+
+
 def worlds(cap, frame=None):
     """Every bone's world 4x4 (the single pose, or one recorded frame)."""
     tp = layout_of(cap)

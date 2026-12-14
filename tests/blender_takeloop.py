@@ -134,12 +134,17 @@ def main():
     top = [o for o in bpy.data.objects if o not in before and o.parent is None][0]
     arm = addon.utils.find_armature_in_hierarchy(top)
     scene.ssf_export_target = top.name
-    fps = scene.render.fps / scene.render.fps_base
 
     # --- in place, trimmed
     res = bpy.ops.scene_forge.load_game_pose(filepath=paths["loop"], take_as_action=True, trim_loop=True)
     action = addon.gamepose_bl.take_action(arm)
+    fps = scene.render.fps / scene.render.fps_base
     check("load synthetic take with Trim to one loop", 'FINISHED' in res and action is not None)
+    check("take plays on the rig, scene at the take's 15 fps and its frame range",
+          arm.animation_data.action == action and fps == 15 and
+          scene.frame_start == math.floor(action.frame_start) and
+          scene.frame_end == math.ceil(action.frame_end - 1e-6),
+          f"{fps} fps, scene {scene.frame_start}-{scene.frame_end}, action {action.frame_range[:]}")
     check("loop found where the finder says", action["ssf_loop_found"] and
           (scene.ssf_loop_start, scene.ssf_loop_end) == (expect.start, expect.end),
           f"{scene.ssf_loop_start}-{scene.ssf_loop_end}, expected {expect.start}-{expect.end}")
@@ -180,6 +185,40 @@ def main():
     res = bpy.ops.scene_forge.retrim_take(whole=True)
     check("Whole puts every recorded frame back", 'FINISHED' in res and key_count(action) == n and
           not action.use_cyclic, key_count(action))
+
+    # --- the first real take (trimmed copy): the rig really moves, and an old action is kept
+    mine = bpy.data.actions.new("his_own_action")
+    arm.animation_data.action = mine
+    res = bpy.ops.scene_forge.load_game_pose(filepath=os.path.join(REPO, "tests", "data", "real_idle_take_f.json"),
+                                             take_as_action=True)
+    real = addon.gamepose_bl.take_action(arm)
+    check("real take: loads and plays on the rig", 'FINISHED' in res and arm.animation_data.action == real and
+          len(real.fcurves) > 0 and key_count(real) == 30, key_count(real) if real else None)
+    check("real take: the rig's own action kept with a fake user", mine.use_fake_user and
+          bpy.data.actions.get("his_own_action") is not None)
+    check("real take: scene at 10 fps over the take's 3 s", scene.render.fps == 10 and
+          scene.frame_end - scene.frame_start in (29, 30), (scene.render.fps, scene.frame_start, scene.frame_end))
+    drawn = MockLayout()
+    addon.gamepose_bl.draw_take_loop(drawn, bpy.context)
+    check("real take: the Take box says it is playing and not trimmed",
+          "Playing on the rig (its active action)" in drawn.log["labels"] and
+          any("not trimmed" in t for t in drawn.log["labels"]), drawn.log["labels"])
+
+    def head_at(frame):
+        scene.frame_set(int(math.floor(frame)), subframe=frame - math.floor(frame))
+        return (arm.matrix_world @ arm.pose.bones["C_Head"].head).copy()
+
+    moved = (head_at(real.frame_end) - head_at(real.frame_start)).length
+    check("real take: the body moves when the action plays (head between 5 and 50 mm)",
+          0.005 < moved < 0.05, f"{moved * 1000:.1f} mm")
+    arm.animation_data.action = None
+    drawn = MockLayout()
+    addon.gamepose_bl.draw_take_loop(drawn, bpy.context)
+    check("Take box warns when the take is not on the rig and offers to put it back",
+          any(t.startswith("Not on the rig") for t in drawn.log["labels"]) and
+          "scene_forge.take_to_rig" in drawn.log["ops"], drawn.log["labels"])
+    res = bpy.ops.scene_forge.take_to_rig()
+    check("Play Take on Rig puts it back", 'FINISHED' in res and arm.animation_data.action == real)
 
     # --- no cycle: say so, trim nothing
     res = bpy.ops.scene_forge.load_game_pose(filepath=paths["drift"], take_as_action=True, trim_loop=True)

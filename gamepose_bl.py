@@ -3,6 +3,7 @@
 The math is in gamepose.py (pure Python, unit tested); this file only reads the rig, sets
 pose bones and writes actions.
 """
+import math
 import os
 
 import bpy
@@ -213,6 +214,8 @@ def apply_loop(context, top, armature, cap, action, bones, unit, travel, result)
                      f"first pose carried on by it (a plain repeat jumps back by that much)")
         elif not result.found:
             note += "; nothing trimmed"
+    if result is None:
+        note = "whole take, not trimmed (Find Loop searches it)"
     action["ssf_loop_found"] = bool(result is not None and result.found)
     action["ssf_loop_text"] = note
     scene = context.scene
@@ -221,6 +224,25 @@ def apply_loop(context, top, armature, cap, action, bones, unit, travel, result)
     else:
         scene.ssf_loop_start, scene.ssf_loop_end = 0, max(0, n - 1)
     return note
+
+
+def put_on_rig(armature, action):
+    """Make action the rig's active action. Returns a note, naming the action it replaced
+    (kept with a fake user so it is not lost when the file is saved)."""
+    if armature.animation_data is None:
+        armature.animation_data_create()
+    old = armature.animation_data.action
+    armature.animation_data.action = action
+    if old is not None and old != action:
+        old.use_fake_user = True
+        return f"now playing on the rig; its action '{old.name}' kept (fake user)"
+    return "now playing on the rig"
+
+
+def match_scene(scene, action):
+    """The scene's frame range set to the action's."""
+    scene.frame_start = int(math.floor(action.frame_start))
+    scene.frame_end = max(scene.frame_start + 1, int(math.ceil(action.frame_end - 1e-6)))
 
 
 def take_action(armature):
@@ -259,6 +281,10 @@ class SSF_OT_LoadGamePose(bpy.types.Operator, ImportHelper):
     take_as_action: bpy.props.BoolProperty(
         name="Recorded take as action", default=True,
         description="For a recorded take: also write every recorded frame into a new action named after the take")
+    take_to_scene: bpy.props.BoolProperty(
+        name="Play take on the rig", default=True,
+        description="For a recorded take: make its action the rig's active action (any action the rig "
+                    "had is kept with a fake user), and set the scene's frame rate and frame range to the take")
     trim_loop: bpy.props.BoolProperty(
         name="Trim to one loop", default=False,
         description="For a recorded take: find the cycle and cut the action to exactly one loop, "
@@ -282,6 +308,9 @@ class SSF_OT_LoadGamePose(bpy.types.Operator, ImportHelper):
         layout.prop(self, "save_to_library")
         layout.prop(self, "take_frame")
         layout.prop(self, "take_as_action")
+        row = layout.row()
+        row.enabled = self.take_as_action
+        row.prop(self, "take_to_scene")
         row = layout.row()
         row.enabled = self.take_as_action
         row.prop(self, "trim_loop")
@@ -335,12 +364,27 @@ class SSF_OT_LoadGamePose(bpy.types.Operator, ImportHelper):
             action["ssf_take_travel"] = travel
             action["ssf_take_unit"] = float(unit)
             action["ssf_take_frames"] = frames
+            scene = context.scene
+            rate = gamepose.frame_rate(cap)
+            old_fps = scene.render.fps / scene.render.fps_base
+            if self.take_to_scene and rate and abs(rate - old_fps) > 1e-6:
+                scene.render.fps, scene.render.fps_base = rate, 1.0
+            action["ssf_take_to_scene"] = bool(self.take_to_scene)
             note = apply_loop(context, top, armature, cap, action, bones, unit, travel, result)
             armature["ssf_take_action"] = action.name
             how = "with travel" if travel else "in place"
             notes.append(f"take action '{action.name}' ({frames} frames, {how})")
             if note:
                 notes.append(note)
+            if self.take_to_scene:
+                notes.append(put_on_rig(armature, action))
+                match_scene(scene, action)
+                fps_now = scene.render.fps / scene.render.fps_base
+                notes.append(f"scene frames {scene.frame_start}-{scene.frame_end} at {fps_now:g} fps"
+                             + (f" (was {old_fps:g})" if abs(fps_now - old_fps) > 1e-6 else ""))
+                scene.frame_set(scene.frame_start)
+            else:
+                notes.append("not put on the rig (Play take on the rig was off)")
         armature["ssf_game_pose"] = name
         self.report({'INFO'}, f"Game pose '{name}': " + ", ".join(notes))
         return {'FINISHED'}
@@ -385,7 +429,29 @@ class SSF_OT_RetrimTake(bpy.types.Operator):
             return {'CANCELLED'}
         note = apply_loop(context, top, armature, cap, action, bones, action["ssf_take_unit"],
                           bool(action["ssf_take_travel"]), result)
+        if armature.animation_data is not None and armature.animation_data.action == action:
+            match_scene(context.scene, action)
+            context.scene.frame_set(context.scene.frame_current)
         self.report({'INFO'}, f"Take '{action.name}': " + (note or "whole take, untrimmed"))
+        return {'FINISHED'}
+
+
+class SSF_OT_TakeToRig(bpy.types.Operator):
+    """Make the last loaded take the rig's active action and set the scene's frame range to it"""
+    bl_idname = "scene_forge.take_to_rig"
+    bl_label = "Play Take on Rig"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    def execute(self, context):
+        _top_obj, armature = target_actor(context)
+        action = take_action(armature)
+        if action is None:
+            self.report({'WARNING'}, "Load a recorded take on the Target first.")
+            return {'CANCELLED'}
+        note = put_on_rig(armature, action)
+        match_scene(context.scene, action)
+        context.scene.frame_set(context.scene.frame_start)
+        self.report({'INFO'}, f"Take '{action.name}': {note}")
         return {'FINISHED'}
 
 
@@ -398,7 +464,13 @@ def draw_take_loop(layout, context):
     scene = context.scene
     box = layout.box()
     box.label(text=f"Take: {action.name}", icon='ACTION')
-    text = action.get("ssf_loop_text") or "whole take, untrimmed"
+    playing = armature.animation_data.action if armature.animation_data else None
+    if playing == action:
+        box.label(text="Playing on the rig (its active action)", icon='PLAY')
+    else:
+        box.label(text=f"Not on the rig: it plays {repr(playing.name) if playing else 'nothing'}", icon='ERROR')
+        box.operator("scene_forge.take_to_rig", text="Play Take on Rig", icon='PLAY')
+    text = action.get("ssf_loop_text") or "whole take, not trimmed (Find Loop searches it)"
     for part in text.split("; "):
         box.label(text=part)
     row = box.row(align=True)

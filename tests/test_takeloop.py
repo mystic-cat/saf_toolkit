@@ -116,5 +116,44 @@ class OverrideTests(unittest.TestCase):
         self.assertFalse([n for n in names if n.startswith(("Cloth", "faceBone", "TF_"))])
 
 
+class RealTakeTests(unittest.TestCase):
+    """A trimmed copy of the first real take (PoseCapture 0.2.1, idle_loop_f, 12-14): every 6th of
+    180 frames (3.0 s), the main body bones and their ancestors. A 3 s standing idle: the body
+    moves (head about 13 mm) but the pose never comes back round inside the take."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.cap = gamepose.load_capture(os.path.join(REPO, "tests", "data", "real_idle_take_f.json"))
+
+    def test_reads_as_a_take(self):
+        self.assertEqual(gamepose.frame_count(self.cap), 30)
+        self.assertTrue(gamepose.layout_of(self.cap))
+        self.assertIn("26 of 26", gamepose.layout_note(self.cap))
+        self.assertEqual(gamepose.frame_rate(self.cap), 10)
+
+    def test_frames_agree_with_the_bones_block(self):
+        tp = gamepose.layout_of(self.cap)
+        root = gamepose.xf_matrix(self.cap["frames"][0]["root"], tp)
+        w = [gamepose.mul(root, m) for m in gamepose.worlds(self.cap, 0)]
+        for i, b in enumerate(self.cap["bones"]):
+            self.assertLess(gamepose.max_error(w[i], gamepose.xf_matrix(b["world"], tp)), 1e-3, b["name"])
+
+    def test_body_moves(self):
+        first = gamepose.anchor(gamepose.capture_targets(self.cap, 0), "Root", gamepose.identity())
+        last = gamepose.anchor(gamepose.capture_targets(self.cap, 29), "Root", gamepose.identity())
+        head = sum((first["C_Head"][i][3] - last["C_Head"][i][3]) ** 2 for i in range(3)) ** 0.5
+        self.assertGreater(head, 0.005)
+        self.assertLess(head, 0.05)
+
+    def test_no_loop_inside_three_seconds(self):
+        res = takeloop.find_loop(self.cap)
+        self.assertFalse(res.found)
+        self.assertIn("never comes back round", res.reason)
+        self.assertLess(res.motion_deg, 1.0)
+
+    def test_frame_rate_of_synthetic(self):
+        self.assertEqual(gamepose.frame_rate(take(period_s=1.9, cycles=2.3, fps=15.0)), 15)
+
+
 if __name__ == "__main__":
     unittest.main()
