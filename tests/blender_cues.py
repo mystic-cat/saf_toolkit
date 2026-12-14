@@ -162,6 +162,43 @@ def main():
     bpy.ops.scene_forge.export_clip()
     check("off writes no cues", "cue_off.gltf" not in json.loads(scene[addon.cues_bl.LAST_KEY]))
 
+    # 2.5.6: every-loop cues, and the beats SIF 2.3.4 adds.
+    scene.ssf_cues_on_export = True
+    scene.ssf_cue_lead = 0.0
+    for m in list(scene.timeline_markers):
+        scene.timeline_markers.remove(m)
+    beats = [i[0] for i in addon.cues_bl.beat_items(None, bpy.context)]
+    check("picker offers seed_gut and born", "SEED_GUT" in beats and "BORN" in beats, beats)
+    scene.ssf_cue_beat = 'SUCKLE'
+    scene.ssf_cue_value = ""
+    scene.ssf_cue_every_loop = True
+    scene.frame_set(20)
+    bpy.ops.scene_forge.cue_add()
+    scene.ssf_cue_beat = 'SEED_GUT'
+    scene.ssf_cue_value = "0.25"
+    scene.ssf_cue_every_loop = False
+    scene.frame_set(30)
+    bpy.ops.scene_forge.cue_add()
+    names = sorted((m.frame, m.name) for m in scene.timeline_markers)
+    check("every-loop marker named", names == [(20, "sif.suckle @loop"), (30, "sif.seed_gut=0.25")], names)
+    gut = [i for i, m, c in addon.cues_bl.cue_markers(scene) if c == "sif.seed_gut=0.25"][0]
+    bpy.ops.scene_forge.cue_toggle_loop(index=gut)
+    scene.ssf_cue_value = "0.5"
+    bpy.ops.scene_forge.cue_set_value(index=gut)
+    check("toggle on, a new value keeps it", scene.timeline_markers[gut].name == "sif.seed_gut=0.5 @loop",
+          scene.timeline_markers[gut].name)
+    bpy.ops.scene_forge.cue_toggle_loop(index=gut)
+    check("toggle off", scene.timeline_markers[gut].name == "sif.seed_gut=0.5")
+    seen.clear()
+    addon.cues_bl.SSF_PT_Cues.draw(Panel(), bpy.context)
+    check("panel draws the toggle", any(a == "scene_forge.cue_toggle_loop" for n, a in seen if n == "operator"))
+    scene.ssf_export_filename = "cue_loop"
+    bpy.ops.scene_forge.export_clip()
+    lane = json.loads(scene[addon.cues_bl.LAST_KEY])["cue_loop.gltf"]
+    check("export writes repeat only on the every-loop cue",
+          [sorted(c.keys()) for c in lane] == [["at", "id", "repeat"], ["at", "id"]]
+          and lane[0]["repeat"] == "loop" and lane[0]["id"] == "sif.suckle", lane)
+
     addon.unregister()
     check("unregistered", not hasattr(bpy.types.Scene, "ssf_cue_lead"))
 

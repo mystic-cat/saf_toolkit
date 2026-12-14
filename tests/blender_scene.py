@@ -220,6 +220,50 @@ def run_writer_tests(addon, scene, sd):
     sd.stages[0].cue_json = json.dumps([{"at": 0.5, "id": "sif.seed=0.5"}, {"at": 0.9, "id": "sif.seed=0.5"}])
     bpy.ops.scene_forge.scene_write()
     check("writing the original back restores the file exactly", open(PACK, "rb").read() == before)
+    run_timing_tests(addon, scene, sd)
+
+
+def run_timing_tests(addon, scene, sd):
+    """2.5.6: stage timing and every-loop cues, written and read back (on the copy)."""
+    fresh_pack()
+    sd.scene_pick = MATE
+    bpy.ops.scene_forge.scene_load()
+    check("loaded stage plays once", sd.stages[0].timing == 'ONCE')
+    seen = draw_panel(addon.scene_bl.SSF_PT_SceneData)
+    check("panel draws the timing", ("prop", "timing") in seen, [x for x in seen if x[0] == "prop"][:12])
+    sd.stages[0].timing = 'HOLD'
+    seen = draw_panel(addon.scene_bl.SSF_PT_SceneData)
+    check("hold offers a time limit", ("prop", "timer") in seen)
+    sd.stages[0].cue_source = 'KEEP'
+    sd.stages[0].cue_json = json.dumps([{"at": 0.25, "id": "sif.suckle", "repeat": "loop"}, {"at": 0.5, "id": "sif.seed=0.5"}])
+    bpy.ops.scene_forge.scene_preview()
+    text = bpy.data.texts[addon.scene_bl.PREVIEW_TEXT].as_string()
+    check("preview: hold and every-loop written", '"loops": 0' in text and '"repeat": "loop"' in text, text[:600])
+    check("preview: first-pass and Step warnings", "cue sif.seed=0.5 fires on the first pass only" in text
+          and "SIF.Step cannot move a stage list" in text, text)
+    check("write a hold stage", 'FINISHED' in bpy.ops.scene_forge.scene_write())
+    _t, data = addon.scenepack.load_pack(PACK)
+    st = addon.scenepack.get_scene(data, MATE)["stages"][0]
+    check("pack holds loops 0 and the repeat", st.get("loops") == 0 and "timer" not in st
+          and st["cue"][0] == {"at": 0.25, "id": "sif.suckle", "repeat": "loop"}, st)
+    sd.stages[0].timing = 'ONCE'
+    bpy.ops.scene_forge.scene_load()
+    check("loads back as hold", sd.stages[0].timing == 'HOLD')
+    sd.stages[0].timing = 'COUNT'
+    sd.stages[0].loops = 3
+    sd.stages[0].timer = 20.0
+    bpy.ops.scene_forge.scene_write()
+    _t, data = addon.scenepack.load_pack(PACK)
+    st = addon.scenepack.get_scene(data, MATE)["stages"][0]
+    check("three times or 20 s", st.get("loops") == 3 and st.get("timer") == 20.0, st)
+    sd.stages[0].timing = 'TIMER'
+    sd.stages[0].timer = 8.0
+    bpy.ops.scene_forge.scene_write()
+    _t, data = addon.scenepack.load_pack(PACK)
+    st = addon.scenepack.get_scene(data, MATE)["stages"][0]
+    check("timer alone", st.get("timer") == 8.0 and "loops" not in st, st)
+    bpy.ops.scene_forge.scene_load()
+    check("timer loads back", (sd.stages[0].timing, sd.stages[0].timer) == ('TIMER', 8.0))
 
 
 try:

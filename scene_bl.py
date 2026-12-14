@@ -64,6 +64,32 @@ class SSF_RoleItem(bpy.types.PropertyGroup):
     raw: bpy.props.StringProperty(default="")
 
 
+TIMING_ITEMS = [
+    ('ONCE', "Once", "Play the clip once, then move on (no loops or timer key)"),
+    ('COUNT', "Times", "Play the clip a number of times, then move on (\"loops\": N)"),
+    ('HOLD', "Hold", "Loop until advanced or stopped (\"loops\": 0)"),
+    ('TIMER', "Timer", "Loop for a number of seconds, then move on (\"timer\")"),
+]
+
+
+def draw_timing(layout, item):
+    row = layout.row(align=True)
+    row.prop(item, "timing", text="Plays")
+    if item.timing == 'COUNT':
+        row.prop(item, "loops")
+    if item.timing in ('COUNT', 'HOLD', 'TIMER'):
+        row.prop(item, "timer", text="Seconds" if item.timing == 'TIMER' else "Or Stop After (s)")
+
+
+def fill_timing(item, stage):
+    mode, loops, timer = scenepack.timing_of(stage)
+    item.timing, item.loops, item.timer = mode, max(1, loops), timer
+
+
+def item_timing(item):
+    return item.timing, item.loops, item.timer
+
+
 class SSF_ClipItem(bpy.types.PropertyGroup):
     path: bpy.props.StringProperty(name="Clip", description="As the pack lists it, e.g. OSF/FFA/clips/x.gltf",
                                    default="")
@@ -78,6 +104,14 @@ class SSF_StageItem(bpy.types.PropertyGroup):
                ('NONE', "None", "No cues on this stage")],
         default='EXPORT')
     cue_json: bpy.props.StringProperty(default="[]")
+    timing: bpy.props.EnumProperty(
+        name="Plays",
+        items=TIMING_ITEMS,
+        default='ONCE')
+    loops: bpy.props.IntProperty(name="Times", default=2, min=1, max=999,
+                                 description="How many times the clip plays before the scene moves on")
+    timer: bpy.props.FloatProperty(name="Seconds", default=0.0, min=0.0, precision=2, step=50,
+                                   description="Seconds; with Times or Hold, 0 = no time limit")
     raw: bpy.props.StringProperty(default="")
 
 
@@ -142,6 +176,7 @@ def fill_stage(item, stage, n_roles):
         c.path = clip_text(clips[i]) if i < len(clips) else ""
     item.cue_json = json.dumps(stage.get("cue") or [])
     item.cue_source = 'KEEP'
+    fill_timing(item, stage)
 
 
 def fill_scene(sd, scene, source=""):
@@ -229,7 +264,7 @@ def gather(context):
             problems.append(f"stage {i + 1}: no cue list recorded for its clips; export the first role's clip "
                             "with Write Cues on Export, or pick Keep or None")
             cues = []
-        stages.append(scenepack.build_stage(sraw, clips, cues))
+        stages.append(scenepack.build_stage(sraw, clips, cues, item_timing(st)))
     tags = [t.name for t in sd.tags if t.on]
     out = scenepack.build_scene(raw, sd.scene_id.strip(), sd.scene_name.strip(), tags, roles, stages)
     problems.extend(scenepack.check_scene(out))
@@ -446,6 +481,7 @@ class SSF_OT_ScenePreview(bpy.types.Operator):
         lines = [scenepack.render_scene(out)]
         lengths = clip_lengths(pack_path(context.scene.ssf_scene), out["stages"])
         warnings = scenepack.length_warnings([[clip_text(c) for c in st["clips"]] for st in out["stages"]], lengths)
+        warnings += scenepack.timing_warnings(out)
         lines += [""] + [f"PROBLEM: {p}" for p in problems] + [f"WARNING: {w}" for w in warnings] + [f"NOTE: {n}" for n in notes]
         show_text(lines)
         if problems:
@@ -474,6 +510,7 @@ class SSF_OT_SceneWrite(bpy.types.Operator):
             return {'CANCELLED'}
         lengths = clip_lengths(path, out["stages"])
         warnings = scenepack.length_warnings([[clip_text(c) for c in st["clips"]] for st in out["stages"]], lengths)
+        warnings += scenepack.timing_warnings(out)
         try:
             report = scenepack.write_scene(path, out, game_data=game_data_folder(context))
         except scenepack.PackError as err:
@@ -577,6 +614,7 @@ class SSF_PT_SceneData(bpy.types.Panel):
                 row.prop(c, "path", text=sd.roles[n].name or f"role {n + 1}")
                 op = row.operator("scene_forge.clip_from_export", text="", icon='EXPORT')
                 op.stage, op.role = s, n
+            draw_timing(sb, st)
             sb.prop(st, "cue_source")
             notes = []
             lane = stage_cues(scene, st, notes)
@@ -586,7 +624,7 @@ class SSF_PT_SceneData(bpy.types.Panel):
                 sb.label(text="No cues")
             else:
                 for c in lane:
-                    sb.label(text=f"  {c.get('id')}  at {c.get('at')}")
+                    sb.label(text=f"  {c.get('id')}  at {c.get('at')}" + ("  every loop" if c.get("repeat") == "loop" else ""))
         box.operator("scene_forge.stage_add", icon='ADD')
         row = layout.row(align=True)
         row.operator("scene_forge.scene_preview", icon='TEXT')

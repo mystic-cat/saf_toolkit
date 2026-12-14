@@ -5,6 +5,10 @@ written to the scene, e.g. "sif.seed=0.5" or "sif.seed". A marker named "cue:<id
 is a cue with any other id ("cue:sif.born=1" writes "sif.born=1"). Every other marker
 is left alone.
 
+A cue marker whose name ends in " @loop" fires on every pass of a looping stage or node
+(written "repeat": "loop"); without it OSF fires the cue on the first pass only
+(Animation/Scene.cpp: marks without everyLoop fire while stageLoops == 0).
+
 Where a cue lands (checked in OSF Animation 1.4.0's source, tag v1.4.0):
   * A stage cue is { "at": <number>, "id": <string> }; a numeric "at" must be in [0, 1)
     (SceneRegistry.cpp ParseTrackTiming; "end" is the anchor for 1.0).
@@ -19,21 +23,41 @@ at 1/24 s; the maths below takes the first and last key times from the written c
 
 import json
 
+# SIF's beat names (SIF_Core BeatNames); seed_gut and born arrive with SIF 2.3.4.
 BEATS = ("seed", "implant", "contact", "latch", "deliver", "bite",
-         "struggle_start", "escaped", "failed", "suckle")
+         "struggle_start", "escaped", "failed", "suckle", "seed_gut", "born")
 PREFIX = "sif."
 OTHER_PREFIX = "cue:"
 DECIMALS = 4
 LAST_AT = 0.9999   # OSF refuses at >= 1.0
+LOOP_SUFFIX = " @loop"   # marker name ending: the cue fires on every loop pass
 
 
 class CueError(ValueError):
     """A marker that cannot become a cue."""
 
 
+def _strip_loop(marker_name):
+    name = (marker_name or "").strip()
+    if name.endswith(LOOP_SUFFIX.strip()) and name[:-len(LOOP_SUFFIX.strip())].endswith(" "):
+        return name[:-len(LOOP_SUFFIX.strip())].strip(), True
+    return name, False
+
+
+def cue_repeat(marker_name):
+    """"loop" when the marker's cue fires on every loop pass, else "none"."""
+    return "loop" if _strip_loop(marker_name)[1] else "none"
+
+
+def with_loop(marker_name, every_loop):
+    """The marker name with the every-loop ending set or taken off."""
+    name, _ = _strip_loop(marker_name)
+    return name + LOOP_SUFFIX if every_loop else name
+
+
 def cue_id(marker_name):
     """The cue id a marker name stands for, or None if the marker is not a cue."""
-    name = (marker_name or "").strip()
+    name, _ = _strip_loop(marker_name)
     if name.startswith(PREFIX) and len(name) > len(PREFIX):
         return name
     if name.startswith(OTHER_PREFIX):
@@ -129,19 +153,28 @@ def cues_from_markers(markers, start_frame, end_frame, fps, first_time, last_tim
         except CueError as err:
             skipped.append((name, frame, str(err)))
             continue
-        cues.append({"at": at, "id": cid, "frame": frame, "note": note})
+        cues.append({"at": at, "id": cid, "frame": frame, "note": note, "repeat": cue_repeat(name)})
     cues.sort(key=lambda c: (c["at"], c["frame"]))
     return cues, skipped
 
 
+def lane_entry(c):
+    """One cue as the pack writes it: {"at", "id"} plus "repeat": "loop" only when it repeats."""
+    out = {"at": c["at"], "id": c["id"]}
+    if c.get("repeat") == "loop":
+        out["repeat"] = "loop"
+    return out
+
+
 def lane(cues):
-    """The scene's "cue" list: [{"at", "id"}] in the pack's key order."""
-    return [{"at": c["at"], "id": c["id"]} for c in cues]
+    """The scene's "cue" list: [{"at", "id"[, "repeat"]}] in the pack's key order."""
+    return [lane_entry(c) for c in cues]
 
 
 def lane_text(cues):
     """One line in the pack's own style: "cue": [ { "at": 0.5, "id": "sif.seed=0.5" }, ... ]"""
-    parts = ["{ " + '"at": ' + json.dumps(c["at"]) + ', "id": ' + json.dumps(c["id"]) + " }" for c in cues]
+    parts = ["{ " + ", ".join(json.dumps(k) + ": " + json.dumps(v) for k, v in lane_entry(c).items()) + " }"
+             for c in cues]
     return '"cue": [ ' + ", ".join(parts) + " ]" if parts else '"cue": [ ]'
 
 
@@ -150,6 +183,8 @@ def report_lines(clip_name, cues, skipped, lead, fps, first_role_note=True):
     lines = [f"{clip_name}: {len(cues)} cue(s), lead {lead:g} s, {fps:g} fps."]
     for c in cues:
         line = f"  frame {c['frame']:g} -> at {c['at']}  {c['id']}"
+        if c.get("repeat") == "loop":
+            line += "  (every loop)"
         if c["note"]:
             line += f"  ({c['note']})"
         lines.append(line)

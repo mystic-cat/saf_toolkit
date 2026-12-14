@@ -230,5 +230,65 @@ class WriteTests(unittest.TestCase):
         self.assertIn("stage 2: d.gltf is 12.500 s but the first role's clip is 10.000 s", warnings[0])
         self.assertIn("could not read", sp.length_warnings([["x.gltf"]], {"x.gltf": None})[0])
 
+class TimingTests(unittest.TestCase):
+    """Stage timing as OSF 1.4.0 reads it (SceneRegistry.cpp ParseOsfStageList, DesugarLinear)."""
+
+    def test_round_trip_every_form(self):
+        for st in ({"clips": ["a"]}, {"loops": 3, "clips": ["a"]}, {"loops": 0, "clips": ["a"]},
+                   {"timer": 6.0, "clips": ["a"]}, {"loops": 2, "timer": 4.5, "clips": ["a"]},
+                   {"loops": 0, "timer": 3.0, "clips": ["a"]}):
+            again = sp.build_stage(st, ["a"], None, sp.timing_of(st))
+            self.assertEqual(again, st)
+
+    def test_modes_write_their_keys(self):
+        self.assertEqual(sp.build_stage({}, ["a"], None, ("ONCE", 5, 9.0)), {"clips": ["a"]})
+        self.assertEqual(sp.build_stage({}, ["a"], None, ("COUNT", 3, 0.0)), {"loops": 3, "clips": ["a"]})
+        self.assertEqual(sp.build_stage({}, ["a"], None, ("HOLD", 3, 0.0)), {"loops": 0, "clips": ["a"]})
+        self.assertEqual(sp.build_stage({}, ["a"], None, ("TIMER", 1, 8.0)), {"timer": 8.0, "clips": ["a"]})
+        self.assertEqual(sp.build_stage({"loops": 0, "clips": ["a"]}, ["a"], None, ("ONCE", 1, 0.0)), {"clips": ["a"]})
+        with self.assertRaises(sp.PackError):
+            sp.apply_timing({}, "SOMETIMES")
+
+    def test_repeat_written_only_for_loop(self):
+        st = sp.build_stage({}, ["a"], [{"at": 0.2, "id": "sif.suckle", "repeat": "loop"},
+                                        {"at": 0.5, "id": "sif.seed=1", "repeat": "none"}], ("HOLD", 1, 0.0))
+        self.assertEqual(st["cue"], [{"at": 0.2, "id": "sif.suckle", "repeat": "loop"}, {"at": 0.5, "id": "sif.seed=1"}])
+
+    def test_problems_match_osf_load_errors(self):
+        base = {"id": "a", "roles": [{"name": "h"}], "stages": [{"clips": ["c.gltf"]}]}
+
+        def probs(**stage):
+            sc = json.loads(json.dumps(base))
+            sc["stages"][0].update(stage)
+            return " | ".join(sp.check_scene(sc))
+        self.assertEqual(probs(loops=0, timer=2.5), "")
+        self.assertIn("whole number", probs(loops=1.5))
+        self.assertIn("0 or more", probs(loops=-1))
+        self.assertIn("seconds", probs(timer=-2))
+        self.assertIn('"none" or "loop"', probs(cue=[{"at": 0.1, "id": "x", "repeat": "always"}]))
+        self.assertIn("needs a number", probs(cue=[{"at": "enter", "id": "x", "repeat": "loop"}]))
+
+    def test_warnings(self):
+        sc = {"id": "a", "stages": [
+            {"loops": 0, "clips": ["c"], "cue": [{"at": 0.2, "id": "sif.suckle"}]},
+            {"clips": ["c"], "cue": [{"at": 0.2, "id": "sif.seed=1", "repeat": "loop"}]},
+            {"loops": 3, "clips": ["c"], "cue": [{"at": 0.2, "id": "sif.suckle", "repeat": "loop"}]},
+        ]}
+        w = " | ".join(sp.timing_warnings(sc))
+        self.assertIn("stage 1: cue sif.suckle fires on the first pass only", w)
+        self.assertIn("stage 1 holds", w)
+        self.assertIn("SIF.Step cannot move a stage list", w)
+        self.assertIn("stage 2: cue sif.seed=1 is set to every loop but this part plays once", w)
+        self.assertIn("stage 3: cue sif.suckle has no value and repeats", w)
+        self.assertEqual(sp.timing_warnings({"id": "a", "stages": [{"clips": ["c"], "cue": [{"at": 0.5, "id": "sif.seed"}]}]}), [])
+
+    def test_existing_pack_scenes_unchanged_by_timing(self):
+        _t, data = sp.load_pack(PACK)
+        for sc in data["scenes"]:
+            for st in sc["stages"]:
+                if isinstance(st, dict):
+                    self.assertEqual(sp.build_stage(st, st["clips"], st.get("cue"), sp.timing_of(st)), st)
+
+
 if __name__ == "__main__":
     unittest.main()

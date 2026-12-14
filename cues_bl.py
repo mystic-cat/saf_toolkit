@@ -14,7 +14,7 @@ LAST_KEY = "ssf_last_cues"   # scene property: JSON {clip file name: [{"at", "id
 
 def beat_items(_self, _context):
     items = [(b.upper(), b, f"SIF beat '{b}'") for b in cues.BEATS]
-    items.append(('OTHER', "Other id...", "Type any cue id (e.g. sif.born=1)"))
+    items.append(('OTHER', "Other id...", "Type any cue id (e.g. mymod.flash)"))
     return items
 
 
@@ -31,8 +31,10 @@ def cue_markers(scene):
 
 def picked_name(scene):
     if scene.ssf_cue_beat == 'OTHER':
-        return cues.make_other_name(scene.ssf_cue_other)
-    return cues.make_marker_name(scene.ssf_cue_beat.lower(), scene.ssf_cue_value)
+        name = cues.make_other_name(scene.ssf_cue_other)
+    else:
+        name = cues.make_marker_name(scene.ssf_cue_beat.lower(), scene.ssf_cue_value)
+    return cues.with_loop(name, scene.ssf_cue_every_loop)
 
 
 def target_range(scene):
@@ -119,10 +121,25 @@ class SSF_OT_CueSetValue(bpy.types.Operator):
             self.report({'WARNING'}, "Only a sif.<beat> cue has a value; rename other cues in the timeline")
             return {'CANCELLED'}
         try:
-            m.name = cues.make_marker_name(beat, scene.ssf_cue_value)
+            m.name = cues.with_loop(cues.make_marker_name(beat, scene.ssf_cue_value), cues.cue_repeat(m.name) == "loop")
         except cues.CueError as err:
             self.report({'WARNING'}, str(err))
             return {'CANCELLED'}
+        return {'FINISHED'}
+
+
+class SSF_OT_CueToggleLoop(bpy.types.Operator):
+    """Fire this cue on every pass of a looping stage, or only on the first pass"""
+    bl_idname = "scene_forge.cue_toggle_loop"
+    bl_label = "Every Loop"
+    bl_options = {'REGISTER', 'UNDO'}
+    index: bpy.props.IntProperty()
+
+    def execute(self, context):
+        m = _marker(context.scene, self.index)
+        if m is None or cues.cue_id(m.name) is None:
+            return {'CANCELLED'}
+        m.name = cues.with_loop(m.name, cues.cue_repeat(m.name) != "loop")
         return {'FINISHED'}
 
 
@@ -160,6 +177,7 @@ class SSF_PT_Cues(bpy.types.Panel):
             box.prop(scene, "ssf_cue_value", text="Value")
             if not scene.ssf_cue_value.strip():
                 box.label(text="Blank = equal share (needs the new SIF.dll)", icon='INFO')
+        box.prop(scene, "ssf_cue_every_loop")
         box.operator("scene_forge.cue_add", icon='MARKER_HLT')
 
         start, end = target_range(scene)
@@ -178,6 +196,9 @@ class SSF_PT_Cues(bpy.types.Panel):
             op = row.operator("scene_forge.cue_jump", text=f"{m.frame}", emboss=True)
             op.index = index
             row.label(text=f"{cid}  at {where}")
+            loop = cues.cue_repeat(m.name) == "loop"
+            row.operator("scene_forge.cue_toggle_loop", text="", icon='FILE_REFRESH',
+                         depress=loop).index = index
             row.operator("scene_forge.cue_set_value", text="", icon='GREASEPENCIL').index = index
             row.operator("scene_forge.cue_move_here", text="", icon='TRIA_DOWN_BAR').index = index
             row.operator("scene_forge.cue_delete", text="", icon='X').index = index
@@ -217,9 +238,10 @@ def export_cues(context, top_root, export_path, action, first_time, last_time):
     return note + ")"
 
 
-classes = (SSF_OT_CueAdd, SSF_OT_CueJump, SSF_OT_CueMoveHere, SSF_OT_CueSetValue, SSF_OT_CueDelete, SSF_PT_Cues)
+classes = (SSF_OT_CueAdd, SSF_OT_CueJump, SSF_OT_CueMoveHere, SSF_OT_CueSetValue, SSF_OT_CueToggleLoop,
+           SSF_OT_CueDelete, SSF_PT_Cues)
 
-PROPS = ("ssf_cue_beat", "ssf_cue_value", "ssf_cue_other", "ssf_cue_lead", "ssf_cues_on_export")
+PROPS = ("ssf_cue_beat", "ssf_cue_value", "ssf_cue_other", "ssf_cue_lead", "ssf_cues_on_export", "ssf_cue_every_loop")
 
 
 def register_props():
@@ -228,10 +250,13 @@ def register_props():
     S.ssf_cue_value = bpy.props.StringProperty(
         name="Value", description="The beat's share, e.g. 0.5. Blank = an equal share of the scene's cues of this beat (needs the new SIF.dll)",
         default="")
-    S.ssf_cue_other = bpy.props.StringProperty(name="Cue Id", description="Any cue id, e.g. sif.born=1", default="")
+    S.ssf_cue_other = bpy.props.StringProperty(name="Cue Id", description="Any cue id, e.g. mymod.flash", default="")
     S.ssf_cue_lead = bpy.props.FloatProperty(
         name="Lead (s)", description="Fire every cue this many seconds earlier on export (never before the clip's start)",
         default=0.0, min=0.0, max=10.0, precision=2, step=5)
+    S.ssf_cue_every_loop = bpy.props.BoolProperty(
+        name="Every Loop", default=False,
+        description="The new cue fires on every pass of a looping stage (\"repeat\": \"loop\"); off = the first pass only")
     S.ssf_cues_on_export = bpy.props.BoolProperty(
         name="Write Cues on Export", description="Work out the cue list from the timeline markers each time a clip is exported",
         default=True)

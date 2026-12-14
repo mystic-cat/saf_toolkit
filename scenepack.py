@@ -8,7 +8,12 @@ src/Registry/SceneRegistry.cpp):
   * role: "name", "filters": { "race": string or array of "Plugin|0xID", "keyword", "gender" },
     "offset": { "x", "y", "z" metres, "heading" degrees } (ParseRole, ParseOffsetField);
     other keys are kept.
-  * stage: { "clips": [one per role], "cue": [ { "at", "id" } ] }; other keys are kept.
+  * stage: { "clips": [one per role], "cue": [ { "at", "id", "repeat" } ] }; other keys are kept.
+  * stage timing (ParseOsfStageList, DesugarLinear): no "timer" and no "loops" = play once;
+    "loops": N (N >= 1) = N times; "loops": 0 = hold (loop until advanced or stopped);
+    "timer": S = S seconds, looping; timer and loops together = whichever comes first.
+  * cue "repeat": "none" (default) or "loop"; without "loop" a cue fires on the first pass of a
+    looping stage only (Animation/Scene.cpp).
   * OSF only loads files whose name ends in ".osf.json" (scan in SceneRegistry.cpp), so the
     backup written beside the pack ("<file>.bak-<time>") is never loaded as a pack.
 
@@ -285,16 +290,68 @@ def build_role(raw, name, race, offset):
     return role
 
 
-def build_stage(raw, clips, cue_lane):
-    """A stage dict: clips per role, and the cue list (None = no "cue" key)."""
+TIMING_MODES = ("ONCE", "COUNT", "HOLD", "TIMER")
+
+
+def timing_of(stage):
+    """(mode, loops, timer) of a stage or node, so writing it back gives the same keys.
+
+    ONCE: neither key. COUNT: "loops" N >= 1 (timer > 0 = also stop after that many seconds).
+    HOLD: "loops": 0 (timer > 0 written too, if it was there). TIMER: "timer" alone."""
+    stage = stage if isinstance(stage, dict) else {}
+    has_l, has_t = "loops" in stage, "timer" in stage
+    loops = stage.get("loops", 0)
+    timer = stage.get("timer", 0.0)
+    loops = loops if isinstance(loops, int) and not isinstance(loops, bool) else 0
+    timer = float(timer) if isinstance(timer, (int, float)) and not isinstance(timer, bool) else 0.0
+    if not has_l and not has_t:
+        return "ONCE", 1, 0.0
+    if not has_l:
+        return "TIMER", 1, timer
+    if loops == 0:
+        return "HOLD", 1, timer if has_t else 0.0
+    return "COUNT", loops, timer if has_t else 0.0
+
+
+def apply_timing(stage, mode, loops=1, timer=0.0):
+    """Set (or take away) the stage's "loops" and "timer" keys for a mode; returns the stage."""
+    if mode not in TIMING_MODES:
+        raise PackError(f"unknown stage timing '{mode}'")
+    stage.pop("loops", None)
+    stage.pop("timer", None)
+    if mode == "COUNT":
+        stage["loops"] = max(1, int(loops))
+    elif mode == "HOLD":
+        stage["loops"] = 0
+    if mode == "TIMER" or (mode in ("COUNT", "HOLD") and timer and timer > 0):
+        stage["timer"] = round(float(timer), 4)
+    return stage
+
+
+def lane_entries(cue_lane):
+    """The written cue list: {"at", "id"} plus "repeat" only when it is "loop"."""
+    out = []
+    for c in cue_lane or []:
+        e = {"at": c["at"], "id": c["id"]}
+        if c.get("repeat") == "loop":
+            e["repeat"] = "loop"
+        out.append(e)
+    return out
+
+
+def build_stage(raw, clips, cue_lane, timing=None):
+    """A stage dict: clips per role, the cue list (None = no "cue" key) and, when timing is
+    given as (mode, loops, timer), its "loops" / "timer" keys."""
     stage = dict(raw) if raw else {}
     stage["clips"] = list(clips)
     if cue_lane:
-        stage["cue"] = [{"at": c["at"], "id": c["id"]} for c in cue_lane]
+        stage["cue"] = lane_entries(cue_lane)
     else:
         stage.pop("cue", None)
+    if timing is not None:
+        apply_timing(stage, *timing)
     if not raw:
-        stage = {k: stage[k] for k in ("clips", "cue") if k in stage}
+        stage = {k: stage[k] for k in ("timer", "loops", "clips", "cue") if k in stage}
     return stage
 
 
@@ -338,13 +395,85 @@ def check_scene(scene):
             problems.append(f"stage {i + 1} has an empty clip")
         if n_roles and len(clips) != n_roles:
             problems.append(f"stage {i + 1} has {len(clips)} clip(s) but the scene has {n_roles} role(s)")
-        for c in st.get("cue") or []:
-            at = c.get("at")
-            if isinstance(at, (int, float)) and not (0 <= at < 1):
-                problems.append(f"stage {i + 1}: cue {c.get('id')} at {at} is outside [0, 1)")
-            if not c.get("id"):
-                problems.append(f"stage {i + 1}: a cue has no id")
+        problems.extend(timing_problems(st, f"stage {i + 1}"))
+        problems.extend(cue_problems(st.get("cue"), f"stage {i + 1}"))
     return problems
+
+
+def timing_problems(st, where):
+    """OSF 1.4.0's load errors for "loops" and "timer" on a stage or node."""
+    out = []
+    if "loops" in st:
+        lp = st["loops"]
+        if not isinstance(lp, int) or isinstance(lp, bool):
+            out.append(f"{where}: loops must be a whole number (0 = hold)")
+        elif lp < 0:
+            out.append(f"{where}: loops must be 0 or more (0 = hold)")
+    if "timer" in st:
+        tm = st["timer"]
+        if not isinstance(tm, (int, float)) or isinstance(tm, bool) or tm < 0:
+            out.append(f"{where}: timer must be a number of seconds, 0 or more")
+    return out
+
+
+def cue_problems(lane, where):
+    out = []
+    for c in lane or []:
+        if not isinstance(c, dict):
+            out.append(f"{where}: a cue is not an object")
+            continue
+        at = c.get("at")
+        if isinstance(at, (int, float)) and not isinstance(at, bool) and not (0 <= at < 1):
+            out.append(f"{where}: cue {c.get('id')} at {at} is outside [0, 1)")
+        if not c.get("id"):
+            out.append(f"{where}: a cue has no id")
+        rp = str(c.get("repeat", "none")).lower()
+        if rp not in ("none", "loop"):
+            out.append(f"{where}: cue {c.get('id')} repeat must be \"none\" or \"loop\"")
+        elif rp == "loop" and not isinstance(at, (int, float)):
+            out.append(f"{where}: cue {c.get('id')} repeats every loop but its at is '{at}'; "
+                       "every-loop needs a number (a fraction of the clip)")
+    return out
+
+
+def loops_more_than_once(st):
+    mode, loops, _timer = timing_of(st)
+    return mode in ("HOLD", "TIMER") or (mode == "COUNT" and loops > 1)
+
+
+def timing_warnings(scene):
+    """Things that load fine in OSF but may not do what was meant (stage list scenes)."""
+    out = []
+    stages = scene.get("stages") or []
+    for i, st in enumerate(stages):
+        if not isinstance(st, dict):
+            continue
+        where = f"stage {i + 1}"
+        out.extend(lane_warnings(st, where))
+        mode, _loops, _timer = timing_of(st)
+        if mode == "HOLD" and not st.get("timer"):
+            out.append(f"{where} holds: it loops until the player advances (space) or the scene is stopped. "
+                       "SIF.Step cannot move a stage list (its stages have no named branch); "
+                       "for a scene a mod steps out of, make it a three-part scene")
+    return out
+
+
+def lane_warnings(st, where):
+    out = []
+    looping = loops_more_than_once(st)
+    for c in st.get("cue") or []:
+        if not isinstance(c, dict):
+            continue
+        cid = str(c.get("id", ""))
+        rp = str(c.get("repeat", "none")).lower()
+        if looping and rp != "loop":
+            out.append(f"{where}: cue {cid} fires on the first pass only; tick Every Loop to fire it each pass")
+        if not looping and rp == "loop":
+            out.append(f"{where}: cue {cid} is set to every loop but this part plays once")
+        if rp == "loop" and cid.lower().startswith("sif.") and "=" not in cid:
+            out.append(f"{where}: cue {cid} has no value and repeats; SIF counts one pass of the cues, "
+                       "so equal shares do not add up over the loops; give it a value")
+    return out
 
 
 # ---------------------------------------------------------------------------------------------

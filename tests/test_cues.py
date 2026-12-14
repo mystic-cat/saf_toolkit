@@ -44,7 +44,7 @@ class NameTests(unittest.TestCase):
 
     def test_beats(self):
         for beat in ("seed", "implant", "contact", "latch", "deliver", "bite",
-                     "struggle_start", "escaped", "failed", "suckle"):
+                     "struggle_start", "escaped", "failed", "suckle", "seed_gut", "born"):
             self.assertIn(beat, cues.BEATS)
 
 
@@ -122,6 +122,29 @@ class ListTests(unittest.TestCase):
         self.assertIn("frame 195 -> at", text)
         self.assertIn("NOT WRITTEN: marker 'sif.bite'", text)
         self.assertIn("Scene line:", text)
+
+
+class EveryLoopTests(unittest.TestCase):
+    def test_marker_suffix(self):
+        self.assertEqual(cues.with_loop("sif.suckle", True), "sif.suckle @loop")
+        self.assertEqual(cues.with_loop("sif.suckle @loop", True), "sif.suckle @loop")
+        self.assertEqual(cues.with_loop("sif.suckle @loop", False), "sif.suckle")
+        self.assertEqual(cues.cue_id("sif.suckle @loop"), "sif.suckle")
+        self.assertEqual(cues.cue_id("cue:my.thing @loop"), "my.thing")
+        self.assertEqual(cues.cue_repeat("sif.suckle @loop"), "loop")
+        self.assertEqual(cues.cue_repeat("sif.suckle"), "none")
+        self.assertEqual(cues.cue_repeat("sif.seed=0.5@loop"), "none")  # needs the space
+
+    def test_lane_writes_repeat_only_when_looping(self):
+        found, skipped = cues.cues_from_markers([("sif.suckle @loop", 100), ("sif.seed=0.5", 195)],
+                                                START, END, FPS, FIRST, LAST)
+        self.assertEqual(skipped, [])
+        lane = cues.lane(found)
+        self.assertEqual(lane[0], {"at": lane[0]["at"], "id": "sif.suckle", "repeat": "loop"})
+        self.assertEqual(lane[1], {"at": 0.5, "id": "sif.seed=0.5"})
+        text = cues.lane_text(found)
+        self.assertEqual(json.loads("{" + text + "}")["cue"], lane)
+        self.assertIn("(every loop)", "\n".join(cues.report_lines("x.gltf", found, [], 0.0, FPS)))
 
 
 if __name__ == "__main__":
