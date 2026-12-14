@@ -7,6 +7,7 @@ import os
 
 import bpy
 
+from . import folders
 from . import scenepack
 
 DEFAULT_PACK = r"D:\Dev\Starfield\mods\fertility-framework-animations\OSF\FFA\ffa.osf.json"
@@ -133,7 +134,8 @@ def on_shape(self, _context):
 
 class SSF_SceneData(bpy.types.PropertyGroup):
     pack_path: bpy.props.StringProperty(
-        name="Pack File", subtype='FILE_PATH', default="",
+        name="Pack File", default="",
+        update=folders.path_updater("pack", "pack_path"),
         description="The pack's .osf.json in the repo (never the game folder). Blank = the FFA pack in the repo")
     scene_pick: bpy.props.EnumProperty(name="Scene", items=scene_items)
     scene_id: bpy.props.StringProperty(name="Id", default="")
@@ -619,7 +621,9 @@ class SSF_PT_SceneData(bpy.types.Panel):
         scene = context.scene
         sd = scene.ssf_scene
         box = layout.box()
-        box.prop(sd, "pack_path")
+        row = box.row(align=True)
+        row.prop(sd, "pack_path")
+        row.operator("scene_forge.pick_path", text="", icon='FILEBROWSER').kind = 'pack'
         if not sd.pack_path.strip():
             box.label(text="Blank = the FFA pack in the repo", icon='INFO')
         row = box.row(align=True)

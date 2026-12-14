@@ -10,6 +10,7 @@ import bpy
 from bpy_extras.io_utils import ImportHelper
 from mathutils import Matrix
 
+from . import folders
 from . import gamepose
 from . import takeloop
 from . import utils
@@ -308,6 +309,11 @@ class SSF_OT_LoadGamePose(bpy.types.Operator, ImportHelper):
                ('ONE', "As is", "Use the capture's numbers as the rig's units")),
     )
 
+    def invoke(self, context, event):
+        self.filepath = folders.start_path("poses")
+        context.window_manager.fileselect_add(self)
+        return {'RUNNING_MODAL'}
+
     def draw(self, context):
         layout = self.layout
         layout.prop(self, "key_pose")
@@ -334,6 +340,7 @@ class SSF_OT_LoadGamePose(bpy.types.Operator, ImportHelper):
         if armature is None:
             self.report({'WARNING'}, "Pick an actor with a rig as the Target first.")
             return {'CANCELLED'}
+        folders.remember("poses", bpy.path.abspath(self.filepath))
         try:
             cap = gamepose.load_capture(self.filepath)
             frames = gamepose.frame_count(cap)

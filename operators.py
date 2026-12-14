@@ -8,6 +8,7 @@ import mathutils
 
 from . import clipfix
 from . import contact
+from . import folders
 from . import cues_bl
 from . import scene_bl
 from . import rigswitch
@@ -99,6 +100,50 @@ def import_vco(op, context, body_key):
     return {'FINISHED'}
 
 
+class SSF_OT_PickPath(bpy.types.Operator):
+    """Pick a file or folder, starting where that kind was last used"""
+    bl_idname = "scene_forge.pick_path"
+    bl_label = "Pick"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    kind: bpy.props.EnumProperty(
+        items=(('pack', "Pack file", "The pack's .osf.json"),
+               ('clips', "Export folder", "The folder clips are exported to")),
+        options={'HIDDEN'})
+    filepath: bpy.props.StringProperty(subtype='FILE_PATH', options={'SKIP_SAVE'})
+    directory: bpy.props.StringProperty(subtype='DIR_PATH', options={'SKIP_SAVE'})
+    filter_glob: bpy.props.StringProperty(default="*.json", options={'HIDDEN'})
+    filter_folder: bpy.props.BoolProperty(default=True, options={'HIDDEN'})
+
+    def invoke(self, context, event):
+        if self.kind == 'pack':
+            current = context.scene.ssf_scene.pack_path.strip()
+            self.filter_glob = "*.json"
+            self.filepath = (bpy.path.abspath(current) if current and os.path.isfile(bpy.path.abspath(current))
+                             else folders.start_path("pack"))
+        else:
+            self.filter_glob = ""
+            self.filepath = folders.start_path("clips")
+        context.window_manager.fileselect_add(self)
+        return {'RUNNING_MODAL'}
+
+    def execute(self, context):
+        if self.kind == 'pack':
+            path = bpy.path.abspath(self.filepath)
+            if not os.path.isfile(path):
+                self.report({'WARNING'}, "Pick the pack's .osf.json file.")
+                return {'CANCELLED'}
+            context.scene.ssf_scene.pack_path = path
+        else:
+            path = bpy.path.abspath(self.directory or os.path.dirname(self.filepath))
+            if not os.path.isdir(path):
+                self.report({'WARNING'}, "Pick a folder.")
+                return {'CANCELLED'}
+            context.scene.ssf_custom_export_path = path
+        folders.remember(self.kind, path)
+        return {'FINISHED'}
+
+
 class SSF_OT_SwitchRigToVco(bpy.types.Operator):
     """Put a VCO body in place of the selected SFF Body actor, carry its animation over, and save the result as a new .blend (the file you have open is not overwritten)"""
     bl_idname = "scene_forge.switch_rig_to_vco"
@@ -125,7 +170,7 @@ class SSF_OT_SwitchRigToVco(bpy.types.Operator):
             stem = os.path.splitext(os.path.basename(bpy.data.filepath))[0]
             self.filepath = os.path.join(os.path.dirname(bpy.data.filepath), stem + "_VCO.blend")
         else:
-            self.filepath = "untitled_VCO.blend"
+            self.filepath = folders.start_path("blend", "untitled_VCO.blend")
         context.window_manager.fileselect_add(self)
         return {'RUNNING_MODAL'}
 
@@ -140,6 +185,7 @@ class SSF_OT_SwitchRigToVco(bpy.types.Operator):
         if bpy.data.filepath and os.path.normcase(os.path.abspath(path)) == os.path.normcase(os.path.abspath(bpy.data.filepath)):
             self.report({'ERROR'}, "Pick a different name or folder: this would overwrite the file you have open.")
             return {'CANCELLED'}
+        folders.remember("blend", path)
         old_top = top_of(context.active_object)
         old_rig = utils.find_armature_in_hierarchy(old_top)
         if "ssf_body" in old_top:
@@ -248,6 +294,7 @@ class SSF_OT_ExportClip(bpy.types.Operator):
             self.report({'WARNING'}, f"{top_root.name} is not evenly scaled; use Set Size.")
             return {'CANCELLED'}
 
+        folders.remember("clips", export_dir)
         export_path = os.path.join(export_dir, f"{custom_name}.gltf")
         result = export_actor_gltf(context, top_root, export_path)
         if result:

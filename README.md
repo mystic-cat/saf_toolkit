@@ -33,6 +33,9 @@ Coming next: a one-button pack build.
 4. Tick **Animation: Stellar Scene Forge**.
 5. The panel is in the 3D Viewport sidebar (press `N`), tab **Scene Forge**.
 
+### Remembered folders
+Every file picker opens where that kind of file was last used: pack files, the clip export folder, game poses (PoseCapture) and .blend files the add-on saves. The folders are listed, and can be edited, under **Edit > Preferences > Add-ons > Stellar Scene Forge > Remembered folders**. They are also kept in `%LOCALAPPDATA%\StellarSceneForge\folders.json`, so they survive a restart and a new .blend even when Blender's Auto-Save Preferences is off. On first run the FFA pack folder, its `clips` folder and `Documents\My Games\Starfield\PoseCapture` are used when they exist. The **Pack File** and **Export Path** fields have their own folder button for this.
+
 ### Upgrading from SAF Toolkit
 Blender knows an add-on by its folder name, and this add-on's folder is now `scene_forge`, so it installs **beside** the old one instead of replacing it.
 1. In **Preferences > Add-ons**, find **Animation: SAF Toolkit**, untick it, then expand it and click **Remove**.

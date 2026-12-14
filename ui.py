@@ -52,7 +52,9 @@ class SSF_PT_Panel(bpy.types.Panel):
                 box2.label(text="Target is not evenly scaled", icon='ERROR')
             elif abs(shown - 1.0) > 1e-4:
                 box2.label(text=f"Target shown at size {shown:.2f}", icon='INFO')
-        box2.prop(scene, "ssf_custom_export_path", text="Export Path")
+        row = box2.row(align=True)
+        row.prop(scene, "ssf_custom_export_path", text="Export Path")
+        row.operator("scene_forge.pick_path", text="", icon='FILEBROWSER').kind = 'clips'
         box2.prop(scene, "ssf_export_filename", text="File Name")
         cbox = box2.box()
         cbox.prop(scene, "ssf_contact_pivot")

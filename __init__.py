@@ -1,7 +1,7 @@
 bl_info = {
     "name": "Stellar Scene Forge",
     "author": "Mystic_Cat",
-    "version": (2, 5, 12),
+    "version": (2, 5, 13),
     "blender": (3, 6, 0),
     "location": "View3D > Sidebar > Scene Forge",
     "description": "Author Starfield animations for OSF Animation: race rigs and VCO bodies, OSF-ready glTF clips.",
@@ -17,7 +17,7 @@ from bpy.app.handlers import persistent
 # Load (or, after a reinstall in the same Blender session, reload) every part in
 # dependency order. Without the reload Blender keeps the previous version's parts in
 # memory and a reinstall fails until Blender is restarted.
-_PARTS = ("clipfix", "contact", "rigswitch", "ba2", "rigbuild", "gamepose", "takeloop", "vco", "utils", "cues", "cues_bl", "scenepack", "scene_bl", "vco_import", "gamepose_bl", "operators", "ui")
+_PARTS = ("folders", "clipfix", "contact", "rigswitch", "ba2", "rigbuild", "gamepose", "takeloop", "vco", "utils", "cues", "cues_bl", "scenepack", "scene_bl", "vco_import", "gamepose_bl", "operators", "ui")
 for _part in _PARTS:
     _full = f"{__name__}.{_part}"
     if _full in sys.modules:
@@ -25,6 +25,7 @@ for _part in _PARTS:
     else:
         importlib.import_module(_full)
 
+from . import folders  # noqa: E402
 from . import clipfix  # noqa: E402
 from . import contact  # noqa: E402
 from . import rigswitch  # noqa: E402
@@ -65,8 +66,30 @@ class SSF_AddonPreferences(bpy.types.AddonPreferences):
         subtype='DIR_PATH'
     )
 
+    pack_folder: bpy.props.StringProperty(
+        name="Pack files", subtype='DIR_PATH', default="",
+        description="Where pack file pickers open (the folder of the last pack file used)",
+        update=folders.prefs_updater("pack", "pack_folder"))
+    clips_folder: bpy.props.StringProperty(
+        name="Clip export", subtype='DIR_PATH', default="",
+        description="Where the export folder picker opens (the last folder clips were exported to)",
+        update=folders.prefs_updater("clips", "clips_folder"))
+    poses_folder: bpy.props.StringProperty(
+        name="Game poses", subtype='DIR_PATH', default="",
+        description="Where Load Game Pose opens (the folder of the last PoseCapture file loaded)",
+        update=folders.prefs_updater("poses", "poses_folder"))
+    blend_folder: bpy.props.StringProperty(
+        name="Saved .blend files", subtype='DIR_PATH', default="",
+        description="Where Switch Rig to VCO saves when the open file was never saved",
+        update=folders.prefs_updater("blend", "blend_folder"))
+
     def draw(self, context):
         layout = self.layout
+        box = layout.box()
+        box.label(text="Remembered folders (each file picker opens where that kind of file was last used)", icon='FILE_FOLDER')
+        for _kind, (_label, attr) in folders.KINDS.items():
+            box.prop(self, attr)
+        box.label(text=f"Also kept in {folders.store_path()}", icon='INFO')
         layout.prop(self, "vco_folder")
         layout.prop(self, "game_data_folder")
         layout.prop(self, "cache_folder")
@@ -82,6 +105,7 @@ classes = (
     gamepose_bl.SSF_OT_LoadGamePose,
     gamepose_bl.SSF_OT_RetrimTake,
     gamepose_bl.SSF_OT_TakeToRig,
+    operators.SSF_OT_PickPath,
     operators.SSF_OT_ExportClip,
     operators.SSF_OT_OpenExportFolder,
     ui.SSF_PT_Panel,
@@ -148,9 +172,9 @@ def register():
     )
     bpy.types.Scene.ssf_custom_export_path = bpy.props.StringProperty(
         name="Export Path",
-        description="Leave blank to export next to the .blend file, or pick a folder",
+        description="Leave blank to export next to the .blend file, or pick a folder (the folder button opens where clips were last exported)",
         default="",
-        subtype='DIR_PATH'
+        update=folders.path_updater("clips", "ssf_custom_export_path")
     )
     bpy.types.Scene.ssf_contact_pivot = bpy.props.BoolProperty(
         name="Pivot at Contact Point",
@@ -207,6 +231,14 @@ def register():
     gamepose_bl.register_props()
     if _on_load not in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.append(_on_load)
+    bpy.app.timers.register(_fill_folder_prefs, first_interval=0.1)
+
+
+def _fill_folder_prefs():
+    prefs = folders._prefs()
+    if prefs is not None:
+        folders.fill_prefs(prefs)
+    return None
 
 
 def unregister():
