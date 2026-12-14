@@ -62,18 +62,34 @@ def get_race_items(self, context):
     return items
 
 
-def get_subfolder_items(self, context):
-    items = []
-    race = context.scene.ssf_selected_race
+# Human variants always offered: the VCO bodies are listed under them even when the template
+# folder is missing. Human/Male holds no template, and Git keeps no empty folder, so the released
+# zip had no Male folder and VCO Male could not be picked (found 12-14; tests/blender_smoke.py, tests/blender_vco.py).
+HUMAN_VARIANTS = ("Female", "Male")
+
+
+def subfolder_names(race):
+    names = []
     if race and race != "NONE":
         race_dir = os.path.join(get_templates_dir(), race)
         if os.path.exists(race_dir):
-            for d in sorted(os.listdir(race_dir)):
-                if os.path.isdir(os.path.join(race_dir, d)):
-                    items.append((d, d, f"Select {d} variant"))
+            names = [d for d in os.listdir(race_dir) if os.path.isdir(os.path.join(race_dir, d))]
+        if race == "Human":
+            names += [v for v in HUMAN_VARIANTS if v not in names]
+    return sorted(names)
+
+
+def get_subfolder_items(self, context):
+    items = [(d, d, f"Select {d} variant") for d in subfolder_names(context.scene.ssf_selected_race)]
     if not items:
         items.append(("NONE", "None", "No subfolders found"))
+    # Keep a reference: Blender shows garbage for dynamic enum strings Python has freed.
+    global _SUBFOLDER_ITEMS
+    _SUBFOLDER_ITEMS = items
     return items
+
+
+_SUBFOLDER_ITEMS = []
 
 
 def get_model_items(self, context):
@@ -122,10 +138,7 @@ def vco_bodies_for_variant(variant):
 
 
 def race_has_subfolders(race):
-    race_dir = os.path.join(get_templates_dir(), race or "")
-    if not os.path.isdir(race_dir):
-        return False
-    return any(os.path.isdir(os.path.join(race_dir, d)) for d in os.listdir(race_dir))
+    return bool(subfolder_names(race))
 
 
 def find_armature_in_hierarchy(obj):

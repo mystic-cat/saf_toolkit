@@ -100,6 +100,17 @@ def main():
     check("panel class registered", hasattr(bpy.types, "SSF_PT_Panel"))
     check("no SAF classes left", not any(n.startswith(("SAF_OT_", "SAF_PT_")) for n in dir(bpy.types)))
 
+    # Human > Male is offered even with no Human/Male template folder (Git and the zip keep no
+    # empty folder), so VCO Male and Male Erect can be picked (2.5.8).
+    scene = bpy.context.scene
+    scene.ssf_selected_race = "Human"
+    variants = [i[0] for i in addon.utils.get_subfolder_items(None, bpy.context)]
+    check("Human offers Female and Male", "Female" in variants and "Male" in variants, variants)
+    scene.ssf_selected_subfolder = "Male"
+    models = [i[0] for i in addon.utils.get_model_items(None, bpy.context)]
+    check("Human Male lists VCO Male and Male Erect", "vco:VCO_M" in models and "vco:VCO_M_ERECT" in models, models)
+    scene.ssf_selected_subfolder = "Female"
+
     clear_scene()
     for race, variant, model, clip in (("Human", "Female", "SFF Body.gltf", "smoke_human"),
                                        ("LarvaA", "", "Grub.gltf", "smoke_grub")):
