@@ -125,6 +125,49 @@ class FolderTests(unittest.TestCase):
         self.assertEqual(folders.load_saved(), {})
         self.assertEqual(folders.folder_for("pack"), os.path.normpath(folders.FFA))
 
+    def make_pack(self, name):
+        path = os.path.join(self.tmp, "packs", name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            f.write("{}")
+        return path
+
+    def test_recent_packs_most_recent_first(self):
+        a, b = self.make_pack("a.osf.json"), self.make_pack("b.osf.json")
+        folders.add_recent_pack(a)
+        folders.add_recent_pack(b)
+        folders.add_recent_pack(a)
+        self.assertEqual(folders.recent_packs(), [os.path.normpath(a), os.path.normpath(b)])
+        os.remove(b)
+        self.assertEqual(folders.recent_packs(extra=[a]), [os.path.normpath(a)])
+        self.assertFalse(folders.add_recent_pack(os.path.join(self.tmp, "missing.osf.json")))
+
+    def test_recent_packs_kept_with_remembered_folders(self):
+        a = self.make_pack("a.osf.json")
+        folders.add_recent_pack(a)
+        folders.remember("clips", os.path.join(folders.FFA, "clips"))
+        folders.edited_in_prefs("pack", "")
+        self.assertEqual(folders.recent_packs(), [os.path.normpath(a)])
+        for n in range(12):
+            folders.add_recent_pack(self.make_pack(f"p{n}.osf.json"))
+        self.assertEqual(len(folders.recent_packs()), folders.RECENT_MAX)
+
+    def test_captures_newest_first_takes_and_poses_told_apart(self):
+        folder = os.path.join(self.home, "Documents", "My Games", "Starfield", "PoseCapture")
+        heads = {"old_pose.json": '{"format":"PoseCapture","formatVersion":2,"name":"old_pose","kind":"pose"}',
+                 "new_take.json": '{"format":"PoseCapture","formatVersion":2,"name":"new_take","kind":"take","frames":[]}',
+                 "v1.json": '{"format":"PoseCapture","formatVersion":1,"name":"v1"}'}
+        for n, (fn, text) in enumerate(heads.items()):
+            path = os.path.join(folder, fn)
+            with open(path, "w") as f:
+                f.write(text)
+            os.utime(path, (1000 + n, 1000 + n))
+        with open(os.path.join(folder, "notes.txt"), "w") as f:
+            f.write("x")
+        got = [(os.path.basename(p), k) for p, k, _m in folders.list_captures(folder)]
+        self.assertEqual(got, [("v1.json", ""), ("new_take.json", "take"), ("old_pose.json", "pose")])
+        self.assertEqual(folders.list_captures(os.path.join(self.tmp, "nowhere")), [])
+
 
 if __name__ == "__main__":
     unittest.main()

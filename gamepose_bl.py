@@ -514,6 +514,42 @@ def draw_take_loop(layout, context):
     box.prop(scene, "ssf_loop_join_limit")
 
 
+_pose_items = []   # kept alive while the dropdown is open
+
+
+def pose_enum_items(_self, _context):
+    import time
+    items = []
+    for path, kind, mtime in folders.list_captures(folders.folder_for("poses")):
+        name = os.path.splitext(os.path.basename(path))[0]
+        when = time.strftime("%d %b %H:%M", time.localtime(mtime))
+        tag = {"take": "take", "pose": "pose"}.get(kind, "?")
+        items.append((path, f"{name}  ({tag}, {when})", path, 'ANIM' if kind == "take" else 'POSE_HLT', len(items)))
+    if not items:
+        items = [('NONE', "(no captures in the game pose folder)", "", 'INFO', 0)]
+    _pose_items[:] = items
+    return _pose_items
+
+
+class SSF_OT_GamePosePick(bpy.types.Operator):
+    """Load one of the captures in the game pose folder (newest first; takes and poses marked)"""
+    bl_idname = "scene_forge.game_pose_pick"
+    bl_label = "Load Recent Game Pose"
+    bl_options = {'REGISTER', 'UNDO'}
+    bl_property = "capture"
+    capture: bpy.props.EnumProperty(name="Capture", items=pose_enum_items)
+
+    def invoke(self, context, _event):
+        context.window_manager.invoke_search_popup(self)
+        return {'RUNNING_MODAL'}
+
+    def execute(self, _context):
+        if self.capture == 'NONE' or not os.path.isfile(self.capture):
+            return {'CANCELLED'}
+        # the same load as the file browser's, with its default options (Trim to one loop: Redo panel)
+        return bpy.ops.scene_forge.load_game_pose('EXEC_DEFAULT', filepath=self.capture)
+
+
 def register_props():
     bpy.types.Scene.ssf_loop_start = bpy.props.IntProperty(
         name="Loop start", default=0, min=0,

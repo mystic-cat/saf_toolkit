@@ -1,7 +1,7 @@
 bl_info = {
     "name": "Stellar Scene Forge",
     "author": "Mystic_Cat",
-    "version": (2, 5, 13),
+    "version": (2, 5, 14),
     "blender": (3, 6, 0),
     "location": "View3D > Sidebar > Scene Forge",
     "description": "Author Starfield animations for OSF Animation: race rigs and VCO bodies, OSF-ready glTF clips.",
@@ -17,7 +17,7 @@ from bpy.app.handlers import persistent
 # Load (or, after a reinstall in the same Blender session, reload) every part in
 # dependency order. Without the reload Blender keeps the previous version's parts in
 # memory and a reinstall fails until Blender is restarted.
-_PARTS = ("folders", "clipfix", "contact", "rigswitch", "ba2", "rigbuild", "gamepose", "takeloop", "vco", "utils", "cues", "cues_bl", "scenepack", "scene_bl", "vco_import", "gamepose_bl", "operators", "ui")
+_PARTS = ("folders", "clipfix", "contact", "rigswitch", "ba2", "rigbuild", "gamepose", "takeloop", "vco", "utils", "cues", "cues_bl", "scenepack", "clipcat", "scene_bl", "vco_import", "gamepose_bl", "operators", "ui")
 for _part in _PARTS:
     _full = f"{__name__}.{_part}"
     if _full in sys.modules:
@@ -105,6 +105,7 @@ classes = (
     gamepose_bl.SSF_OT_LoadGamePose,
     gamepose_bl.SSF_OT_RetrimTake,
     gamepose_bl.SSF_OT_TakeToRig,
+    gamepose_bl.SSF_OT_GamePosePick,
     operators.SSF_OT_PickPath,
     operators.SSF_OT_ExportClip,
     operators.SSF_OT_OpenExportFolder,

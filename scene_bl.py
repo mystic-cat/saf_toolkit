@@ -7,8 +7,10 @@ import os
 
 import bpy
 
+from . import clipcat
 from . import folders
 from . import scenepack
+from . import utils
 
 DEFAULT_PACK = r"D:\Dev\Starfield\mods\fertility-framework-animations\OSF\FFA\ffa.osf.json"
 PREVIEW_TEXT = "Scene Forge scene"
@@ -121,7 +123,9 @@ SHAPE_ITEMS = [
     ('THREE', "In, Loop, Out", "Three parts: In plays once, Loop holds until a mod steps it out "
               "(SIF.Step \"out\") or the player advances, Out plays once and ends the scene"),
 ]
-PART_LABELS = ("In: plays once, then the loop", "Loop: holds until \"out\"", "Out: plays once, then the scene ends")
+PART_LABELS = ("1. In: plays once, then Loop starts", "2. Loop: repeats until a mod sends \"out\"",
+               "3. Out: plays once, then the scene ends")
+PART_ICONS = ('PLAY', 'FILE_REFRESH', 'FORWARD')
 
 
 def on_shape(self, _context):
@@ -379,6 +383,8 @@ class SSF_OT_SceneLoad(bpy.types.Operator):
                                    "it edits stage lists and In, Loop, Out scenes. Nothing loaded")
             return {'CANCELLED'}
         fill_scene(sd, found, path)
+        folders.add_recent_pack(path)
+        pack_clips(sd)   # reads each clip's race and length once, so the panel can show them
         self.report({'INFO'}, f"Loaded {found['id']} from {os.path.basename(path)}")
         return {'FINISHED'}
 
@@ -502,6 +508,163 @@ class SSF_OT_ClipFromExport(bpy.types.Operator):
         return {'FINISHED'}
 
 
+# ---------------------------------------------------------------------------------------------
+# Pickers: clips (dropdown and browse), recent packs
+# ---------------------------------------------------------------------------------------------
+
+_enum_keep = {}   # Blender needs the enum item strings kept alive while a dropdown is open
+
+
+def race_name(role):
+    """The KNOWN_RACES name for a role ("" for a custom race form)."""
+    if role.race_pick == 'CUSTOM':
+        return ""
+    return next((n for n, _ref in scenepack.KNOWN_RACES if n.upper() == role.race_pick), "")
+
+
+def pack_clips(sd):
+    """[clipcat.ClipInfo] for the panel's pack ([] when the pack does not read)."""
+    path = pack_path(sd)
+    try:
+        _text, data = scenepack.load_pack(path)
+    except scenepack.PackError:
+        return []
+    return clipcat.list_clips(path, data, utils.get_templates_dir())
+
+
+def clip_enum_items(self, context):
+    sd = context.scene.ssf_scene
+    clips = pack_clips(sd)
+    race = race_name(sd.roles[self.role]) if 0 <= self.role < len(sd.roles) else ""
+    mine, rest = clipcat.for_role(clips, race)
+    items = [(c.ref, clipcat.label(c), c.ref) for c in mine]
+    items += [(c.ref, clipcat.label(c) + ("  (other race)" if race and c.race else ""), c.ref) for c in rest]
+    if not items:
+        items = [('NONE', "(no clips found next to the pack)", "")]
+    _enum_keep["clips"] = items
+    return items
+
+
+def set_clip(sd, stage, role, ref):
+    try:
+        sd.stages[stage].clips[role].path = ref
+    except IndexError:
+        return False
+    return True
+
+
+class SSF_OT_ClipPick(bpy.types.Operator):
+    """Pick this role's clip from the clips found next to the pack (this role's race first)"""
+    bl_idname = "scene_forge.clip_pick"
+    bl_label = "Pick Clip"
+    bl_options = {'REGISTER', 'UNDO'}
+    bl_property = "clip"
+    stage: bpy.props.IntProperty(options={'HIDDEN'})
+    role: bpy.props.IntProperty(options={'HIDDEN'})
+    clip: bpy.props.EnumProperty(name="Clip", items=clip_enum_items)
+
+    def invoke(self, context, _event):
+        context.window_manager.invoke_search_popup(self)
+        return {'RUNNING_MODAL'}
+
+    def execute(self, context):
+        if self.clip == 'NONE':
+            return {'CANCELLED'}
+        if not set_clip(context.scene.ssf_scene, self.stage, self.role, self.clip):
+            return {'CANCELLED'}
+        self.report({'INFO'}, f"Clip: {self.clip}")
+        return {'FINISHED'}
+
+
+class SSF_OT_ClipBrowse(bpy.types.Operator):
+    """Pick this role's clip file in the file browser; it is stored the way the pack lists it"""
+    bl_idname = "scene_forge.clip_browse"
+    bl_label = "Browse Clip"
+    bl_options = {'REGISTER', 'UNDO'}
+    stage: bpy.props.IntProperty(options={'HIDDEN'})
+    role: bpy.props.IntProperty(options={'HIDDEN'})
+    filepath: bpy.props.StringProperty(subtype='FILE_PATH', options={'SKIP_SAVE'})
+    filter_glob: bpy.props.StringProperty(default="*.gltf;*.glb", options={'HIDDEN'})
+
+    def invoke(self, context, _event):
+        sd = context.scene.ssf_scene
+        current = ""
+        try:
+            current = sd.stages[self.stage].clips[self.role].path.strip()
+        except IndexError:
+            pass
+        here = scenepack.clip_file(pack_path(sd), current) if current else ""
+        self.filepath = here if here and os.path.isfile(here) else folders.start_path("clips")
+        context.window_manager.fileselect_add(self)
+        return {'RUNNING_MODAL'}
+
+    def execute(self, context):
+        sd = context.scene.ssf_scene
+        path = bpy.path.abspath(self.filepath)
+        if not os.path.isfile(path):
+            self.report({'WARNING'}, "Pick a clip file (.gltf).")
+            return {'CANCELLED'}
+        ref = scenepack.clip_ref(pack_path(sd), path)
+        if ref is None:
+            self.report({'WARNING'}, f"{path} is not inside the pack's folder ({scenepack.data_root(pack_path(sd))}); "
+                                     "the pack can only list clips under its own OSF folder")
+            return {'CANCELLED'}
+        if not set_clip(sd, self.stage, self.role, ref):
+            return {'CANCELLED'}
+        folders.remember("clips", path)
+        clipcat.read_clip(path, utils.get_templates_dir())
+        self.report({'INFO'}, f"Clip: {ref}")
+        return {'FINISHED'}
+
+
+def pack_enum_items(_self, _context):
+    items = [(p, os.path.basename(p), p) for p in folders.recent_packs(extra=[DEFAULT_PACK])]
+    _enum_keep["packs"] = items or [('NONE', "(no packs used yet)", "")]
+    return _enum_keep["packs"]
+
+
+class SSF_OT_PackRecent(bpy.types.Operator):
+    """Pick one of the pack files used lately"""
+    bl_idname = "scene_forge.pack_recent"
+    bl_label = "Recent Packs"
+    bl_options = {'REGISTER', 'UNDO'}
+    bl_property = "pack"
+    pack: bpy.props.EnumProperty(name="Pack", items=pack_enum_items)
+
+    def invoke(self, context, _event):
+        context.window_manager.invoke_search_popup(self)
+        return {'RUNNING_MODAL'}
+
+    def execute(self, context):
+        if self.pack == 'NONE' or not os.path.isfile(self.pack):
+            return {'CANCELLED'}
+        context.scene.ssf_scene.pack_path = self.pack
+        return {'FINISHED'}
+
+
+def draw_clip_row(layout, sd, s, n, c):
+    """One clip field: the stored path (still editable), a dropdown, browse, use last export;
+    under it, the clip's race and length once read."""
+    col = layout.column(align=True)
+    row = col.row(align=True)
+    row.prop(c, "path", text=sd.roles[n].name or f"role {n + 1}")
+    op = row.operator("scene_forge.clip_pick", text="", icon='DOWNARROW_HLT')
+    op.stage, op.role = s, n
+    op = row.operator("scene_forge.clip_browse", text="", icon='FILEBROWSER')
+    op.stage, op.role = s, n
+    op = row.operator("scene_forge.clip_from_export", text="", icon='EXPORT')
+    op.stage, op.role = s, n
+    ref = c.path.strip()
+    if ref:
+        info = clipcat.cached_info(pack_path(sd), ref)
+        if info is not None:
+            race, secs, _how = info
+            want = race_name(sd.roles[n])
+            text = f"{race or 'race unknown'}, " + (f"{secs:.2f} s" if secs is not None else "length unknown")
+            warn = bool(want and race and race != want)
+            col.label(text=text + (f": this role is {want}" if warn else ""), icon='ERROR' if warn else 'BLANK1')
+
+
 class SSF_OT_OffsetFromExport(bpy.types.Operator):
     """Use the role offset worked out when this role's clip was exported with Pivot at Contact Point"""
     bl_idname = "scene_forge.offset_from_export"
@@ -623,6 +786,7 @@ class SSF_PT_SceneData(bpy.types.Panel):
         box = layout.box()
         row = box.row(align=True)
         row.prop(sd, "pack_path")
+        row.operator("scene_forge.pack_recent", text="", icon='DOWNARROW_HLT')
         row.operator("scene_forge.pick_path", text="", icon='FILEBROWSER').kind = 'pack'
         if not sd.pack_path.strip():
             box.label(text="Blank = the FFA pack in the repo", icon='INFO')
@@ -634,6 +798,7 @@ class SSF_PT_SceneData(bpy.types.Panel):
         box = layout.box()
         box.prop(sd, "scene_id")
         box.prop(sd, "scene_name")
+        box.prop(sd, "shape")
         box.label(text="Tags")
         grid = box.grid_flow(columns=2, even_columns=True, align=True)
         for t in sd.tags:
@@ -665,8 +830,8 @@ class SSF_PT_SceneData(bpy.types.Panel):
 
         box = layout.box()
         three = sd.shape == 'THREE'
-        box.prop(sd, "shape")
-        box.label(text=("Parts" if three else f"Stages ({len(sd.stages)})"), icon='SEQUENCE')
+        box.label(text=("Parts, played in order: In, then Loop, then Out" if three
+                        else f"Stages ({len(sd.stages)}), played in order"), icon='SEQUENCE')
         if three:
             box.label(text="A mod ends the loop with SIF.Step(interaction, \"out\")", icon='INFO')
         for s, st in enumerate(sd.stages):
@@ -674,7 +839,7 @@ class SSF_PT_SceneData(bpy.types.Panel):
             row = sb.row()
             if three:
                 row.label(text=PART_LABELS[s] if s < 3 else f"Extra stage {s + 1}: remove it",
-                          icon='BLANK1' if s < 3 else 'ERROR')
+                          icon=PART_ICONS[s] if s < 3 else 'ERROR')
                 if s >= 3:
                     row.operator("scene_forge.stage_remove", text="", icon='X').index = s
             else:
@@ -683,10 +848,7 @@ class SSF_PT_SceneData(bpy.types.Panel):
             for n, c in enumerate(st.clips):
                 if n >= len(sd.roles):
                     break
-                row = sb.row(align=True)
-                row.prop(c, "path", text=sd.roles[n].name or f"role {n + 1}")
-                op = row.operator("scene_forge.clip_from_export", text="", icon='EXPORT')
-                op.stage, op.role = s, n
+                draw_clip_row(sb, sd, s, n, c)
             if not three:
                 draw_timing(sb, st)
             sb.prop(st, "cue_source")
@@ -708,7 +870,8 @@ class SSF_PT_SceneData(bpy.types.Panel):
 
 classes = (SSF_TagItem, SSF_RoleItem, SSF_ClipItem, SSF_StageItem, SSF_SceneData,
            SSF_OT_SceneLoad, SSF_OT_SceneNew, SSF_OT_TagAdd, SSF_OT_RoleAdd, SSF_OT_RoleRemove,
-           SSF_OT_StageAdd, SSF_OT_StageRemove, SSF_OT_ClipFromExport, SSF_OT_OffsetFromExport,
+           SSF_OT_StageAdd, SSF_OT_StageRemove, SSF_OT_ClipFromExport, SSF_OT_ClipPick, SSF_OT_ClipBrowse,
+           SSF_OT_PackRecent, SSF_OT_OffsetFromExport,
            SSF_OT_ScenePreview, SSF_OT_SceneWrite, SSF_PT_SceneData)
 
 

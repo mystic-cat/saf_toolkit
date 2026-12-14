@@ -34,7 +34,7 @@ Coming next: a one-button pack build.
 5. The panel is in the 3D Viewport sidebar (press `N`), tab **Scene Forge**.
 
 ### Remembered folders
-Every file picker opens where that kind of file was last used: pack files, the clip export folder, game poses (PoseCapture) and .blend files the add-on saves. The folders are listed, and can be edited, under **Edit > Preferences > Add-ons > Stellar Scene Forge > Remembered folders**. They are also kept in `%LOCALAPPDATA%\StellarSceneForge\folders.json`, so they survive a restart and a new .blend even when Blender's Auto-Save Preferences is off. On first run the FFA pack folder, its `clips` folder and `Documents\My Games\Starfield\PoseCapture` are used when they exist. The **Pack File** and **Export Path** fields have their own folder button for this.
+Every file picker opens where that kind of file was last used: pack files, the clip export folder, game poses (PoseCapture) and .blend files the add-on saves. The folders are listed, and can be edited, under **Edit > Preferences > Add-ons > Stellar Scene Forge > Remembered folders**. They are also kept in `%LOCALAPPDATA%\StellarSceneForge\folders.json`, so they survive a restart and a new .blend even when Blender's Auto-Save Preferences is off. On first run the FFA pack folder, its `clips` folder and `Documents\My Games\Starfield\PoseCapture` are used when they exist. The **Pack File** and **Export Path** fields have their own folder button for this. The arrow beside **Load Game Pose** lists the captures in the game pose folder, newest first, each marked take or pose; picking one loads it with the usual options (change them in the Redo panel afterwards, or use **Load Game Pose...** to set them first).
 
 ### Upgrading from SAF Toolkit
 Blender knows an add-on by its folder name, and this add-on's folder is now `scene_forge`, so it installs **beside** the old one instead of replacing it.
@@ -130,11 +130,15 @@ A marker is a cue when its name starts with `sif.` or `cue:` (`cue:` is dropped)
 
 The **Scene** panel edits one scene of a pack file and writes it back.
 
-1. **Pack File**: the pack's `.osf.json` in your repo. Blank = the FFA pack in the repo. A file in the game folder is refused.
+1. **Pack File**: the pack's `.osf.json` in your repo. Blank = the FFA pack in the repo. A file in the game folder is refused. The arrow beside it lists the packs used lately (newest first); the folder button opens the file browser.
 2. Pick a scene and click **Load**, or **New** for a new one.
-3. Edit the **Id**, **Name** and **Tags**. Known tags are ticked or unticked; type others (separated by commas) and click **+**.
+3. Edit the **Id**, **Name**, **Shape** (Stage list, or In, Loop, Out) and **Tags**. Known tags are ticked or unticked (including `drain`, `pump`, `sif.word.drain` and `sif.word.pump`); type others (separated by commas) and click **+**.
 4. **Roles**: the name, the race (Human, Xenogrub, Heatleech, or Other... for any `Plugin.esm|0xID`, several separated by commas), and the **Offset**. **From Export** fills the offset worked out when that role's clip was exported with Pivot at Contact Point.
-5. **Stages**: one clip per role, as the pack lists it (`OSF/FFA/clips/x.gltf`). The export button beside each fills in the clip you exported last, if it is inside the pack's folder. **Plays**: Once (no key), Times (`"loops": N`), Hold (`"loops": 0`, loops until advanced or stopped) or Timer (`"timer"`: loops for that many seconds); Times and Hold can also stop after a number of seconds, whichever comes first. **Cues**: Keep the pack's, From export (the cue list worked out when the first role's clip was last exported), or None. Preview warns about a cue that fires on the first pass only in a looping stage, a blank-value cue that repeats (SIF counts one pass), and a held stage list, which `SIF.Step` cannot move (use a three-part scene).
+5. **Stages**: one clip per role, as the pack lists it (`OSF/FFA/clips/x.gltf`). Beside each clip:
+   - the **arrow** lists the clips found next to the pack (its `clips` folder, and every folder its scenes already use), this role's race first, each with its race and length. The race comes from the clip's own bones (matched against the race's template), else from its file name (`_x` with a creature name first is that creature; `_f`, `_m`, `vco` are Human);
+   - the **folder button** opens the file browser in the remembered clips folder; the file is stored the way the pack lists it, and a file outside the pack's `OSF` folder is refused;
+   - the **export button** fills in the clip you exported last, if it is inside the pack's folder.
+   The field shows what is stored and can still be typed in. Under a picked clip: its race and length, with a warning if its race is not the role's. **Plays**: Once (no key), Times (`"loops": N`), Hold (`"loops": 0`, loops until advanced or stopped) or Timer (`"timer"`: loops for that many seconds); Times and Hold can also stop after a number of seconds, whichever comes first. **Cues**: Keep the pack's, From export (the cue list worked out when the first role's clip was last exported), or None. Preview warns about a cue that fires on the first pass only in a looping stage, a blank-value cue that repeats (SIF counts one pass), and a held stage list, which `SIF.Step` cannot move (use a three-part scene).
 6. **Preview Scene** shows the scene as it would be written, with any problem or warning, in the text "Scene Forge scene". **Write Scene to Pack** writes it.
 
 #### In, Loop, Out scenes

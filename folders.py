@@ -19,6 +19,8 @@ KINDS = {
     "poses": ("Game poses (PoseCapture)", "poses_folder"),
     "blend": ("Saved .blend files", "blend_folder"),
 }
+RECENT_KEY = "recent_packs"
+RECENT_MAX = 8
 FFA = r"D:\Dev\Starfield\mods\fertility-framework-animations\OSF\FFA"
 
 
@@ -49,7 +51,13 @@ def load_saved():
             data = json.load(f)
     except (OSError, ValueError):
         return {}
-    return {k: v for k, v in data.items() if k in KINDS and isinstance(v, str)} if isinstance(data, dict) else {}
+    if not isinstance(data, dict):
+        return {}
+    out = {k: v for k, v in data.items() if k in KINDS and isinstance(v, str)}
+    recent = data.get(RECENT_KEY)
+    if isinstance(recent, list):
+        out[RECENT_KEY] = [p for p in recent if isinstance(p, str)][:RECENT_MAX]
+    return out
 
 
 def _write_saved(data):
@@ -125,7 +133,10 @@ def path_updater(kind, attr):
         value = (getattr(self, attr, "") or "").strip()
         if value:
             import bpy
-            remember(kind, bpy.path.abspath(value))
+            path = bpy.path.abspath(value)
+            remember(kind, path)
+            if kind == "pack":
+                add_recent_pack(path)
     return update
 
 
@@ -152,3 +163,60 @@ def fill_prefs(prefs):
             value = saved.get(kind) or first.get(kind) or ""
             if value:
                 setattr(prefs, attr, value)
+
+
+# ---------------------------------------------------------------------------------------------
+# Recent packs, and the captures in the game pose folder (for the panel's dropdowns)
+# ---------------------------------------------------------------------------------------------
+
+def add_recent_pack(path):
+    """Put an existing pack file first in the recent list (kept in the mirror file)."""
+    if not path or not os.path.isfile(path):
+        return False
+    path = os.path.normpath(os.path.abspath(path))
+    data = load_saved()
+    recent = [p for p in data.get(RECENT_KEY, []) if os.path.normcase(p) != os.path.normcase(path)]
+    recent = ([path] + recent)[:RECENT_MAX]
+    if data.get(RECENT_KEY) != recent:
+        data[RECENT_KEY] = recent
+        _write_saved(data)
+    return True
+
+
+def recent_packs(extra=()):
+    """Recent pack files that still exist, most recent first; extra (e.g. the FFA pack) after."""
+    out = []
+    for p in list(load_saved().get(RECENT_KEY, [])) + list(extra):
+        if p and os.path.isfile(p) and os.path.normcase(os.path.normpath(p)) not in \
+                {os.path.normcase(x) for x in out}:
+            out.append(os.path.normpath(p))
+    return out
+
+
+def capture_kind(path, peek=2048):
+    """"take", "pose" or "" for a PoseCapture file, from its header (the "kind" field)."""
+    import re
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as f:
+            head = f.read(peek)
+    except OSError:
+        return ""
+    m = re.search(r'"kind"\s*:\s*"(\w+)"', head)
+    if m and m.group(1) in ("take", "pose"):
+        return m.group(1)
+    return ""
+
+
+def list_captures(folder):
+    """[(path, kind, mtime)] for the .json files in folder, newest first."""
+    out = []
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return out
+    for fn in names:
+        path = os.path.join(folder, fn)
+        if fn.lower().endswith(".json") and os.path.isfile(path):
+            out.append((path, capture_kind(path), os.path.getmtime(path)))
+    out.sort(key=lambda x: x[2], reverse=True)
+    return out
