@@ -114,6 +114,17 @@ OSF places each actor's origin at the scene anchor plus the role's `offset` (met
 
 The offset is in her frame: x to her right, y in front of her, z up, metres; heading is the creature's turn relative to her, degrees. This is exact while the contact point stays roughly still during the clip.
 
+### New Animation
+
+**New Animation...** (Model Importer box, above Load Game Pose) starts a new animation on the Target's rig without losing the one it had:
+
+- a fresh, empty action, named as you type it (spaces become `_`); the name also goes into Export Clip's **File Name**, so the export needs no typing. A name already used by an action in the file is refused;
+- the action the rig had is kept in the file (fake user), never deleted. Its cue markers are taken off the timeline and stored on it (`ssf_cue_markers`); other markers stay;
+- the last loaded take is cleared (no Take box), and the frame range becomes 1 to **Length (frames)**;
+- **Start From**: the current pose, a game pose from the game pose folder (a take: its first frame), or the rest pose. It is keyed on every bone on frame 1.
+
+The model stays as it is. Save the .blend yourself to keep the work; every action, old and new, is in it.
+
 ### Cues (body events)
 
 Cues are timeline markers. The **Cues** panel (Scene Forge tab) places them so nothing is typed:

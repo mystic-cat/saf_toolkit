@@ -10,6 +10,7 @@ import bpy
 from bpy_extras.io_utils import ImportHelper
 from mathutils import Matrix
 
+from . import cues
 from . import folders
 from . import gamepose
 from . import takeloop
@@ -548,6 +549,127 @@ class SSF_OT_GamePosePick(bpy.types.Operator):
             return {'CANCELLED'}
         # the same load as the file browser's, with its default options (Trim to one loop: Redo panel)
         return bpy.ops.scene_forge.load_game_pose('EXEC_DEFAULT', filepath=self.capture)
+
+
+# ---------------------------------------------------------------------------------------------
+# New Animation: a fresh, empty action on the Target's rig
+# ---------------------------------------------------------------------------------------------
+
+CUES_KEPT_KEY = "ssf_cue_markers"   # on an action: JSON [[marker name, frame]], the cue markers it had
+
+
+def clean_name(text):
+    """A file-safe animation name: letters, digits, _ and -; spaces become _."""
+    import re
+    text = re.sub(r"\s+", "_", text.strip())
+    return re.sub(r"[^A-Za-z0-9_\-]", "", text)
+
+
+def take_cue_markers(scene, action):
+    """Remove the scene's cue markers, storing them on action (if any) so they are not lost.
+    Returns how many were taken. Other markers stay."""
+    taken = [(m.name, m.frame) for m in scene.timeline_markers if cues.cue_id(m.name) is not None]
+    if action is not None and taken:
+        import json
+        action[CUES_KEPT_KEY] = json.dumps(taken)
+    for m in [m for m in scene.timeline_markers if cues.cue_id(m.name) is not None]:
+        scene.timeline_markers.remove(m)
+    return len(taken)
+
+
+def rest_pose(armature):
+    for pb in armature.pose.bones:
+        pb.location = (0.0, 0.0, 0.0)
+        pb.rotation_quaternion = (1.0, 0.0, 0.0, 0.0)
+        pb.rotation_euler = (0.0, 0.0, 0.0)
+        pb.rotation_axis_angle = (0.0, 0.0, 1.0, 0.0)
+        pb.scale = (1.0, 1.0, 1.0)
+
+
+class SSF_OT_NewAnimation(bpy.types.Operator):
+    """Start a new animation on the Target's rig: a fresh, empty action (the one it had is kept, never deleted), the last take and the cue markers cleared, the frame range reset, the start pose keyed on the first frame"""
+    bl_idname = "scene_forge.new_animation"
+    bl_label = "New Animation"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    name: bpy.props.StringProperty(
+        name="Name", default="new_animation",
+        description="The new action's name; also put in Export Clip's File Name, so the export needs no typing")
+    start: bpy.props.EnumProperty(
+        name="Start From", default='CURRENT',
+        items=(('CURRENT', "Current pose", "Key the pose the rig has now"),
+               ('GAME', "Game pose", "Pose the rig from a capture in the game pose folder (a take: its first frame)"),
+               ('REST', "Rest pose", "Clear every bone back to the rig's rest pose")))
+    capture: bpy.props.EnumProperty(name="Game Pose", items=pose_enum_items)
+    frames: bpy.props.IntProperty(name="Length (frames)", default=60, min=2, max=100000,
+                                  description="The scene's frame range becomes 1 to this; change it any time")
+
+    def invoke(self, context, _event):
+        return context.window_manager.invoke_props_dialog(self, width=360)
+
+    def draw(self, context):
+        layout = self.layout
+        layout.prop(self, "name")
+        layout.prop(self, "start")
+        if self.start == 'GAME':
+            layout.prop(self, "capture", text="")
+        layout.prop(self, "frames")
+        _top, armature = target_actor(context)
+        old = armature.animation_data.action if armature is not None and armature.animation_data else None
+        if old is not None:
+            layout.label(text=f"'{old.name}' is kept in this file (fake user), not deleted", icon='INFO')
+
+    def execute(self, context):
+        scene = context.scene
+        top, armature = target_actor(context)
+        if armature is None:
+            self.report({'WARNING'}, "Pick an actor with a rig as the Target first.")
+            return {'CANCELLED'}
+        name = clean_name(self.name)
+        if not name:
+            self.report({'WARNING'}, "Give the animation a name (letters, digits, _ or -).")
+            return {'CANCELLED'}
+        if name in bpy.data.actions:
+            self.report({'WARNING'}, f"An animation named '{name}' is already in this file; give the new one another name.")
+            return {'CANCELLED'}
+        if self.start == 'GAME' and (self.capture == 'NONE' or not os.path.isfile(self.capture)):
+            self.report({'WARNING'}, "Pick a game pose, or start from the current or rest pose.")
+            return {'CANCELLED'}
+        notes = []
+        if armature.animation_data is None:
+            armature.animation_data_create()
+        old = armature.animation_data.action
+        n_cues = take_cue_markers(scene, old)
+        if old is not None:
+            old.use_fake_user = True
+            notes.append(f"'{old.name}' kept" + (f" with its {n_cues} cue marker(s)" if n_cues else ""))
+        elif n_cues:
+            notes.append(f"{n_cues} cue marker(s) cleared")
+        for key in ("ssf_take_action", "ssf_game_pose"):
+            if key in armature:
+                del armature[key]
+        action = bpy.data.actions.new(name)
+        action.use_fake_user = True
+        armature.animation_data.action = action
+        scene.frame_start, scene.frame_end = 1, self.frames
+        scene.frame_set(1)
+        if self.start == 'REST':
+            rest_pose(armature)
+        elif self.start == 'GAME':
+            r = bpy.ops.scene_forge.load_game_pose('EXEC_DEFAULT', filepath=self.capture,
+                                                   key_pose=False, take_as_action=False)
+            if 'FINISHED' not in r:
+                self.report({'WARNING'}, "The game pose did not load; the new action starts from the current pose")
+            for key in ("ssf_take_action", "ssf_game_pose"):
+                if key in armature:
+                    del armature[key]
+        key_current(armature, [pb.name for pb in armature.pose.bones], 1)
+        scene.ssf_export_filename = name
+        start = {'CURRENT': "current pose", 'REST': "rest pose",
+                 'GAME': f"game pose {os.path.splitext(os.path.basename(self.capture))[0]}"}[self.start]
+        notes.append(f"start pose ({start}) keyed on frame 1, frames 1-{self.frames}")
+        self.report({'INFO'}, f"New animation '{action.name}' on {top.name}: " + "; ".join(notes))
+        return {'FINISHED'}
 
 
 def register_props():
