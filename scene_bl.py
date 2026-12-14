@@ -455,6 +455,58 @@ class SSF_OT_ScenePreview(bpy.types.Operator):
         return {'FINISHED'}
 
 
+class SSF_OT_SceneWrite(bpy.types.Operator):
+    """Write this scene into the pack file: a backup copy is made beside it first, and every other scene stays exactly as it is"""
+    bl_idname = "scene_forge.scene_write"
+    bl_label = "Write Scene to Pack"
+    bl_options = {'REGISTER'}
+
+    def invoke(self, context, event):
+        return context.window_manager.invoke_confirm(self, event)
+
+    def execute(self, context):
+        sd = context.scene.ssf_scene
+        path = pack_path(sd)
+        out, notes, problems = gather(context)
+        if problems:
+            show_text([f"NOT WRITTEN: {p}" for p in problems])
+            self.report({'ERROR'}, "Not written: " + "; ".join(problems))
+            return {'CANCELLED'}
+        lengths = clip_lengths(path, out["stages"])
+        warnings = scenepack.length_warnings([[clip_text(c) for c in st["clips"]] for st in out["stages"]], lengths)
+        try:
+            report = scenepack.write_scene(path, out, game_data=game_data_folder(context))
+        except scenepack.PackError as err:
+            show_text([f"NOT WRITTEN: {err}"])
+            self.report({'ERROR'}, f"Not written: {err}")
+            return {'CANCELLED'}
+        sd.raw = json.dumps(out)
+        sd.loaded_from = path
+        head = {"replaced": f"Replaced {out['id']} in {path}",
+                "added": f"Added {out['id']} at the end of {path}",
+                "unchanged": f"{out['id']} is already exactly this in {path}; nothing written"}[report["action"]]
+        lines = [head]
+        if report["backup"]:
+            lines.append(f"Backup of the file before: {report['backup']}")
+        lines += [f"WARNING: {w}" for w in warnings] + [f"NOTE: {n}" for n in notes]
+        lines += ["", "Written scene:", report["scene_text"]]
+        show_text(lines)
+        msg = head + (f" (backup {os.path.basename(report['backup'])})" if report["backup"] else "")
+        if warnings:
+            self.report({'WARNING'}, msg + f"; {len(warnings)} warning(s), see the '{PREVIEW_TEXT}' text")
+        else:
+            self.report({'INFO'}, msg)
+        return {'FINISHED'}
+
+
+def game_data_folder(context):
+    for key in (__package__, "scene_forge"):
+        addon = context.preferences.addons.get(key) if key else None
+        if addon is not None and getattr(addon, "preferences", None) is not None:
+            return bpy.path.abspath(getattr(addon.preferences, "game_data_folder", "") or "")
+    return ""
+
+
 # ---------------------------------------------------------------------------------------------
 # Panel
 # ---------------------------------------------------------------------------------------------
@@ -536,13 +588,15 @@ class SSF_PT_SceneData(bpy.types.Panel):
                 for c in lane:
                     sb.label(text=f"  {c.get('id')}  at {c.get('at')}")
         box.operator("scene_forge.stage_add", icon='ADD')
-        layout.operator("scene_forge.scene_preview", icon='TEXT')
+        row = layout.row(align=True)
+        row.operator("scene_forge.scene_preview", icon='TEXT')
+        row.operator("scene_forge.scene_write", icon='FILE_TICK')
 
 
 classes = (SSF_TagItem, SSF_RoleItem, SSF_ClipItem, SSF_StageItem, SSF_SceneData,
            SSF_OT_SceneLoad, SSF_OT_SceneNew, SSF_OT_TagAdd, SSF_OT_RoleAdd, SSF_OT_RoleRemove,
            SSF_OT_StageAdd, SSF_OT_StageRemove, SSF_OT_ClipFromExport, SSF_OT_OffsetFromExport,
-           SSF_OT_ScenePreview, SSF_PT_SceneData)
+           SSF_OT_ScenePreview, SSF_OT_SceneWrite, SSF_PT_SceneData)
 
 
 def register_props():

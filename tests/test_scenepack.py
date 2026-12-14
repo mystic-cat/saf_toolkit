@@ -107,5 +107,128 @@ class BuildTests(unittest.TestCase):
         self.assertTrue(sp.clip_file(pack, "OSF/FFA/clips/x.gltf").replace("\\", "/").endswith("anims/OSF/FFA/clips/x.gltf"))
 
 
+class WriteTests(unittest.TestCase):
+    """Round trips on a copy of ffa.osf.json."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.pack = os.path.join(self.dir, "OSF", "FFA", "ffa.osf.json")
+        os.makedirs(os.path.dirname(self.pack))
+        shutil.copyfile(PACK, self.pack)
+        with open(PACK, "rb") as fh:
+            self.before = fh.read()
+        self.now = datetime.datetime(2026, 12, 14, 15, 30, 0)
+
+    def tearDown(self):
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def read(self):
+        with open(self.pack, "rb") as fh:
+            return fh.read()
+
+    def mate(self):
+        _t, data = sp.load_pack(self.pack)
+        return json.loads(json.dumps(sp.get_scene(data, MATE)))
+
+    def spans_bytes(self, raw):
+        text = raw.decode("utf-8")
+        spans, _ = sp.scene_spans(text)
+        data = json.loads(text)
+        return {s["id"]: text[a:b] for (a, b), s in zip(spans, data["scenes"])}, text
+
+    def test_unchanged_writes_nothing(self):
+        report = sp.write_scene(self.pack, self.mate(), now=self.now)
+        self.assertEqual(report["action"], "unchanged")
+        self.assertEqual(self.read(), self.before)
+        self.assertEqual(os.listdir(os.path.dirname(self.pack)), ["ffa.osf.json"])
+
+    def test_cue_change_touches_only_that_scene(self):
+        mate = self.mate()
+        mate["stages"][0]["cue"] = [{"at": 0.25, "id": "sif.seed"}, {"at": 0.75, "id": "sif.seed"}]
+        report = sp.write_scene(self.pack, mate, now=self.now)
+        self.assertEqual(report["action"], "replaced")
+        after = self.read()
+        old, old_text = self.spans_bytes(self.before)
+        new, new_text = self.spans_bytes(after)
+        for sid in old:
+            if sid != MATE:
+                self.assertEqual(new[sid], old[sid], sid)
+        self.assertIn('"cue": [ { "at": 0.25, "id": "sif.seed" }, { "at": 0.75, "id": "sif.seed" } ]', new[MATE])
+        # Everything outside the mate scene's text is the same bytes.
+        a = old_text.index(old[MATE])
+        b = new_text.index(new[MATE])
+        self.assertEqual(new_text[:b], old_text[:a])
+        self.assertEqual(new_text[b + len(new[MATE]):], old_text[a + len(old[MATE]):])
+        self.assertEqual(after.count(b"\r\n"), after.count(b"\n"))      # still CRLF only
+        # Backup beside it, the old bytes, never loaded by OSF (name does not end in .osf.json).
+        self.assertEqual(report["backup"], self.pack + ".bak-20261214-153000")
+        with open(report["backup"], "rb") as fh:
+            self.assertEqual(fh.read(), self.before)
+        self.assertFalse(report["backup"].lower().endswith(".osf.json"))
+        # Writing the original back gives the original file.
+        _t, data = sp.load_pack(PACK)
+        sp.write_scene(self.pack, sp.get_scene(data, MATE), now=self.now + datetime.timedelta(seconds=1))
+        self.assertEqual(self.read(), self.before)
+
+    def test_offset_and_hand_keys_kept(self):
+        mate = self.mate()
+        mate["roles"][1]["offset"] = {"x": -0.1058, "y": 0.0796, "z": 1.3184, "heading": 0.0}
+        sp.write_scene(self.pack, mate, now=self.now)
+        new, _ = self.spans_bytes(self.read())
+        self.assertIn('{ "name": "xeno", "filters": { "race": "Starfield.esm|0x0029A905" }, '
+                      '"offset": { "x": -0.1058, "y": 0.0796, "z": 1.3184, "heading": 0.0 } }', new[MATE])
+        _t, data = sp.load_pack(self.pack)
+        self.assertEqual(data["schema"], 1)
+        self.assertTrue(data["stripActors"])
+
+    def test_new_scene_added_at_the_end(self):
+        scene = {"id": "ffa.test.01", "name": "Test", "tags": ["ff"],
+                 "roles": [{"name": "human", "filters": {"race": "Starfield.esm|0x0000347D"}}],
+                 "stages": [{"clips": ["OSF/FFA/clips/t.gltf"], "cue": [{"at": 0.5, "id": "sif.seed"}]}]}
+        report = sp.write_scene(self.pack, scene, now=self.now)
+        self.assertEqual(report["action"], "added")
+        after = self.read().decode("utf-8")
+        before = self.before.decode("utf-8")
+        _t, data = sp.load_pack(self.pack)
+        self.assertEqual(sp.scene_ids(data)[-1], "ffa.test.01")
+        cut = before.rindex("    }") + len("    }")
+        self.assertTrue(after.startswith(before[:cut] + ",\r\n    {\r\n      \"id\": \"ffa.test.01\""))
+        self.assertTrue(after.endswith(before[cut:]))
+
+    def test_refusals_write_nothing(self):
+        bad = self.mate()
+        bad["stages"][0]["clips"].pop()
+        with self.assertRaises(sp.PackError):
+            sp.write_scene(self.pack, bad, now=self.now)
+        with open(self.pack, "wb") as fh:
+            fh.write(self.before.replace(b'"schema": 1,', b'"schema": 1,,'))
+        broken = self.read()
+        with self.assertRaises(sp.PackError) as err:
+            sp.write_scene(self.pack, sp.get_scene(json.loads(self.before), MATE), now=self.now)
+        self.assertIn("does not parse", str(err.exception))
+        self.assertEqual(self.read(), broken)
+        self.assertEqual(os.listdir(os.path.dirname(self.pack)), ["ffa.osf.json"])
+
+    def test_game_folder_refused(self):
+        game = os.path.join(self.dir, "Data")
+        os.makedirs(os.path.join(game, "OSF", "FFA"))
+        target = os.path.join(game, "OSF", "FFA", "ffa.osf.json")
+        shutil.copyfile(PACK, target)
+        mate = self.mate()
+        mate["name"] = "changed"
+        with self.assertRaises(sp.PackError) as err:
+            sp.write_scene(target, mate, game_data=game, now=self.now)
+        self.assertIn("game folder", str(err.exception))
+        self.assertTrue(sp.is_game_folder(r"C:\Program Files (x86)\Steam\steamapps\common\Starfield\Data\OSF\x.osf.json"))
+        self.assertFalse(sp.is_game_folder(PACK))
+
+    def test_length_warning(self):
+        stages = [["a.gltf", "b.gltf"], ["c.gltf", "d.gltf"]]
+        lengths = {"a.gltf": 16.25, "b.gltf": 16.25, "c.gltf": 10.0, "d.gltf": 12.5}
+        warnings = sp.length_warnings(stages, lengths)
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("stage 2: d.gltf is 12.500 s but the first role's clip is 10.000 s", warnings[0])
+        self.assertIn("could not read", sp.length_warnings([["x.gltf"]], {"x.gltf": None})[0])
+
 if __name__ == "__main__":
     unittest.main()

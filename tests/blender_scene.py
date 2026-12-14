@@ -143,8 +143,83 @@ def main():
     check("unregistered", not hasattr(bpy.types.Scene, "ssf_scene"))
 
 
+CLIPS = r"D:\Dev\Starfield\mods\fertility-framework-animations\OSF\FFA\clips"
+
+
+def scene_texts(addon, path):
+    with open(path, "rb") as fh:
+        text = fh.read().decode("utf-8")
+    spans, _ = addon.scenepack.scene_spans(text)
+    data = json.loads(text)
+    return {s["id"]: text[a:b] for (a, b), s in zip(spans, data["scenes"])}
+
+
+def refused(op):
+    """An operator that reports an ERROR raises in background mode; both count as refused."""
+    try:
+        return 'CANCELLED' in op()
+    except RuntimeError:
+        return True
+
+
 def run_writer_tests(addon, scene, sd):
-    """Step 3 (writing the pack); filled in with the writer."""
+    """Step 3: writing the pack (on the copy)."""
+    fresh_pack()
+    with open(PACK, "rb") as fh:
+        before = fh.read()
+    old = scene_texts(addon, PACK)
+    sd.scene_pick = MATE
+    bpy.ops.scene_forge.scene_load()
+    check("write unchanged: nothing written", 'FINISHED' in bpy.ops.scene_forge.scene_write()
+          and open(PACK, "rb").read() == before and len(os.listdir(PACK_DIR)) == 2)
+
+    # His clips if they are there: the mate pair is the same length, a mismatched pair warns.
+    have_clips = os.path.isdir(CLIPS)
+    if have_clips:
+        shutil.copyfile(os.path.join(CLIPS, "xenogrub_mate_f_1.gltf"), os.path.join(PACK_DIR, "clips", "xenogrub_mate_f_1.gltf"))
+        shutil.copyfile(os.path.join(CLIPS, "heatleech_birth_x_1.gltf"), os.path.join(PACK_DIR, "clips", "xenogrub_mate_x_1.gltf"))
+
+    scene["ssf_last_cues"] = json.dumps({"xenogrub_mate_f_1.gltf": [{"at": 0.3, "id": "sif.seed"}, {"at": 0.8, "id": "sif.seed"}]})
+    sd.stages[0].cue_source = 'EXPORT'
+    check("write", 'FINISHED' in bpy.ops.scene_forge.scene_write())
+    new = scene_texts(addon, PACK)
+    check("other scenes byte-identical", all(new[k] == old[k] for k in old if k != MATE))
+    check("cues written", '"cue": [ { "at": 0.3, "id": "sif.seed" }, { "at": 0.8, "id": "sif.seed" } ]' in new[MATE], new[MATE])
+    backups = [f for f in os.listdir(PACK_DIR) if ".bak-" in f]
+    check("backup beside it holds the old file", len(backups) == 1
+          and open(os.path.join(PACK_DIR, backups[0]), "rb").read() == before, backups)
+    text = bpy.data.texts[addon.scene_bl.PREVIEW_TEXT].as_string()
+    check("text says what was written", text.startswith("Replaced ffa.xenogrub.mate.01 in") and "Backup of the file before" in text
+          and "Written scene:" in text, text[:300])
+    if have_clips:
+        check("length warning for mismatched clips", "WARNING: stage 1: OSF/FFA/clips/xenogrub_mate_x_1.gltf is 31.667 s"
+              " but the first role's clip is 16.250 s" in text, text)
+        shutil.copyfile(os.path.join(CLIPS, "xenogrub_mate_x_1.gltf"), os.path.join(PACK_DIR, "clips", "xenogrub_mate_x_1.gltf"))
+        bpy.ops.scene_forge.scene_preview()
+        check("his mate pair: no length warning", "WARNING" not in bpy.data.texts[addon.scene_bl.PREVIEW_TEXT].as_string())
+    else:
+        print("SKIP length checks: his clips folder is not on this machine")
+
+    # A problem refuses and writes nothing.
+    after = open(PACK, "rb").read()
+    sd.scene_id = ""
+    check("problem refused", refused(bpy.ops.scene_forge.scene_write) and open(PACK, "rb").read() == after)
+    sd.scene_id = MATE
+
+    # A broken pack file is refused, untouched.
+    with open(PACK, "wb") as fh:
+        fh.write(after.replace(b'"schema": 1,', b'"schema": 1,,'))
+    broken = open(PACK, "rb").read()
+    check("broken pack refused", refused(bpy.ops.scene_forge.scene_write) and open(PACK, "rb").read() == broken)
+    check("refusal says why", "does not parse" in bpy.data.texts[addon.scene_bl.PREVIEW_TEXT].as_string())
+
+    # Back to the original: the whole file comes back byte for byte.
+    with open(PACK, "wb") as fh:
+        fh.write(after)
+    sd.stages[0].cue_source = 'KEEP'
+    sd.stages[0].cue_json = json.dumps([{"at": 0.5, "id": "sif.seed=0.5"}, {"at": 0.9, "id": "sif.seed=0.5"}])
+    bpy.ops.scene_forge.scene_write()
+    check("writing the original back restores the file exactly", open(PACK, "rb").read() == before)
 
 
 try:

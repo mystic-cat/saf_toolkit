@@ -21,7 +21,7 @@ A Blender 3.6 add-on for authoring Starfield animations for **OSF Animation**. I
   * Animation data only: meshes, materials, skins and morphs are left out.
   * Every written clip is checked last (no rotation or scale on the export root, body animation first). A clip that fails is named in the error and the export stops. Leftover temp copies from older exports (`SAF_TMP_*`) are dropped.
 
-Coming next: scene data (roles, tags, offsets) written into the pack's `.osf.json`, and a one-button pack build.
+Coming next: a one-button pack build.
 
 ---
 
@@ -112,6 +112,19 @@ Cues are timeline markers. The **Cues** panel (Scene Forge tab) places them so n
 5. **Export OSF Clip.** With **Write Cues on Export** on, the message lists each cue and its `at`, and the text block "Scene Forge cues" holds the full list with the scene line to paste, e.g. `"cue": [ { "at": 0.5, "id": "sif.seed=0.5" } ]`. A marker outside the clip is named there as not written.
 
 A marker is a cue when its name starts with `sif.` or `cue:` (`cue:` is dropped); other markers are left alone. `at` is the marker's time in the written clip divided by the clip's length, as OSF Animation 1.4.0 fires it; a cue on the last frame is written as 0.9999 because OSF needs `at` below 1. OSF times a stage's cues on the first role's clip, so both roles' clips should be the same length.
+
+### Scene data (the pack's `.osf.json`)
+
+The **Scene** panel edits one scene of a pack file and writes it back.
+
+1. **Pack File**: the pack's `.osf.json` in your repo. Blank = the FFA pack in the repo. A file in the game folder is refused.
+2. Pick a scene and click **Load**, or **New** for a new one.
+3. Edit the **Id**, **Name** and **Tags**. Known tags are ticked or unticked; type others (separated by commas) and click **+**.
+4. **Roles**: the name, the race (Human, Xenogrub, Heatleech, or Other... for any `Plugin.esm|0xID`, several separated by commas), and the **Offset**. **From Export** fills the offset worked out when that role's clip was exported with Pivot at Contact Point.
+5. **Stages**: one clip per role, as the pack lists it (`OSF/FFA/clips/x.gltf`). The export button beside each fills in the clip you exported last, if it is inside the pack's folder. **Cues**: Keep the pack's, From export (the cue list worked out when the first role's clip was last exported), or None.
+6. **Preview Scene** shows the scene as it would be written, with any problem or warning, in the text "Scene Forge scene". **Write Scene to Pack** writes it.
+
+Writing changes only that scene's text (or adds it at the end); every other scene, the file's own settings, key order and line endings stay byte for byte. Keys the panel does not show (gender, equip, timers and so on) are kept. A copy of the file before the write is saved beside it as `<file>.bak-<date-time>`; OSF only loads files ending in `.osf.json`, so the copy is never loaded. A file that does not parse, a scene OSF would refuse, or a file in the game folder is not written, and the text says why. If a stage's clips differ in length the write goes ahead with a warning, because OSF times the cues on the first role's clip.
 
 Put clips in your pack under `Data/OSF/<YourPack>/` and list them in your pack's `.osf.json` scene file (see OSF Animation's documentation).
 
