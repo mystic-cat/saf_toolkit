@@ -9,6 +9,10 @@ Which race a clip is for (race_of):
 1. its own data: the clip's node names against each known race's template skeleton (the race
    whose template shares the most names, if at least MATCH_SHARE of the clip's nodes);
 2. else its file name: "<race>_..._x" is that creature, "_f" / "_m" / "vco" is Human.
+Which body a Human clip is for (body_from_name): its file name only ("vco" token: VCO, "m": male,
+"f": female). The female, male and VCO skeletons share their node names, so the data cannot tell.
+Its friendly name (display_name): the file name with the role tokens (f, m, x, vco) dropped and
+the words capitalised: "heatleech_birth_f_1.gltf" is "Heatleech Birth 1".
 Its length (seconds) is read from the same file, as Write Scene to Pack reads it
 (contact.time_range: the first animation's last key). Both are cached by file and mtime.
 """
@@ -44,6 +48,14 @@ class ClipInfo:
     @property
     def name(self):
         return self.ref.rsplit("/", 1)[-1]
+
+    @property
+    def body(self):
+        return body_from_name(self.name) if self.race == "Human" else ""
+
+    @property
+    def title(self):
+        return display_name(self.name)
 
 
 def template_names(templates_dir):
@@ -81,6 +93,51 @@ def race_from_name(filename):
     if {"f", "m", "vco"} & set(tokens):
         return "Human"
     return ""
+
+
+ROLE_TOKENS = {"f", "m", "x", "vco"}
+BODIES = ("Female", "Male", "VCO")
+WORDS = {"vco": "VCO", "osf": "OSF", "ff": "FF", "ffa": "FFA", "sif": "SIF"}
+
+
+def _stem_tokens(filename):
+    stem = os.path.splitext(os.path.basename(filename))[0]
+    return [t for t in re.split(r"[_\-. ]+", stem) if t]
+
+
+def body_from_name(filename):
+    """"VCO", "Male", "Female" or "" from a clip's file name tokens."""
+    tokens = {t.lower() for t in _stem_tokens(filename)}
+    if "vco" in tokens:
+        return "VCO"
+    if "m" in tokens:
+        return "Male"
+    if "f" in tokens:
+        return "Female"
+    return ""
+
+
+def display_name(filename):
+    """A friendly name from a file name: role tokens dropped, words capitalised.
+
+    "heatleech_birth_f_1.gltf" -> "Heatleech Birth 1"; "seed_drain_1_start_x.gltf" -> "Seed Drain 1 Start".
+    A file name that is only role tokens keeps its stem.
+    """
+    tokens = _stem_tokens(filename)
+    words = [t for t in tokens if t.lower() not in ROLE_TOKENS]
+    if not words:
+        return os.path.splitext(os.path.basename(filename))[0]
+    def word(w):
+        if w.lower() in WORDS:
+            return WORDS[w.lower()]
+        mixed = any(ch.isupper() for ch in w[1:]) and not w.isupper()
+        return w if mixed else w.capitalize()
+    return " ".join(word(w) for w in words)
+
+
+def body_fits(info, body):
+    """True when a clip suits a role's body choice ("" = any body). Clips whose name tells no body fit."""
+    return not body or not info.body or info.body == body
 
 
 def _key(file):
@@ -170,10 +227,65 @@ def for_role(clips, race):
     return mine, rest
 
 
+def role_list(clips, race, body="", show_all=False):
+    """[(ClipInfo, label, tooltip)] for a role's clip dropdown.
+
+    Only this race's clips (that fit the body choice), then clips whose race is unknown; other
+    races are left out unless show_all. A role with no known race (a custom race form) lists all.
+    Labels are friendly names; a name that two listed clips share gets its file name added.
+    """
+    if not race:
+        show_all = True
+    mine = [c for c in clips if race and c.race == race and body_fits(c, body)]
+    unknown = [c for c in clips if not c.race]
+    other = [c for c in clips if c not in mine and c not in unknown] if show_all else []
+    picked = mine + unknown + other
+
+    def shown(c):
+        text = c.title
+        if c.body and c.body != "Female":
+            text += f" ({c.body})"
+        if c in unknown:
+            text += "  (race unknown)"
+        elif c in other:
+            text += f"  ({c.race})"
+        return text
+    counts = {}
+    for c in picked:   # two clips that would read the same get their file names added
+        counts[shown(c)] = counts.get(shown(c), 0) + 1
+    out = []
+    for c in picked:
+        text = shown(c)
+        secs = f"{c.seconds:.2f} s" if c.seconds is not None else "length unknown"
+        text += f"  \u00b7 {secs}"
+        if counts[shown(c)] > 1:
+            text += f"  \u00b7 {c.name}"
+        out.append((c, text, tooltip(c)))
+    return out
+
+
+def tooltip(info):
+    who = info.race or "race unknown"
+    if info.body:
+        who += f", {info.body.lower() if info.body != 'VCO' else 'VCO'}"
+    return f"{info.name}  ({who})"
+
+
 def label(info):
     secs = f"{info.seconds:.2f} s" if info.seconds is not None else "length unknown"
     race = info.race or "race unknown"
     return f"{info.name}  ({race}, {secs})"
+
+
+def describe(ref, race, seconds):
+    """The line under a picked clip: "Heatleech Birth 1: Human (female), 31.67 s"."""
+    name = ref.replace("\\", "/").rsplit("/", 1)[-1]
+    who = race or "race unknown"
+    body = body_from_name(name) if race == "Human" else ""
+    if body:
+        who += f" ({body.lower() if body != 'VCO' else 'VCO'})"
+    secs = f"{seconds:.2f} s" if seconds is not None else "length unknown"
+    return f"{display_name(name)}: {who}, {secs}"
 
 
 def cached_seconds(pack_path, ref):

@@ -113,13 +113,33 @@ def main():
     op_items = sb.clip_enum_items(type("O", (), {"role": 1})(), bpy.context)
     refs = [i[0] for i in op_items]
     check("dropdown lists the pack's clips folder", "OSF/FFA/clips/xenogrub_drain_in_x.gltf" in refs, refs)
-    check("dropdown for the xeno role: Xenogrub clips first",
-          refs[:2] == ["OSF/FFA/clips/xenogrub_drain_in_x.gltf", "OSF/FFA/clips/xenogrub_drain_loop_x.gltf"], refs)
-    check("dropdown says race and length", "(Xenogrub, 6.00 s)" in op_items[0][1], op_items[0][1])
+    check("dropdown for the xeno role: only Xenogrub clips",
+          refs == ["OSF/FFA/clips/xenogrub_drain_in_x.gltf", "OSF/FFA/clips/xenogrub_drain_loop_x.gltf"], refs)
+    check("dropdown shows a friendly name and the length", op_items[0][1] == "Xenogrub Drain In  \u00b7 6.00 s", op_items[0][1])
+    check("the file name is the tooltip", op_items[0][2] == "xenogrub_drain_in_x.gltf  (Xenogrub)", op_items[0][2])
     op_items = sb.clip_enum_items(type("O", (), {"role": 0})(), bpy.context)
-    check("dropdown for the human role: Human clips first",
-          [i[0] for i in op_items][:2] == ["OSF/FFA/clips/xenogrub_drain_in_f.gltf",
-                                           "OSF/FFA/clips/xenogrub_drain_loop_f.gltf"], [i[0] for i in op_items])
+    check("dropdown for the human role: only Human clips",
+          [i[0] for i in op_items] == ["OSF/FFA/clips/xenogrub_drain_in_f.gltf",
+                                       "OSF/FFA/clips/xenogrub_drain_loop_f.gltf"], [i[0] for i in op_items])
+    sd.show_all_clips = True
+    op_items = sb.clip_enum_items(type("O", (), {"role": 0})(), bpy.context)
+    check("Show All Clips adds the other races, marked",
+          len(op_items) == 4 and op_items[2][1] == "Xenogrub Drain In  (Xenogrub)  \u00b7 6.00 s", [i[1] for i in op_items])
+    sd.show_all_clips = False
+    write_clip(os.path.join(ffa, "clips", "xenogrub_drain_in_f_vco.gltf"), human, 6.0)
+    write_clip(os.path.join(ffa, "clips", "xenogrub_drain_in_m.gltf"), human, 6.0)
+    sd.roles[0].clip_body = 'VCO'
+    op_items = sb.clip_enum_items(type("O", (), {"role": 0})(), bpy.context)
+    check("Clips For VCO lists only the VCO clip of the human clips",
+          [i[1] for i in op_items] == ["Xenogrub Drain In (VCO)  \u00b7 6.00 s"], [i[1] for i in op_items])
+    sd.roles[0].clip_body = 'ANY'
+    op_items = sb.clip_enum_items(type("O", (), {"role": 0})(), bpy.context)
+    check("any body: female, male and VCO told apart",
+          sorted(i[1].split("  ")[0] for i in op_items) ==
+          ["Xenogrub Drain In", "Xenogrub Drain In (Male)", "Xenogrub Drain In (VCO)", "Xenogrub Drain Loop"],
+          [i[1] for i in op_items])
+    os.remove(os.path.join(ffa, "clips", "xenogrub_drain_in_f_vco.gltf"))
+    os.remove(os.path.join(ffa, "clips", "xenogrub_drain_in_m.gltf"))
     r = bpy.ops.scene_forge.clip_pick(stage=1, role=1, clip="OSF/FFA/clips/xenogrub_drain_loop_x.gltf")
     check("picking from the dropdown fills the Loop part's xeno clip",
           r == {'FINISHED'} and sd.stages[1].clips[1].path == "OSF/FFA/clips/xenogrub_drain_loop_x.gltf",
@@ -152,11 +172,15 @@ def main():
     check("parts read as a sequence",
           "Parts, played in order: In, then Loop, then Out" in labels and "1. In: plays once, then Loop starts" in labels
           and "3. Out: plays once, then the scene ends" in labels, [x for x in labels if "In" in x][:4])
-    check("a picked clip shows its race and length", "Xenogrub, 4.00 s" in labels, [x for x in labels if " s" in x])
+    check("a picked clip shows its name, race and length", "Xenogrub Drain Loop: Xenogrub, 4.00 s" in labels,
+          [x for x in labels if " s" in x])
+    check("Show All Clips and the human role's Clips For are on the panel",
+          "show_all_clips" in props and props.count("clip_body") == 1, props)
     sd.stages[1].clips[0].path = "OSF/FFA/clips/xenogrub_drain_loop_x.gltf"   # a xeno clip on the human role
     log = MockLayout()
     sb.SSF_PT_SceneData.draw(type("P", (), {"layout": log})(), bpy.context)
-    check("a clip of another race says so", "Xenogrub, 4.00 s: this role is Human" in log.log["labels"])
+    check("a clip of another race says so", "Xenogrub Drain Loop: Xenogrub, 4.00 s: this role is Human" in log.log["labels"],
+          [x for x in log.log["labels"] if " s" in x])
 
     # recent packs dropdown
     other = os.path.join(tmp, "other", "OSF", "OTH", "oth.osf.json")

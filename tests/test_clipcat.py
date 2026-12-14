@@ -135,6 +135,92 @@ class ClipCatalogTests(unittest.TestCase):
             self.assertIsNotNone(c.seconds, c.ref)
 
 
+    # 2.5.16: race-only lists and friendly names
+    def test_role_list_only_this_race_then_race_unknown(self):
+        write_clip(os.path.join(self.clips, "mystery.gltf"), ["Foo"], 1.0)
+        clips = list(clipcat.list_clips(self.pack, self.data, TEMPLATES))
+        refs = [c.ref for c, _t, _tip in clipcat.role_list(clips, "Xenogrub")]
+        self.assertEqual(sorted(refs[:2]), ["OSF/TST/clips/drain_b.gltf", "OSF/TST/clips/xenogrub_pump_x_1.gltf"])
+        self.assertEqual(refs[2:], ["OSF/TST/clips/mystery.gltf"])   # race unknown: kept, marked, last
+        self.assertNotIn("OSF/TST/clips/drain_a.gltf", refs)          # Human: not listed for a Xenogrub role
+
+    def test_show_all_lists_other_races_marked(self):
+        clips = list(clipcat.list_clips(self.pack, self.data, TEMPLATES))
+        got = {c.ref: text for c, text, _tip in clipcat.role_list(clips, "Xenogrub", show_all=True)}
+        self.assertEqual(len(got), 4)
+        self.assertIn("(Human)", got["OSF/TST/clips/drain_a.gltf"])
+        self.assertNotIn("(Xenogrub)", got["OSF/TST/clips/drain_b.gltf"])
+
+    def test_custom_race_role_lists_every_clip(self):
+        clips = list(clipcat.list_clips(self.pack, self.data, TEMPLATES))
+        self.assertEqual(len(clipcat.role_list(clips, "")), 4)
+
+    def test_friendly_names(self):
+        cases = {
+            "heatleech_birth_f_1.gltf": "Heatleech Birth 1",
+            "xenogrub_birth_f_1_vco.gltf": "Xenogrub Birth 1",
+            "heatleech_sleep_x_1.gltf": "Heatleech Sleep 1",
+            "xeno_tame_small_f.gltf": "Xeno Tame Small",
+            "seed_drain_1_start_f.gltf": "Seed Drain 1 Start",
+            "Seed-Drain_2_LOOP_m.glb": "Seed Drain 2 Loop",
+            "f.gltf": "f",
+        }
+        for fn, want in cases.items():
+            self.assertEqual(clipcat.display_name(fn), want, fn)
+
+    def test_body_from_name(self):
+        self.assertEqual(clipcat.body_from_name("xenogrub_birth_f_1_vco.gltf"), "VCO")
+        self.assertEqual(clipcat.body_from_name("xenogrub_birth_f_1.gltf"), "Female")
+        self.assertEqual(clipcat.body_from_name("pump_m_2.gltf"), "Male")
+        self.assertEqual(clipcat.body_from_name("drain_a.gltf"), "")
+
+    def test_body_choice_filters_human_clips(self):
+        for fn in ("seed_drain_1_loop_f.gltf", "seed_drain_1_loop_f_vco.gltf", "seed_drain_1_loop_m.gltf"):
+            write_clip(os.path.join(self.clips, fn), self.human, 2.0)
+        clips = list(clipcat.list_clips(self.pack, self.data, TEMPLATES))
+
+        def names(body):
+            return sorted(c.name for c, _t, _tip in clipcat.role_list(clips, "Human", body) if c.race == "Human")
+        self.assertEqual(len(names("")), 5)
+        self.assertEqual(names("VCO"), ["drain_a.gltf", "seed_drain_1_loop_f_vco.gltf"])   # name tells no body: kept
+        self.assertEqual(names("Male"), ["drain_a.gltf", "seed_drain_1_loop_m.gltf"])
+        self.assertNotIn("seed_drain_1_loop_f_vco.gltf", names("Female"))
+        labels = [t for c, t, _tip in clipcat.role_list(clips, "Human") if c.name.startswith("seed_drain")]
+        self.assertEqual(sorted(l.split("  ")[0] for l in labels),
+                         ["Seed Drain 1 Loop", "Seed Drain 1 Loop (Male)", "Seed Drain 1 Loop (VCO)"])
+
+    def test_same_friendly_name_twice_adds_the_file_name(self):
+        write_clip(os.path.join(self.clips, "drain_a_f.gltf"), self.human, 2.0)
+        clips = list(clipcat.list_clips(self.pack, self.data, TEMPLATES))
+        texts = [t for c, t, _tip in clipcat.role_list(clips, "Human") if c.title == "Drain A"]
+        self.assertEqual(len(texts), 2)
+        self.assertTrue(all(t.endswith(".gltf") for t in texts), texts)
+
+    def test_label_and_tooltip(self):
+        clips = list(clipcat.list_clips(self.pack, self.data, TEMPLATES))
+        c, text, tip = [x for x in clipcat.role_list(clips, "Human") if x[0].name == "pump_f.gltf"][0]
+        self.assertEqual(text, "Pump  \u00b7 3.00 s")
+        self.assertEqual(tip, "pump_f.gltf  (Human, female)")
+        self.assertEqual(clipcat.describe("OSF/FFA/clips/heatleech_birth_f_1.gltf", "Human", 31.67),
+                         "Heatleech Birth 1: Human (female), 31.67 s")
+
+    @unittest.skipUnless(os.path.isfile(FFA_PACK), "FFA pack not on this machine")
+    def test_real_ffa_lists_by_race(self):
+        _t, data = scenepack.load_pack(FFA_PACK)
+        clips = clipcat.list_clips(FFA_PACK, data, TEMPLATES)
+        human = clipcat.role_list(clips, "Human")
+        grub = clipcat.role_list(clips, "Xenogrub")
+        leech = clipcat.role_list(clips, "Heatleech")
+        self.assertTrue(human and all(c.name.split(".")[0].split("_")[-1] != "x" and "_x_" not in c.name
+                                      for c, _t, _tip in human))
+        self.assertEqual(sorted(c.name for c, _t, _tip in grub),
+                         sorted(c.name for c in clips if c.name.startswith("xenogrub_") and "_x_" in c.name))
+        self.assertEqual(len(leech), 3)
+        texts = [t.split("  ")[0] for c, t, _tip in human]
+        self.assertIn("Heatleech Birth 1", texts)
+        self.assertIn("Xenogrub Birth 1 (VCO)", texts)
+
+
 class KnownTagTests(unittest.TestCase):
     def test_drain_and_pump_tags_known(self):
         for t in ("drain", "pump", "sif.word.drain", "sif.word.pump"):

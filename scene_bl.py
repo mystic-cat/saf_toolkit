@@ -64,6 +64,15 @@ class SSF_RoleItem(bpy.types.PropertyGroup):
     oy: bpy.props.FloatProperty(name="Y", precision=4)
     oz: bpy.props.FloatProperty(name="Z", precision=4)
     heading: bpy.props.FloatProperty(name="Heading", precision=2, description="Degrees")
+    clip_body: bpy.props.EnumProperty(
+        name="Clips For",
+        description="Which body's clips this role's clip lists offer (read from the clip file names); "
+                    "only the lists use it, nothing is written to the pack",
+        items=[('ANY', "Any body", "Female, male and VCO clips"),
+               ('FEMALE', "Female", "Clips named _f (not VCO)"),
+               ('MALE', "Male", "Clips named _m"),
+               ('VCO', "VCO", "Clips named _vco")],
+        default='ANY')
     raw: bpy.props.StringProperty(default="")
 
 
@@ -149,6 +158,9 @@ class SSF_SceneData(bpy.types.PropertyGroup):
     roles: bpy.props.CollectionProperty(type=SSF_RoleItem)
     stages: bpy.props.CollectionProperty(type=SSF_StageItem)
     shape: bpy.props.EnumProperty(name="Shape", items=SHAPE_ITEMS, default='STAGES', update=on_shape)
+    show_all_clips: bpy.props.BoolProperty(
+        name="Show All Clips", default=False,
+        description="List every race's clips in the clip lists, not only the role's race")
     raw: bpy.props.StringProperty(default="")
     loaded_from: bpy.props.StringProperty(default="")
 
@@ -581,15 +593,28 @@ def pack_clips(sd):
     return clipcat.list_clips(path, data, utils.get_templates_dir())
 
 
+def role_body(role):
+    """"" (any), "Female", "Male" or "VCO": the role's Clips For choice; Human roles only."""
+    if role.race_pick != 'HUMAN' or role.clip_body == 'ANY':
+        return ""
+    return {'FEMALE': "Female", 'MALE': "Male", 'VCO': "VCO"}[role.clip_body]
+
+
+def role_clip_list(sd, role_index):
+    """[(ClipInfo, label, tooltip)] the clip dropdown offers this role."""
+    role = sd.roles[role_index] if 0 <= role_index < len(sd.roles) else None
+    race = race_name(role) if role else ""
+    body = role_body(role) if role else ""
+    return clipcat.role_list(pack_clips(sd), race, body, sd.show_all_clips)
+
+
 def clip_enum_items(self, context):
     sd = context.scene.ssf_scene
-    clips = pack_clips(sd)
-    race = race_name(sd.roles[self.role]) if 0 <= self.role < len(sd.roles) else ""
-    mine, rest = clipcat.for_role(clips, race)
-    items = [(c.ref, clipcat.label(c), c.ref) for c in mine]
-    items += [(c.ref, clipcat.label(c) + ("  (other race)" if race and c.race else ""), c.ref) for c in rest]
+    items = [(c.ref, text, tip) for c, text, tip in role_clip_list(sd, self.role)]
     if not items:
-        items = [('NONE', "(no clips found next to the pack)", "")]
+        role = sd.roles[self.role] if 0 <= self.role < len(sd.roles) else None
+        what = f"no {race_name(role)} clips" if role and race_name(role) else "no clips"
+        items = [('NONE', f"({what} found next to the pack; tick Show All Clips for every race)", "")]
     _enum_keep["clips"] = items
     return items
 
@@ -603,7 +628,7 @@ def set_clip(sd, stage, role, ref):
 
 
 class SSF_OT_ClipPick(bpy.types.Operator):
-    """Pick this role's clip from the clips found next to the pack (this role's race first)"""
+    """Pick this role's clip from the clips found next to the pack (only this role's race, unless Show All Clips)"""
     bl_idname = "scene_forge.clip_pick"
     bl_label = "Pick Clip"
     bl_options = {'REGISTER', 'UNDO'}
@@ -621,7 +646,7 @@ class SSF_OT_ClipPick(bpy.types.Operator):
             return {'CANCELLED'}
         if not set_clip(context.scene.ssf_scene, self.stage, self.role, self.clip):
             return {'CANCELLED'}
-        self.report({'INFO'}, f"Clip: {self.clip}")
+        self.report({'INFO'}, f"Clip: {clipcat.display_name(self.clip)} ({self.clip})")
         return {'FINISHED'}
 
 
@@ -709,7 +734,7 @@ def draw_clip_row(layout, sd, s, n, c):
         if info is not None:
             race, secs, _how = info
             want = race_name(sd.roles[n])
-            text = f"{race or 'race unknown'}, " + (f"{secs:.2f} s" if secs is not None else "length unknown")
+            text = clipcat.describe(ref, race, secs)
             warn = bool(want and race and race != want)
             col.label(text=text + (f": this role is {want}" if warn else ""), icon='ERROR' if warn else 'BLANK1')
 
@@ -867,6 +892,8 @@ class SSF_PT_SceneData(bpy.types.Panel):
             row.operator("scene_forge.role_remove", text="", icon='X').index = i
             if r.race_pick == 'CUSTOM':
                 rb.prop(r, "race")
+            elif r.race_pick == 'HUMAN':
+                rb.prop(r, "clip_body")
             row = rb.row(align=True)
             row.prop(r, "use_offset")
             row.operator("scene_forge.offset_from_export", text="From Export", icon='PIVOT_CURSOR').index = i
@@ -884,6 +911,7 @@ class SSF_PT_SceneData(bpy.types.Panel):
                         else f"Stages ({len(sd.stages)}), played in order"), icon='SEQUENCE')
         if three:
             box.label(text="A mod ends the loop with SIF.Step(interaction, \"out\")", icon='INFO')
+        box.prop(sd, "show_all_clips")
         for s, st in enumerate(sd.stages):
             sb = box.box()
             row = sb.row()
