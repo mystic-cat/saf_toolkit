@@ -1,0 +1,98 @@
+{
+  "schema": 1,
+  "name": "Fertility Framework Animations",
+  "pack": "Fertility Framework",
+  "stripActors": true,
+  "lockPlayer": true,
+  "scenes": [
+    {
+      "id": "ffa.heatleech.birth.01",
+      "name": "Heatleech birth",
+      "tags": ["ff", "social", "birth", "xeno", "sif.word.birth"],
+      "roles": [
+        { "name": "human", "filters": { "race": "Starfield.esm|0x0000347D" } },
+        { "name": "xeno", "filters": { "race": "Starfield.esm|0x002AAD58" } }
+      ],
+      "stages": [ { "clips": ["OSF/FFA/clips/heatleech_birth_f_1.gltf", "OSF/FFA/clips/heatleech_birth_x_1.gltf"], "cue": [ { "at": 0.6, "id": "sif.born=1" } ] } ]
+    },
+    {
+      "id": "ffa.heatleech.nurse.01",
+      "name": "Heatleech nurse",
+      "tags": ["ff", "social", "nurse", "sif.word.nurse"],
+      "roles": [
+        { "name": "human", "filters": { "race": "Starfield.esm|0x0000347D" } },
+        { "name": "xeno", "filters": { "race": "Starfield.esm|0x002AAD58" } }
+      ],
+      "stages": [ { "clips": ["OSF/FFA/clips/heatleech_nurse_f_1.gltf", "OSF/FFA/clips/heatleech_nurse_x_1.gltf"] } ]
+    },
+    {
+      "id": "ffa.heatleech.sleepmate.01",
+      "name": "Heatleech sleep mate",
+      "tags": ["ff", "furniture", "intimate", "sleep", "sif.word.sleep_mate"],
+      "roles": [
+        { "name": "human", "filters": { "race": "Starfield.esm|0x0000347D" } },
+        { "name": "xeno", "filters": { "race": "Starfield.esm|0x002AAD58" } }
+      ],
+      "stages": [ { "clips": ["OSF/FFA/clips/heatleech_sleep_f_1.gltf", "OSF/FFA/clips/heatleech_sleep_x_1.gltf"], "cue": [ { "at": 0.5, "id": "sif.seed=0.5" }, { "at": 0.9, "id": "sif.seed=0.5" } ] } ]
+    },
+    {
+      "id": "ffa.xeno.tamesmall.01",
+      "name": "Tame small xeno",
+      "tags": ["ff", "social", "tame", "sif.word.tame"],
+      "roles": [
+        { "name": "human", "filters": { "race": "Starfield.esm|0x0000347D" } }
+      ],
+      "stages": [ { "clips": ["OSF/FFA/clips/xeno_tame_small_f.gltf"] } ]
+    },
+    {
+      "id": "ffa.xenogrub.birth.01",
+      "name": "Xenogrub birth",
+      "tags": ["ff", "social", "birth", "xeno", "sif.word.birth"],
+      "roles": [
+        { "name": "human", "filters": { "race": "Starfield.esm|0x0000347D" } },
+        { "name": "xeno", "filters": { "race": "Starfield.esm|0x0029A905" } }
+      ],
+      "stages": [ { "clips": ["OSF/FFA/clips/xenogrub_birth_f_1.gltf", "OSF/FFA/clips/xenogrub_birth_x_1.gltf"], "cue": [ { "at": 0.6, "id": "sif.born=1" } ] } ]
+    },
+    {
+      "id": "ffa.xenogrub.birth.vco.01",
+      "name": "Xenogrub birth (VCO rig)",
+      "tags": ["ff", "social", "birth", "xeno", "vco", "sif.word.birth_vco"],
+      "roles": [
+        { "name": "human", "filters": { "race": "Starfield.esm|0x0000347D" } },
+        { "name": "xeno", "filters": { "race": "Starfield.esm|0x0029A905" } }
+      ],
+      "stages": [ { "clips": ["OSF/FFA/clips/xenogrub_birth_f_1_vco.gltf", "OSF/FFA/clips/xenogrub_birth_x_1.gltf"], "cue": [ { "at": 0.6, "id": "sif.born=1" } ] } ]
+    },
+    {
+      "id": "ffa.xenogrub.mate.01",
+      "name": "Xenogrub mate",
+      "tags": ["ff", "social", "intimate", "sif.word.mate"],
+      "roles": [
+        { "name": "human", "filters": { "race": "Starfield.esm|0x0000347D" } },
+        { "name": "xeno", "filters": { "race": "Starfield.esm|0x0029A905" } }
+      ],
+      "stages": [ { "clips": ["OSF/FFA/clips/xenogrub_mate_f_1.gltf", "OSF/FFA/clips/xenogrub_mate_x_1.gltf"], "cue": [ { "at": 0.5, "id": "sif.seed=0.5" }, { "at": 0.9, "id": "sif.seed=0.5" } ] } ]
+    },
+    {
+      "id": "ffa.xenogrub.nurse.01",
+      "name": "Xenogrub nurse",
+      "tags": ["ff", "social", "nurse", "sif.word.nurse"],
+      "roles": [
+        { "name": "human", "filters": { "race": "Starfield.esm|0x0000347D" } },
+        { "name": "xeno", "filters": { "race": "Starfield.esm|0x0029A905" } }
+      ],
+      "stages": [ { "clips": ["OSF/FFA/clips/xenogrub_nurse_f_1.gltf", "OSF/FFA/clips/xenogrub_nurse_x_1.gltf"] } ]
+    },
+    {
+      "id": "ffa.xenogrub.sleepmate.01",
+      "name": "Xenogrub sleep mate",
+      "tags": ["ff", "furniture", "intimate", "sleep", "sif.word.sleep_mate"],
+      "roles": [
+        { "name": "human", "filters": { "race": "Starfield.esm|0x0000347D" } },
+        { "name": "xeno", "filters": { "race": "Starfield.esm|0x0029A905" } }
+      ],
+      "stages": [ { "clips": ["OSF/FFA/clips/xenogrub_sleep_f_1.gltf", "OSF/FFA/clips/xenogrub_sleep_x_1.gltf"], "cue": [ { "at": 0.5, "id": "sif.seed=0.5" }, { "at": 0.9, "id": "sif.seed=0.5" } ] } ]
+    }
+  ]
+}

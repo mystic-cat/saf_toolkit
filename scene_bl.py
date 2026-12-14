@@ -1,0 +1,554 @@
+"""Scene data in Blender: load one scene from an OSF pack file, edit its id, name, tags, roles
+(race filter, offset) and stages (clips per role, cues), preview it, and write it back
+(see scenepack.py for the file rules)."""
+
+import json
+import os
+
+import bpy
+
+from . import scenepack
+
+DEFAULT_PACK = r"D:\Dev\Starfield\mods\fertility-framework-animations\OSF\FFA\ffa.osf.json"
+PREVIEW_TEXT = "Scene Forge scene"
+LAST_EXPORT_KEY = "ssf_last_export"     # scene property: full path of the last exported clip
+OFFSETS_KEY = "ssf_last_offsets"        # scene property: JSON {clip file name: offset}
+CUES_KEY = "ssf_last_cues"              # written by cues_bl on export
+
+RACE_ITEMS = [(n.upper(), n, ref) for n, ref in scenepack.KNOWN_RACES] + [('CUSTOM', "Other...", "Type a race form")]
+RACE_REFS = {n.upper(): ref for n, ref in scenepack.KNOWN_RACES}
+
+_scene_items_cache = {"key": None, "items": [('NONE', "(load a pack)", "")]}
+
+
+def pack_path(sd):
+    path = bpy.path.abspath(sd.pack_path).strip() if sd.pack_path.strip() else ""
+    if not path and os.path.isfile(DEFAULT_PACK):
+        path = DEFAULT_PACK
+    return path
+
+
+def scene_items(self, _context):
+    path = pack_path(self)
+    try:
+        key = (path, os.path.getmtime(path))
+    except OSError:
+        return [('NONE', "(no pack file)", "")]
+    if _scene_items_cache["key"] != key:
+        try:
+            _text, data = scenepack.load_pack(path)
+            items = [(sid, sid, sid) for sid in scenepack.scene_ids(data)]
+        except scenepack.PackError as err:
+            items = [('NONE', "(pack does not read)", str(err))]
+        _scene_items_cache["key"] = key
+        _scene_items_cache["items"] = items or [('NONE', "(no scenes)", "")]
+    return _scene_items_cache["items"]
+
+
+class SSF_TagItem(bpy.types.PropertyGroup):
+    name: bpy.props.StringProperty()
+    on: bpy.props.BoolProperty(default=False)
+
+
+class SSF_RoleItem(bpy.types.PropertyGroup):
+    name: bpy.props.StringProperty(name="Role", default="")
+    race_pick: bpy.props.EnumProperty(name="Race", items=RACE_ITEMS, default='HUMAN')
+    race: bpy.props.StringProperty(name="Race Form", description="Plugin.esm|0x00000000; several separated by commas",
+                                   default="")
+    use_offset: bpy.props.BoolProperty(name="Offset", default=False,
+                                       description="Place this role at an offset from the scene anchor")
+    ox: bpy.props.FloatProperty(name="X", precision=4)
+    oy: bpy.props.FloatProperty(name="Y", precision=4)
+    oz: bpy.props.FloatProperty(name="Z", precision=4)
+    heading: bpy.props.FloatProperty(name="Heading", precision=2, description="Degrees")
+    raw: bpy.props.StringProperty(default="")
+
+
+class SSF_ClipItem(bpy.types.PropertyGroup):
+    path: bpy.props.StringProperty(name="Clip", description="As the pack lists it, e.g. OSF/FFA/clips/x.gltf",
+                                   default="")
+
+
+class SSF_StageItem(bpy.types.PropertyGroup):
+    clips: bpy.props.CollectionProperty(type=SSF_ClipItem)
+    cue_source: bpy.props.EnumProperty(
+        name="Cues",
+        items=[('KEEP', "Keep the pack's", "Keep the cues this stage already has in the pack"),
+               ('EXPORT', "From export", "The cue list worked out when this stage's clip was last exported"),
+               ('NONE', "None", "No cues on this stage")],
+        default='EXPORT')
+    cue_json: bpy.props.StringProperty(default="[]")
+    raw: bpy.props.StringProperty(default="")
+
+
+class SSF_SceneData(bpy.types.PropertyGroup):
+    pack_path: bpy.props.StringProperty(
+        name="Pack File", subtype='FILE_PATH', default="",
+        description="The pack's .osf.json in the repo (never the game folder). Blank = the FFA pack in the repo")
+    scene_pick: bpy.props.EnumProperty(name="Scene", items=scene_items)
+    scene_id: bpy.props.StringProperty(name="Id", default="")
+    scene_name: bpy.props.StringProperty(name="Name", default="")
+    tags: bpy.props.CollectionProperty(type=SSF_TagItem)
+    extra_tag: bpy.props.StringProperty(name="More Tags", description="Tags to add, separated by commas", default="")
+    roles: bpy.props.CollectionProperty(type=SSF_RoleItem)
+    stages: bpy.props.CollectionProperty(type=SSF_StageItem)
+    raw: bpy.props.StringProperty(default="")
+    loaded_from: bpy.props.StringProperty(default="")
+
+
+# ---------------------------------------------------------------------------------------------
+# Fill and gather
+# ---------------------------------------------------------------------------------------------
+
+def set_tags(sd, tags):
+    sd.tags.clear()
+    for t in tags:
+        item = sd.tags.add()
+        item.name, item.on = t, True
+    for t in scenepack.KNOWN_TAGS:
+        if t not in tags:
+            item = sd.tags.add()
+            item.name, item.on = t, False
+
+
+def fill_role(item, role):
+    item.raw = json.dumps(role)
+    item.name = role.get("name", "")
+    race = (role.get("filters") or {}).get("race")
+    text = scenepack.race_text(race)
+    pick = next((k for k, ref in RACE_REFS.items() if ref.lower() == text.lower()), None)
+    item.race_pick = pick or 'CUSTOM'
+    item.race = text if pick is None else ""
+    off = role.get("offset")
+    item.use_offset = isinstance(off, dict)
+    off = off if isinstance(off, dict) else {}
+    item.ox, item.oy, item.oz, item.heading = (float(off.get(k, 0.0)) for k in scenepack.OFFSET_KEYS)
+
+
+def clip_text(clip):
+    if isinstance(clip, str):
+        return clip
+    if isinstance(clip, dict):
+        return clip.get("path", "")
+    return ""
+
+
+def fill_stage(item, stage, n_roles):
+    item.raw = json.dumps(stage)
+    item.clips.clear()
+    clips = stage.get("clips") or []
+    for i in range(max(n_roles, len(clips))):
+        c = item.clips.add()
+        c.path = clip_text(clips[i]) if i < len(clips) else ""
+    item.cue_json = json.dumps(stage.get("cue") or [])
+    item.cue_source = 'KEEP'
+
+
+def fill_scene(sd, scene, source=""):
+    sd.raw = json.dumps(scene)
+    sd.loaded_from = source
+    sd.scene_id = scene.get("id", "")
+    sd.scene_name = scene.get("name", "")
+    set_tags(sd, scene.get("tags") or [])
+    sd.roles.clear()
+    for role in scene.get("roles") or []:
+        fill_role(sd.roles.add(), role if isinstance(role, dict) else {"name": str(role)})
+    sd.stages.clear()
+    for stage in scene.get("stages") or []:
+        fill_stage(sd.stages.add(), stage if isinstance(stage, dict) else {"clips": stage}, len(sd.roles))
+
+
+def new_scene(sd):
+    fill_scene(sd, {})
+    sd.raw = ""
+    role = sd.roles.add()
+    role.name = "human"
+    stage = sd.stages.add()
+    stage.clips.add()
+
+
+def role_race(item):
+    return item.race if item.race_pick == 'CUSTOM' else RACE_REFS[item.race_pick]
+
+
+def stage_cues(scene, stage, notes):
+    """The cue list for a stage, from the panel's choice."""
+    if stage.cue_source == 'NONE':
+        return []
+    if stage.cue_source == 'KEEP':
+        try:
+            return json.loads(stage.cue_json or "[]")
+        except ValueError:
+            return []
+    try:
+        recorded = json.loads(scene.get(CUES_KEY, "{}"))
+    except ValueError:
+        recorded = {}
+    for n, c in enumerate(stage.clips):
+        base = c.path.replace("\\", "/").rsplit("/", 1)[-1]
+        if base in recorded:
+            if n > 0:
+                notes.append(f"cues taken from {base}, the role {n + 1} clip; OSF times them on the first role's clip")
+            return recorded[base]
+    return None
+
+
+def gather(context):
+    """(scene dict, notes, problems) from the panel."""
+    scene = context.scene
+    sd = scene.ssf_scene
+    notes, problems = [], []
+    try:
+        raw = json.loads(sd.raw) if sd.raw else {}
+    except ValueError:
+        raw = {}
+    roles = []
+    for item in sd.roles:
+        try:
+            rraw = json.loads(item.raw) if item.raw else {}
+        except ValueError:
+            rraw = {}
+        offset = scenepack.offset_value(item.ox, item.oy, item.oz, item.heading) if item.use_offset else None
+        roles.append(scenepack.build_role(rraw, item.name.strip(), role_race(item), offset))
+    stages = []
+    for i, st in enumerate(sd.stages):
+        try:
+            sraw = json.loads(st.raw) if st.raw else {}
+        except ValueError:
+            sraw = {}
+        clips = [c.path.strip().replace("\\", "/") for c in st.clips][:len(sd.roles)]
+        # A clip given as an object in the pack keeps its other keys.
+        old_clips = sraw.get("clips") or []
+        for n, c in enumerate(clips):
+            if n < len(old_clips) and isinstance(old_clips[n], dict):
+                kept = dict(old_clips[n])
+                kept["path"] = c
+                clips[n] = kept
+        cues = stage_cues(scene, st, notes)
+        if cues is None:
+            problems.append(f"stage {i + 1}: no cue list recorded for its clips; export the first role's clip "
+                            "with Write Cues on Export, or pick Keep or None")
+            cues = []
+        stages.append(scenepack.build_stage(sraw, clips, cues))
+    tags = [t.name for t in sd.tags if t.on]
+    out = scenepack.build_scene(raw, sd.scene_id.strip(), sd.scene_name.strip(), tags, roles, stages)
+    problems.extend(scenepack.check_scene(out))
+    return out, notes, problems
+
+
+def clip_lengths(path, stages):
+    """{clip ref: seconds or None} for the stages' clips, read from the pack's data folder."""
+    from . import contact
+    out = {}
+    for st in stages:
+        for c in st.get("clips") or []:
+            ref = clip_text(c)
+            if ref in out:
+                continue
+            try:
+                with open(scenepack.clip_file(path, ref), encoding="utf-8") as fh:
+                    out[ref] = contact.time_range(json.load(fh))[1]
+            except (OSError, ValueError):
+                out[ref] = None
+    return out
+
+
+def show_text(lines):
+    block = bpy.data.texts.get(PREVIEW_TEXT) or bpy.data.texts.new(PREVIEW_TEXT)
+    block.clear()
+    block.write("\n".join(lines) + "\n")
+    return block
+
+
+# ---------------------------------------------------------------------------------------------
+# Operators
+# ---------------------------------------------------------------------------------------------
+
+class SSF_OT_SceneLoad(bpy.types.Operator):
+    """Read the picked scene from the pack file into the panel"""
+    bl_idname = "scene_forge.scene_load"
+    bl_label = "Load Scene"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    def execute(self, context):
+        sd = context.scene.ssf_scene
+        path = pack_path(sd)
+        try:
+            _text, data = scenepack.load_pack(path)
+        except scenepack.PackError as err:
+            self.report({'ERROR'}, str(err))
+            return {'CANCELLED'}
+        found = scenepack.get_scene(data, sd.scene_pick)
+        if found is None:
+            self.report({'WARNING'}, "Pick a scene from the pack")
+            return {'CANCELLED'}
+        fill_scene(sd, found, path)
+        self.report({'INFO'}, f"Loaded {found['id']} from {os.path.basename(path)}")
+        return {'FINISHED'}
+
+
+class SSF_OT_SceneNew(bpy.types.Operator):
+    """Start a new scene in the panel (one human role, one stage)"""
+    bl_idname = "scene_forge.scene_new"
+    bl_label = "New Scene"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    def execute(self, context):
+        new_scene(context.scene.ssf_scene)
+        return {'FINISHED'}
+
+
+class SSF_OT_TagAdd(bpy.types.Operator):
+    """Add the typed tags (separated by commas), ticked"""
+    bl_idname = "scene_forge.tag_add"
+    bl_label = "Add Tags"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    def execute(self, context):
+        sd = context.scene.ssf_scene
+        for t in [p.strip() for p in sd.extra_tag.split(",") if p.strip()]:
+            item = next((x for x in sd.tags if x.name == t), None)
+            if item is None:
+                item = sd.tags.add()
+                item.name = t
+            item.on = True
+        sd.extra_tag = ""
+        return {'FINISHED'}
+
+
+class SSF_OT_RoleAdd(bpy.types.Operator):
+    """Add a role (and a clip slot for it on every stage)"""
+    bl_idname = "scene_forge.role_add"
+    bl_label = "Add Role"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    def execute(self, context):
+        sd = context.scene.ssf_scene
+        role = sd.roles.add()
+        role.name = "xeno" if len(sd.roles) == 2 else f"role{len(sd.roles)}"
+        role.race_pick = 'XENOGRUB' if len(sd.roles) > 1 else 'HUMAN'
+        for st in sd.stages:
+            while len(st.clips) < len(sd.roles):
+                st.clips.add()
+        return {'FINISHED'}
+
+
+class SSF_OT_RoleRemove(bpy.types.Operator):
+    """Remove this role and its clip on every stage"""
+    bl_idname = "scene_forge.role_remove"
+    bl_label = "Remove Role"
+    bl_options = {'REGISTER', 'UNDO'}
+    index: bpy.props.IntProperty()
+
+    def execute(self, context):
+        sd = context.scene.ssf_scene
+        if not 0 <= self.index < len(sd.roles):
+            return {'CANCELLED'}
+        sd.roles.remove(self.index)
+        for st in sd.stages:
+            if self.index < len(st.clips):
+                st.clips.remove(self.index)
+        return {'FINISHED'}
+
+
+class SSF_OT_StageAdd(bpy.types.Operator):
+    """Add a stage with a clip slot per role"""
+    bl_idname = "scene_forge.stage_add"
+    bl_label = "Add Stage"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    def execute(self, context):
+        sd = context.scene.ssf_scene
+        st = sd.stages.add()
+        for _ in sd.roles:
+            st.clips.add()
+        return {'FINISHED'}
+
+
+class SSF_OT_StageRemove(bpy.types.Operator):
+    """Remove this stage"""
+    bl_idname = "scene_forge.stage_remove"
+    bl_label = "Remove Stage"
+    bl_options = {'REGISTER', 'UNDO'}
+    index: bpy.props.IntProperty()
+
+    def execute(self, context):
+        sd = context.scene.ssf_scene
+        if not 0 <= self.index < len(sd.stages):
+            return {'CANCELLED'}
+        sd.stages.remove(self.index)
+        return {'FINISHED'}
+
+
+class SSF_OT_ClipFromExport(bpy.types.Operator):
+    """Use the clip you exported last, as the pack lists it"""
+    bl_idname = "scene_forge.clip_from_export"
+    bl_label = "Use Last Export"
+    bl_options = {'REGISTER', 'UNDO'}
+    stage: bpy.props.IntProperty()
+    role: bpy.props.IntProperty()
+
+    def execute(self, context):
+        scene = context.scene
+        sd = scene.ssf_scene
+        last = scene.get(LAST_EXPORT_KEY, "")
+        if not last:
+            self.report({'WARNING'}, "No clip exported yet in this file")
+            return {'CANCELLED'}
+        ref = scenepack.clip_ref(pack_path(sd), last)
+        if ref is None:
+            self.report({'WARNING'}, f"{last} is not inside the pack's folder; export it under the pack's OSF folder")
+            return {'CANCELLED'}
+        try:
+            sd.stages[self.stage].clips[self.role].path = ref
+        except IndexError:
+            return {'CANCELLED'}
+        return {'FINISHED'}
+
+
+class SSF_OT_OffsetFromExport(bpy.types.Operator):
+    """Use the role offset worked out when this role's clip was exported with Pivot at Contact Point"""
+    bl_idname = "scene_forge.offset_from_export"
+    bl_label = "Offset from Export"
+    bl_options = {'REGISTER', 'UNDO'}
+    index: bpy.props.IntProperty()
+
+    def execute(self, context):
+        scene = context.scene
+        sd = scene.ssf_scene
+        try:
+            offsets = json.loads(scene.get(OFFSETS_KEY, "{}"))
+        except ValueError:
+            offsets = {}
+        role = sd.roles[self.index] if 0 <= self.index < len(sd.roles) else None
+        if role is None:
+            return {'CANCELLED'}
+        for st in sd.stages:
+            if self.index < len(st.clips):
+                base = st.clips[self.index].path.replace("\\", "/").rsplit("/", 1)[-1]
+                off = offsets.get(base)
+                if off:
+                    role.use_offset = True
+                    role.ox, role.oy, role.oz, role.heading = (off[k] for k in scenepack.OFFSET_KEYS)
+                    self.report({'INFO'}, f"Offset from {base}")
+                    return {'FINISHED'}
+        self.report({'WARNING'}, "No offset recorded for this role's clip; export it with Pivot at Contact Point and a Partner")
+        return {'CANCELLED'}
+
+
+class SSF_OT_ScenePreview(bpy.types.Operator):
+    """Show the scene as it would be written, in the text 'Scene Forge scene'"""
+    bl_idname = "scene_forge.scene_preview"
+    bl_label = "Preview Scene"
+
+    def execute(self, context):
+        out, notes, problems = gather(context)
+        lines = [scenepack.render_scene(out)]
+        lengths = clip_lengths(pack_path(context.scene.ssf_scene), out["stages"])
+        warnings = scenepack.length_warnings([[clip_text(c) for c in st["clips"]] for st in out["stages"]], lengths)
+        lines += [""] + [f"PROBLEM: {p}" for p in problems] + [f"WARNING: {w}" for w in warnings] + [f"NOTE: {n}" for n in notes]
+        show_text(lines)
+        if problems:
+            self.report({'WARNING'}, f"{len(problems)} problem(s); see the '{PREVIEW_TEXT}' text")
+        else:
+            self.report({'INFO'}, f"Preview in the '{PREVIEW_TEXT}' text" + (f" ({len(warnings)} warning(s))" if warnings else ""))
+        return {'FINISHED'}
+
+
+# ---------------------------------------------------------------------------------------------
+# Panel
+# ---------------------------------------------------------------------------------------------
+
+class SSF_PT_SceneData(bpy.types.Panel):
+    bl_label = "Scene"
+    bl_idname = "SSF_PT_SceneData"
+    bl_space_type = 'VIEW_3D'
+    bl_region_type = 'UI'
+    bl_category = 'Scene Forge'
+
+    def draw(self, context):
+        layout = self.layout
+        scene = context.scene
+        sd = scene.ssf_scene
+        box = layout.box()
+        box.prop(sd, "pack_path")
+        if not sd.pack_path.strip():
+            box.label(text="Blank = the FFA pack in the repo", icon='INFO')
+        row = box.row(align=True)
+        row.prop(sd, "scene_pick", text="")
+        row.operator("scene_forge.scene_load", text="Load", icon='IMPORT')
+        row.operator("scene_forge.scene_new", text="New", icon='ADD')
+
+        box = layout.box()
+        box.prop(sd, "scene_id")
+        box.prop(sd, "scene_name")
+        box.label(text="Tags")
+        grid = box.grid_flow(columns=2, even_columns=True, align=True)
+        for t in sd.tags:
+            grid.prop(t, "on", text=t.name)
+        row = box.row(align=True)
+        row.prop(sd, "extra_tag", text="")
+        row.operator("scene_forge.tag_add", text="", icon='ADD')
+
+        box = layout.box()
+        box.label(text=f"Roles ({len(sd.roles)})", icon='USER')
+        for i, r in enumerate(sd.roles):
+            rb = box.box()
+            row = rb.row(align=True)
+            row.prop(r, "name", text="")
+            row.prop(r, "race_pick", text="")
+            row.operator("scene_forge.role_remove", text="", icon='X').index = i
+            if r.race_pick == 'CUSTOM':
+                rb.prop(r, "race")
+            row = rb.row(align=True)
+            row.prop(r, "use_offset")
+            row.operator("scene_forge.offset_from_export", text="From Export", icon='PIVOT_CURSOR').index = i
+            if r.use_offset:
+                row = rb.row(align=True)
+                row.prop(r, "ox")
+                row.prop(r, "oy")
+                row.prop(r, "oz")
+                row.prop(r, "heading")
+        box.operator("scene_forge.role_add", icon='ADD')
+
+        box = layout.box()
+        box.label(text=f"Stages ({len(sd.stages)})", icon='SEQUENCE')
+        for s, st in enumerate(sd.stages):
+            sb = box.box()
+            row = sb.row()
+            row.label(text=f"Stage {s + 1}")
+            row.operator("scene_forge.stage_remove", text="", icon='X').index = s
+            for n, c in enumerate(st.clips):
+                if n >= len(sd.roles):
+                    break
+                row = sb.row(align=True)
+                row.prop(c, "path", text=sd.roles[n].name or f"role {n + 1}")
+                op = row.operator("scene_forge.clip_from_export", text="", icon='EXPORT')
+                op.stage, op.role = s, n
+            sb.prop(st, "cue_source")
+            notes = []
+            lane = stage_cues(scene, st, notes)
+            if lane is None:
+                sb.label(text="No cue list recorded for these clips yet", icon='ERROR')
+            elif not lane:
+                sb.label(text="No cues")
+            else:
+                for c in lane:
+                    sb.label(text=f"  {c.get('id')}  at {c.get('at')}")
+        box.operator("scene_forge.stage_add", icon='ADD')
+        layout.operator("scene_forge.scene_preview", icon='TEXT')
+
+
+classes = (SSF_TagItem, SSF_RoleItem, SSF_ClipItem, SSF_StageItem, SSF_SceneData,
+           SSF_OT_SceneLoad, SSF_OT_SceneNew, SSF_OT_TagAdd, SSF_OT_RoleAdd, SSF_OT_RoleRemove,
+           SSF_OT_StageAdd, SSF_OT_StageRemove, SSF_OT_ClipFromExport, SSF_OT_OffsetFromExport,
+           SSF_OT_ScenePreview, SSF_PT_SceneData)
+
+
+def register_props():
+    bpy.types.Scene.ssf_scene = bpy.props.PointerProperty(type=SSF_SceneData)
+
+
+def unregister_props():
+    if hasattr(bpy.types.Scene, "ssf_scene"):
+        del bpy.types.Scene.ssf_scene

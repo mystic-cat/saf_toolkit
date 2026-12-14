@@ -9,6 +9,7 @@ import mathutils
 from . import clipfix
 from . import contact
 from . import cues_bl
+from . import scene_bl
 from . import rigswitch
 from . import utils
 from . import vco_import
@@ -300,6 +301,7 @@ def finish_clip(context, top_root, export_path):
     for warning in warnings:
         note += f" ({warning})"
     note += clip_cues(context, top_root, export_path)
+    scene[scene_bl.LAST_EXPORT_KEY] = export_path
     return note
 
 
@@ -411,6 +413,12 @@ def contact_pivot(context, top_root, export_path):
     if offset:
         text = '"offset": {"x": %s, "y": %s, "z": %s, "heading": %s}' % (offset["x"], offset["y"], offset["z"], offset["heading"])
         lines.append("This clip's role in the scene: " + text)
+        try:
+            recorded = json.loads(scene.get(scene_bl.OFFSETS_KEY, "{}"))
+        except ValueError:
+            recorded = {}
+        recorded[os.path.basename(export_path)] = offset
+        scene[scene_bl.OFFSETS_KEY] = json.dumps(recorded)
         note += "; role " + text
     note += ")"
     block = bpy.data.texts.get(OFFSETS_TEXT) or bpy.data.texts.new(OFFSETS_TEXT)
