@@ -242,15 +242,28 @@ def role_race(item):
     return item.race if item.race_pick == 'CUSTOM' else RACE_REFS[item.race_pick]
 
 
-def stage_cues(scene, stage, notes):
-    """The cue list for a stage, from the panel's choice."""
-    if stage.cue_source == 'NONE':
+def stored_cues(stage):
+    try:
+        cues = json.loads(stage.cue_json or "[]")
+    except ValueError:
         return []
+    return cues if isinstance(cues, list) else []
+
+
+NO_EXPORT_NONE = "No cues: these clips were not exported from this file"
+NO_EXPORT_KEEP = "Keeping the pack's cues: these clips were not exported from this file"
+
+
+def cue_choice(scene, stage, notes):
+    """(cue list, fallback line or "") for a stage, from the panel's choice.
+
+    From export with no list recorded for the stage's clips falls back by itself: to the cues the
+    pack already has when the scene was loaded with some, else to none. The fallback line says so.
+    """
+    if stage.cue_source == 'NONE':
+        return [], ""
     if stage.cue_source == 'KEEP':
-        try:
-            return json.loads(stage.cue_json or "[]")
-        except ValueError:
-            return []
+        return stored_cues(stage), ""
     try:
         recorded = json.loads(scene.get(CUES_KEY, "{}"))
     except ValueError:
@@ -260,8 +273,14 @@ def stage_cues(scene, stage, notes):
         if base in recorded:
             if n > 0:
                 notes.append(f"cues taken from {base}, the role {n + 1} clip; OSF times them on the first role's clip")
-            return recorded[base]
-    return None
+            return recorded[base], ""
+    kept = stored_cues(stage)
+    return (kept, NO_EXPORT_KEEP) if kept else ([], NO_EXPORT_NONE)
+
+
+def stage_cues(scene, stage, notes):
+    """The cue list for a stage, from the panel's choice (with its fallback)."""
+    return cue_choice(scene, stage, notes)[0]
 
 
 def gather(context):
@@ -299,11 +318,9 @@ def gather(context):
                 kept = dict(old_clips[n])
                 kept["path"] = c
                 clips[n] = kept
-        cues = stage_cues(scene, st, notes)
-        if cues is None:
-            problems.append(f"{where}: no cue list recorded for its clips; export the first role's clip "
-                            "with Write Cues on Export, or pick Keep or None")
-            cues = []
+        cues, fallback = cue_choice(scene, st, notes)
+        if fallback:
+            notes.append(f"{where}: {fallback}")
         if three:
             # A part loaded from a stage list (shape switched) starts without the stage's keys.
             parts.append(((sraw if "edges" in sraw else None), clips, cues))
@@ -347,6 +364,38 @@ def clip_lengths(path, clip_lists):
             except (OSError, ValueError):
                 out[ref] = None
     return out
+
+
+def problem_summary(problems):
+    """One short status line; the full list is in the popup and the preview text."""
+    if len(problems) == 1 and len(problems[0]) <= 110:
+        return f"Not written: {problems[0]}"
+    return f"Not written: {len(problems)} problem(s), one per line in the '{PREVIEW_TEXT}' text"
+
+
+def problem_lines(problems, width=90):
+    """The problems for a popup: one entry each, long ones wrapped."""
+    import textwrap
+    out = []
+    for p in problems:
+        wrapped = textwrap.wrap(p, width) or [""]
+        out.append((wrapped[0], 'ERROR'))
+        out += [(w, 'BLANK1') for w in wrapped[1:]]
+    return out
+
+
+def show_problems(context, problems):
+    """A popup with one line per problem, where there is a window to show it in."""
+    wm = getattr(context, "window_manager", None)
+    if bpy.app.background or wm is None or getattr(context, "window", None) is None:
+        return False   # no screen to show it on (it crashes Blender 3.6 in the background)
+    lines = problem_lines(problems)
+
+    def draw(menu, _context):
+        for text, icon in lines:
+            menu.layout.label(text=text, icon=icon)
+    wm.popup_menu(draw, title="Not written to the pack", icon='ERROR')
+    return True
 
 
 def show_text(lines):
@@ -729,8 +778,9 @@ class SSF_OT_SceneWrite(bpy.types.Operator):
         path = pack_path(sd)
         out, notes, problems = gather(context)
         if problems:
-            show_text([f"NOT WRITTEN: {p}" for p in problems])
-            self.report({'ERROR'}, "Not written: " + "; ".join(problems))
+            show_text(["NOT WRITTEN, because:"] + [f"  {p}" for p in problems])
+            show_problems(context, problems)
+            self.report({'ERROR'}, problem_summary(problems))
             return {'CANCELLED'}
         lists = scene_clip_lists(out)
         warnings = scenepack.length_warnings(lists, clip_lengths(path, lists))
@@ -853,11 +903,12 @@ class SSF_PT_SceneData(bpy.types.Panel):
                 draw_timing(sb, st)
             sb.prop(st, "cue_source")
             notes = []
-            lane = stage_cues(scene, st, notes)
-            if lane is None:
-                sb.label(text="No cue list recorded for these clips yet", icon='ERROR')
-            elif not lane:
-                sb.label(text="No cues")
+            lane, fallback = cue_choice(scene, st, notes)
+            if fallback:
+                sb.label(text=fallback, icon='INFO')
+            if not lane:
+                if not fallback:
+                    sb.label(text="No cues")
             else:
                 for c in lane:
                     sb.label(text=f"  {c.get('id')}  at {c.get('at')}" + ("  every loop" if c.get("repeat") == "loop" else ""))

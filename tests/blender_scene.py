@@ -106,7 +106,10 @@ def main():
           and sd.roles[1].use_offset and abs(sd.roles[1].oz - 1.3) < 1e-6)
     sd.stages[0].cue_source = 'EXPORT'
     out, notes, problems = addon.scene_bl.gather(bpy.context)
-    check("cues from export need a recorded list", any("no cue list recorded" in p for p in problems), problems)
+    check("from export with nothing recorded keeps the pack's cues and says so, no problem",
+          not problems and out["stages"][0]["cue"] == json.loads(sd.stages[0].cue_json)
+          and any("Keeping the pack's cues: these clips were not exported from this file" in n for n in notes),
+          (problems, notes))
     scene["ssf_last_cues"] = json.dumps({"xenogrub_mate_f_1.gltf": [{"at": 0.25, "id": "sif.seed"}]})
     out, notes, problems = addon.scene_bl.gather(bpy.context)
     check("edited scene", not problems and out["stages"][0]["cue"] == [{"at": 0.25, "id": "sif.seed"}]
@@ -333,6 +336,55 @@ def run_three_part_tests(addon, scene, sd):
     addon.scenepack.write_scene(PACK, other)
     sd.scene_pick = "ffa.other.graph"
     check("other graph refused, panel untouched", refused(bpy.ops.scene_forge.scene_load) and sd.scene_id == MATE)
+    run_picked_clips_tests(addon, scene, sd)
+
+
+def run_picked_clips_tests(addon, scene, sd):
+    """2.5.15: his ffa.human.drain.01 case: picked clips, Cues left at From export, nothing recorded."""
+    fresh_pack()
+    scene["ssf_last_cues"] = json.dumps({})
+    bpy.ops.scene_forge.scene_new()
+    sd.scene_id, sd.scene_name = "ffa.human.drain.01", "Human drain"
+    sd.shape = 'THREE'
+    for st, name in zip(sd.stages, ("in", "loop", "out")):
+        st.clips[0].path = f"OSF/FFA/clips/drain_{name}_f_1.gltf"
+    check("new parts default to From export", all(st.cue_source == 'EXPORT' for st in sd.stages))
+    out, notes, problems = addon.scene_bl.gather(bpy.context)
+    check("picked clips with no recorded cues: no problem", not problems, problems)
+    check("each part falls back to no cues", all(n.get("cue", []) == [] for n in out["nodes"]), out["nodes"])
+    check("one plain line per part says so",
+          [n for n in notes if addon.scene_bl.NO_EXPORT_NONE in n] ==
+          [f"part {p}: {addon.scene_bl.NO_EXPORT_NONE}" for p in ("in", "loop", "out")], notes)
+    seen = draw_panel(addon.scene_bl.SSF_PT_SceneData)
+    labels = [a for n, a in seen if n == "label"]
+    check("panel shows the line under each part", labels.count(addon.scene_bl.NO_EXPORT_NONE) == 3,
+          [l for l in labels if "cue" in l.lower()])
+    check("write succeeds", 'FINISHED' in bpy.ops.scene_forge.scene_write())
+    _t, data = addon.scenepack.load_pack(PACK)
+    check("written to the pack", addon.scenepack.get_scene(data, "ffa.human.drain.01") is not None)
+
+    # Loaded scene with cues: From export with nothing recorded keeps them.
+    sd.scene_pick = MATE
+    bpy.ops.scene_forge.scene_load()
+    sd.stages[0].cue_source = 'EXPORT'
+    kept = json.loads(sd.stages[0].cue_json)
+    out, notes, problems = addon.scene_bl.gather(bpy.context)
+    check("editing a scene with cues keeps the pack's", kept and not problems and out["stages"][0]["cue"] == kept
+          and any(addon.scene_bl.NO_EXPORT_KEEP in n for n in notes), (problems, notes))
+
+    # Several problems: one per line, a short status line.
+    probs = ["part in: " + "a long reason " * 12, "part loop: another", "part out: a third"]
+    msg = addon.scene_bl.problem_summary(probs)
+    check("status line is short", len(msg) < 100 and "3 problem(s)" in msg, msg)
+    lines = addon.scene_bl.problem_lines(probs)
+    check("popup: one entry per problem, long ones wrapped", [t for t, i in lines if i == 'ERROR'][1:] ==
+          ["part loop: another", "part out: a third"] and all(len(t) <= 90 for t, _i in lines), lines)
+    sd.scene_id = ""
+    sd.stages[0].clips[0].path = ""
+    refused(bpy.ops.scene_forge.scene_write)
+    text = bpy.data.texts[addon.scene_bl.PREVIEW_TEXT].as_string().splitlines()
+    check("refusal text: one problem per line", text[0] == "NOT WRITTEN, because:" and len(text) >= 3
+          and all(t.startswith("  ") for t in text[1:] if t), text)
 
 
 try:
