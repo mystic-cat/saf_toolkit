@@ -8,6 +8,7 @@ import mathutils
 
 from . import clipfix
 from . import contact
+from . import cues_bl
 from . import rigswitch
 from . import utils
 from . import vco_import
@@ -298,7 +299,18 @@ def finish_clip(context, top_root, export_path):
         note += f" ({len(report['other_animations'])} other action(s) in the file; OSF plays only '{report['first_animation']}')"
     for warning in warnings:
         note += f" ({warning})"
+    note += clip_cues(context, top_root, export_path)
     return note
+
+
+def clip_cues(context, top_root, export_path):
+    """The cue list from the timeline markers, timed on the written clip's own keys."""
+    with open(export_path, "r", encoding="utf-8") as fh:
+        gltf = json.load(fh)
+    first, last = contact.time_range(gltf)
+    armature = utils.find_armature_in_hierarchy(top_root)
+    action = armature.animation_data.action if armature and armature.animation_data else None
+    return cues_bl.export_cues(context, top_root, export_path, action, first, last)
 
 
 def top_of(obj):

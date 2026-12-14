@@ -1,0 +1,243 @@
+"""Cues placed in Blender: timeline markers named for SIF beats, a panel to manage them,
+and the cue list worked out for each exported clip (see cues.py for the rules)."""
+
+import json
+
+import bpy
+
+from . import cues
+from . import utils
+
+TEXT_NAME = "Scene Forge cues"
+LAST_KEY = "ssf_last_cues"   # scene property: JSON {clip file name: [{"at", "id"}]}
+
+
+def beat_items(_self, _context):
+    items = [(b.upper(), b, f"SIF beat '{b}'") for b in cues.BEATS]
+    items.append(('OTHER', "Other id...", "Type any cue id (e.g. sif.born=1)"))
+    return items
+
+
+def cue_markers(scene):
+    """[(index, marker, cue id)] for the scene's cue markers, in frame order."""
+    out = []
+    for i, m in enumerate(scene.timeline_markers):
+        cid = cues.cue_id(m.name)
+        if cid is not None:
+            out.append((i, m, cid))
+    out.sort(key=lambda e: (e[1].frame, e[0]))
+    return out
+
+
+def picked_name(scene):
+    if scene.ssf_cue_beat == 'OTHER':
+        return cues.make_other_name(scene.ssf_cue_other)
+    return cues.make_marker_name(scene.ssf_cue_beat.lower(), scene.ssf_cue_value)
+
+
+def target_range(scene):
+    """(start, end) frames of the export target's action, or the scene range."""
+    top = scene.objects.get(scene.ssf_export_target) if scene.ssf_export_target != "NONE" else None
+    rig = utils.find_armature_in_hierarchy(top) if top else None
+    action = rig.animation_data.action if rig and rig.animation_data else None
+    if action:
+        return tuple(action.frame_range)
+    return float(scene.frame_start), float(scene.frame_end)
+
+
+def scene_fps(scene):
+    return scene.render.fps / scene.render.fps_base
+
+
+def _marker(scene, index):
+    if 0 <= index < len(scene.timeline_markers):
+        return scene.timeline_markers[index]
+    return None
+
+
+class SSF_OT_CueAdd(bpy.types.Operator):
+    """Put a cue marker on the current frame, named from the beat and value above"""
+    bl_idname = "scene_forge.cue_add"
+    bl_label = "Add Cue Here"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    def execute(self, context):
+        scene = context.scene
+        try:
+            name = picked_name(scene)
+        except cues.CueError as err:
+            self.report({'WARNING'}, str(err))
+            return {'CANCELLED'}
+        scene.timeline_markers.new(name, frame=scene.frame_current)
+        self.report({'INFO'}, f"Cue {cues.cue_id(name)} on frame {scene.frame_current}")
+        return {'FINISHED'}
+
+
+class SSF_OT_CueJump(bpy.types.Operator):
+    """Go to this cue's frame"""
+    bl_idname = "scene_forge.cue_jump"
+    bl_label = "Go to Cue"
+    index: bpy.props.IntProperty()
+
+    def execute(self, context):
+        m = _marker(context.scene, self.index)
+        if m is None:
+            return {'CANCELLED'}
+        context.scene.frame_set(m.frame)
+        return {'FINISHED'}
+
+
+class SSF_OT_CueMoveHere(bpy.types.Operator):
+    """Move this cue to the current frame"""
+    bl_idname = "scene_forge.cue_move_here"
+    bl_label = "Move Cue Here"
+    bl_options = {'REGISTER', 'UNDO'}
+    index: bpy.props.IntProperty()
+
+    def execute(self, context):
+        m = _marker(context.scene, self.index)
+        if m is None:
+            return {'CANCELLED'}
+        m.frame = context.scene.frame_current
+        return {'FINISHED'}
+
+
+class SSF_OT_CueSetValue(bpy.types.Operator):
+    """Give this cue the value in the Value field (blank = equal share)"""
+    bl_idname = "scene_forge.cue_set_value"
+    bl_label = "Set Cue Value"
+    bl_options = {'REGISTER', 'UNDO'}
+    index: bpy.props.IntProperty()
+
+    def execute(self, context):
+        scene = context.scene
+        m = _marker(scene, self.index)
+        if m is None:
+            return {'CANCELLED'}
+        beat, _old = cues.split_id(cues.cue_id(m.name) or "")
+        if beat is None:
+            self.report({'WARNING'}, "Only a sif.<beat> cue has a value; rename other cues in the timeline")
+            return {'CANCELLED'}
+        try:
+            m.name = cues.make_marker_name(beat, scene.ssf_cue_value)
+        except cues.CueError as err:
+            self.report({'WARNING'}, str(err))
+            return {'CANCELLED'}
+        return {'FINISHED'}
+
+
+class SSF_OT_CueDelete(bpy.types.Operator):
+    """Delete this cue marker"""
+    bl_idname = "scene_forge.cue_delete"
+    bl_label = "Delete Cue"
+    bl_options = {'REGISTER', 'UNDO'}
+    index: bpy.props.IntProperty()
+
+    def execute(self, context):
+        scene = context.scene
+        m = _marker(scene, self.index)
+        if m is None:
+            return {'CANCELLED'}
+        scene.timeline_markers.remove(m)
+        return {'FINISHED'}
+
+
+class SSF_PT_Cues(bpy.types.Panel):
+    bl_label = "Cues"
+    bl_idname = "SSF_PT_Cues"
+    bl_space_type = 'VIEW_3D'
+    bl_region_type = 'UI'
+    bl_category = 'Scene Forge'
+
+    def draw(self, context):
+        layout = self.layout
+        scene = context.scene
+        box = layout.box()
+        box.prop(scene, "ssf_cue_beat", text="Beat")
+        if scene.ssf_cue_beat == 'OTHER':
+            box.prop(scene, "ssf_cue_other", text="Id")
+        else:
+            box.prop(scene, "ssf_cue_value", text="Value")
+            if not scene.ssf_cue_value.strip():
+                box.label(text="Blank = equal share (needs the new SIF.dll)", icon='INFO')
+        box.operator("scene_forge.cue_add", icon='MARKER_HLT')
+
+        start, end = target_range(scene)
+        fps = scene_fps(scene)
+        first, last = cues.preview_times(start, end, fps)
+        found = cue_markers(scene)
+        layout.label(text=f"Cues in frames {start:g} to {end:g} ({len(found)})", icon='TIME')
+        col = layout.column(align=True)
+        for index, m, cid in found:
+            row = col.row(align=True)
+            try:
+                at, note = cues.cue_at(m.frame, start, end, fps, first, last, scene.ssf_cue_lead)
+                where = f"{at:.3f}" + (" *" if note else "")
+            except cues.CueError:
+                where = "outside"
+            op = row.operator("scene_forge.cue_jump", text=f"{m.frame}", emboss=True)
+            op.index = index
+            row.label(text=f"{cid}  at {where}")
+            row.operator("scene_forge.cue_set_value", text="", icon='GREASEPENCIL').index = index
+            row.operator("scene_forge.cue_move_here", text="", icon='TRIA_DOWN_BAR').index = index
+            row.operator("scene_forge.cue_delete", text="", icon='X').index = index
+        layout.prop(scene, "ssf_cue_lead")
+        layout.prop(scene, "ssf_cues_on_export")
+        if found:
+            layout.label(text="* moved: lead clamp or clip end", icon='INFO')
+
+
+def export_cues(context, top_root, export_path, action, first_time, last_time):
+    """Work out the cue list for a written clip, record it, and return the export note."""
+    scene = context.scene
+    if not scene.ssf_cues_on_export:
+        return ""
+    markers = [(m.name, m.frame) for m in scene.timeline_markers]
+    if not any(cues.cue_id(n) for n, _f in markers):
+        return ""
+    if action:
+        start, end = action.frame_range
+    else:
+        start, end = scene.frame_start, scene.frame_end
+    fps = scene_fps(scene)
+    found, skipped = cues.cues_from_markers(markers, start, end, fps, first_time, last_time, scene.ssf_cue_lead)
+    clip = export_path.replace("\\", "/").rsplit("/", 1)[-1]
+    lines = cues.report_lines(clip, found, skipped, scene.ssf_cue_lead, fps)
+    block = bpy.data.texts.get(TEXT_NAME) or bpy.data.texts.new(TEXT_NAME)
+    block.write("\n".join(lines) + "\n\n")
+    try:
+        last = json.loads(scene.get(LAST_KEY, "{}"))
+    except ValueError:
+        last = {}
+    last[clip] = cues.lane(found)
+    scene[LAST_KEY] = json.dumps(last)
+    note = f" ({len(found)} cue(s): " + ", ".join(f"{c['id']} at {c['at']}" for c in found)
+    if skipped:
+        note += f"; {len(skipped)} marker(s) NOT written, see the '{TEXT_NAME}' text"
+    return note + ")"
+
+
+classes = (SSF_OT_CueAdd, SSF_OT_CueJump, SSF_OT_CueMoveHere, SSF_OT_CueSetValue, SSF_OT_CueDelete, SSF_PT_Cues)
+
+PROPS = ("ssf_cue_beat", "ssf_cue_value", "ssf_cue_other", "ssf_cue_lead", "ssf_cues_on_export")
+
+
+def register_props():
+    S = bpy.types.Scene
+    S.ssf_cue_beat = bpy.props.EnumProperty(name="Beat", description="The SIF beat this cue fires", items=beat_items)
+    S.ssf_cue_value = bpy.props.StringProperty(
+        name="Value", description="The beat's share, e.g. 0.5. Blank = an equal share of the scene's cues of this beat (needs the new SIF.dll)",
+        default="")
+    S.ssf_cue_other = bpy.props.StringProperty(name="Cue Id", description="Any cue id, e.g. sif.born=1", default="")
+    S.ssf_cue_lead = bpy.props.FloatProperty(
+        name="Lead (s)", description="Fire every cue this many seconds earlier on export (never before the clip's start)",
+        default=0.0, min=0.0, max=10.0, precision=2, step=5)
+    S.ssf_cues_on_export = bpy.props.BoolProperty(
+        name="Write Cues on Export", description="Work out the cue list from the timeline markers each time a clip is exported",
+        default=True)
+
+
+def unregister_props():
+    for prop in PROPS:
+        if hasattr(bpy.types.Scene, prop):
+            delattr(bpy.types.Scene, prop)

@@ -1,7 +1,7 @@
 bl_info = {
     "name": "Stellar Scene Forge",
     "author": "Mystic_Cat",
-    "version": (2, 5, 1),
+    "version": (2, 5, 2),
     "blender": (3, 6, 0),
     "location": "View3D > Sidebar > Scene Forge",
     "description": "Author Starfield animations for OSF Animation: race rigs and VCO bodies, OSF-ready glTF clips.",
@@ -17,7 +17,7 @@ from bpy.app.handlers import persistent
 # Load (or, after a reinstall in the same Blender session, reload) every part in
 # dependency order. Without the reload Blender keeps the previous version's parts in
 # memory and a reinstall fails until Blender is restarted.
-_PARTS = ("clipfix", "contact", "rigswitch", "ba2", "rigbuild", "gamepose", "vco", "utils", "vco_import", "gamepose_bl", "operators", "ui")
+_PARTS = ("clipfix", "contact", "rigswitch", "ba2", "rigbuild", "gamepose", "vco", "utils", "cues", "cues_bl", "vco_import", "gamepose_bl", "operators", "ui")
 for _part in _PARTS:
     _full = f"{__name__}.{_part}"
     if _full in sys.modules:
@@ -33,6 +33,8 @@ from . import rigbuild  # noqa: E402
 from . import gamepose  # noqa: E402
 from . import vco  # noqa: E402
 from . import utils  # noqa: E402
+from . import cues  # noqa: E402
+from . import cues_bl  # noqa: E402
 from . import vco_import  # noqa: E402
 from . import gamepose_bl  # noqa: E402
 from . import operators  # noqa: E402
@@ -78,7 +80,7 @@ classes = (
     operators.SSF_OT_ExportClip,
     operators.SSF_OT_OpenExportFolder,
     ui.SSF_PT_Panel,
-)
+) + cues_bl.classes
 
 # Text settings SAF Toolkit stored on each scene, and where they now live.
 # (Its drop-down choices are stored as numbers that no longer mean anything, so they are not carried.)
@@ -195,6 +197,7 @@ def register():
         default="MyAnimation"
     )
 
+    cues_bl.register_props()
     if _on_load not in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.append(_on_load)
 
@@ -206,6 +209,7 @@ def unregister():
     for cls in reversed(classes):
         bpy.utils.unregister_class(cls)
 
+    cues_bl.unregister_props()
     del bpy.types.Scene.ssf_custom_export_path
     for prop in ("ssf_size_stage", "ssf_actor_size", "ssf_contact_pivot", "ssf_contact_bone", "ssf_contact_hold", "ssf_contact_frame",
                  "ssf_partner", "ssf_partner_bone"):

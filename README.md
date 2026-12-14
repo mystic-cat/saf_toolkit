@@ -21,7 +21,7 @@ A Blender 3.6 add-on for authoring Starfield animations for **OSF Animation**. I
   * Animation data only: meshes, materials, skins and morphs are left out.
   * Every written clip is checked last (no rotation or scale on the export root, body animation first). A clip that fails is named in the error and the export stops. Leftover temp copies from older exports (`SAF_TMP_*`) are dropped.
 
-Coming next: scene authoring (roles, tags, body-event cues written into the pack's `.osf.json`), and a one-button pack build.
+Coming next: scene data (roles, tags, offsets) written into the pack's `.osf.json`, and a one-button pack build.
 
 ---
 
@@ -101,6 +101,18 @@ OSF places each actor's origin at the scene anchor plus the role's `offset` (met
 
 The offset is in her frame: x to her right, y in front of her, z up, metres; heading is the creature's turn relative to her, degrees. This is exact while the contact point stays roughly still during the clip.
 
+### Cues (body events)
+
+Cues are timeline markers. The **Cues** panel (Scene Forge tab) places them so nothing is typed:
+
+1. Pick a **Beat** (seed, implant, contact, latch, deliver, bite, struggle_start, escaped, failed, suckle) and a **Value** such as `0.5`. A blank value means an equal share of the scene's cues of that beat (needs the SIF.dll with cue counts). **Other id...** takes any id, e.g. `sif.born=1`.
+2. Go to the frame and click **Add Cue Here**. The marker is named for the cue (`sif.seed=0.5`). You can also drag markers in the timeline.
+3. Each row lists the frame (click to go there), the cue and its `at`. The buttons give the cue the Value field's value, move it to the current frame, or delete it.
+4. **Lead (s)** fires every cue that much earlier on export, never before the clip's first frame.
+5. **Export OSF Clip.** With **Write Cues on Export** on, the message lists each cue and its `at`, and the text block "Scene Forge cues" holds the full list with the scene line to paste, e.g. `"cue": [ { "at": 0.5, "id": "sif.seed=0.5" } ]`. A marker outside the clip is named there as not written.
+
+A marker is a cue when its name starts with `sif.` or `cue:` (`cue:` is dropped); other markers are left alone. `at` is the marker's time in the written clip divided by the clip's length, as OSF Animation 1.4.0 fires it; a cue on the last frame is written as 0.9999 because OSF needs `at` below 1. OSF times a stage's cues on the first role's clip, so both roles' clips should be the same length.
+
 Put clips in your pack under `Data/OSF/<YourPack>/` and list them in your pack's `.osf.json` scene file (see OSF Animation's documentation).
 
 To check clips already on disk (a pack folder, or single files): `python tools/check_clips.py <folder or .gltf>`. It names each clip that fails and exits with an error, so a pack build stops on it.
@@ -111,7 +123,7 @@ To check clips already on disk (a pack folder, or single files): `python tools/c
 
 * `templates/`: base `.gltf` models, organised `Race/Variant/model.gltf` (e.g. `templates/Human/Female/SFF Body.gltf`).
 * `reference/skeleton-dictionaries/`: the old SAF bone dictionaries, kept for reference only; not shipped in the add-on.
-* `tests/`: `python -m unittest discover -s tests` (no Blender needed) and `tests/blender_smoke.py` (headless Blender 3.6, see the file's header).
+* `tests/`: `python -m unittest discover -s tests` (no Blender needed) and `tests/blender_*.py` (headless Blender 3.6, see each file's header).
 
 ---
 
