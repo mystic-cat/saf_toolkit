@@ -226,6 +226,15 @@ def apply_loop(context, top, armature, cap, action, bones, unit, travel, result)
     return note
 
 
+def select_keyed(armature, bones):
+    """Select the keyed bones (only those). The Dope Sheet and Action Editor show only selected
+    bones' channels by default ("Only Show Selected"), and a fresh import selects none: his
+    first take looked empty for that reason alone (12-14)."""
+    keyed = set(bones)
+    for b in armature.data.bones:
+        b.select = b.name in keyed
+
+
 def put_on_rig(armature, action):
     """Make action the rig's active action. Returns a note, naming the action it replaced
     (kept with a fake user so it is not lost when the file is saved)."""
@@ -376,6 +385,12 @@ class SSF_OT_LoadGamePose(bpy.types.Operator, ImportHelper):
             notes.append(f"take action '{action.name}' ({frames} frames, {how})")
             if note:
                 notes.append(note)
+            moved, bone = takeloop.largest_move(cap)
+            notes.append(f"largest move {moved * 1000:.0f} mm ({bone})"
+                         + (": small, hard to see in playback" if moved < 0.02 else ""))
+            action["ssf_take_move_mm"] = moved * 1000.0
+            action["ssf_take_move_bone"] = bone
+            select_keyed(armature, bones)
             if self.take_to_scene:
                 notes.append(put_on_rig(armature, action))
                 match_scene(scene, action)
@@ -449,6 +464,7 @@ class SSF_OT_TakeToRig(bpy.types.Operator):
             self.report({'WARNING'}, "Load a recorded take on the Target first.")
             return {'CANCELLED'}
         note = put_on_rig(armature, action)
+        select_keyed(armature, {fc.data_path.split('"')[1] for fc in action.fcurves if '"' in fc.data_path})
         match_scene(context.scene, action)
         context.scene.frame_set(context.scene.frame_start)
         self.report({'INFO'}, f"Take '{action.name}': {note}")
@@ -470,6 +486,11 @@ def draw_take_loop(layout, context):
     else:
         box.label(text=f"Not on the rig: it plays {repr(playing.name) if playing else 'nothing'}", icon='ERROR')
         box.operator("scene_forge.take_to_rig", text="Play Take on Rig", icon='PLAY')
+    if "ssf_take_move_mm" in action:
+        mm = action["ssf_take_move_mm"]
+        box.label(text=f"Largest move {mm:.0f} mm ({action.get('ssf_take_move_bone', '')})"
+                       + (": small" if mm < 20 else ""))
+    box.label(text="Keys show for selected bones (Dope Sheet: Only Show Selected)", icon='INFO')
     text = action.get("ssf_loop_text") or "whole take, not trimmed (Find Loop searches it)"
     for part in text.split("; "):
         box.label(text=part)

@@ -145,6 +145,11 @@ class RealTakeTests(unittest.TestCase):
         self.assertGreater(head, 0.005)
         self.assertLess(head, 0.05)
 
+    def test_largest_move_is_about_a_centimetre(self):
+        moved, bone = takeloop.largest_move(self.cap)
+        self.assertTrue(0.008 < moved < 0.03, (moved, bone))
+        self.assertIn(bone, [n for n in takeloop.MAIN_BONES])
+
     def test_no_loop_inside_three_seconds(self):
         res = takeloop.find_loop(self.cap)
         self.assertFalse(res.found)

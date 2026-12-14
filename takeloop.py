@@ -238,3 +238,22 @@ def travel_per_cycle(cap, start, end):
     dist = math.sqrt(sum(d[i][3] ** 2 for i in range(3)))
     yaw = math.degrees(math.atan2(d[1][0], d[0][0]))
     return dist, yaw
+
+
+def largest_move(cap):
+    """(metres, bone): the furthest any main body bone gets from where it is in the first frame,
+    with the actor kept in place. Tells a small idle from a take that did not load."""
+    names = {n.lower() for n in MAIN_BONES}
+    first = None
+    best = (0.0, "")
+    for k in range(gamepose.frame_count(cap)):
+        t = gamepose.anchor(gamepose.capture_targets(cap, k), "Root", gamepose.identity())
+        here = {n: gamepose.translation(m) for n, m in t.items() if n.lower() in names}
+        if first is None:
+            first = here
+            continue
+        for n, p in here.items():
+            d = math.sqrt(sum((a - b) ** 2 for a, b in zip(p, first[n])))
+            if d > best[0]:
+                best = (d, n)
+    return best

@@ -194,6 +194,12 @@ def main():
     real = addon.gamepose_bl.take_action(arm)
     check("real take: loads and plays on the rig", 'FINISHED' in res and arm.animation_data.action == real and
           len(real.fcurves) > 0 and key_count(real) == 30, key_count(real) if real else None)
+    shown = {b.name for b in arm.data.bones if b.select}
+    keyed = {fc.data_path.split('"')[1] for fc in real.fcurves}
+    check("real take: exactly the keyed bones are selected (Only Show Selected shows the keys)",
+          shown == keyed and len(shown) > 20, f"{len(shown)} selected, {len(keyed)} keyed")
+    check("real take: the report gives the largest move", 8 < real["ssf_take_move_mm"] < 30,
+          f"{real['ssf_take_move_mm']:.1f} mm {real['ssf_take_move_bone']}")
     check("real take: the rig's own action kept with a fake user", mine.use_fake_user and
           bpy.data.actions.get("his_own_action") is not None)
     check("real take: scene at 10 fps over the take's 3 s", scene.render.fps == 10 and
