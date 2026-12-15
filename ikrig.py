@@ -1,0 +1,672 @@
+"""IK Legs and Arms: pulling controls for a human game rig (VCO or SFF Body).
+
+The game skeleton has no connected bones and its bone tails do not point down the limb
+(R_Thigh is 3.4 cm long and points sideways). Blender's IK (Auto IK too) treats a chain
+as bones laid head to tail, so on these bones it puts the foot on the calf's sideways
+tail. The controls therefore bend a hidden helper chain instead: per limb two connected
+bones, hip to knee to ankle (shoulder to elbow to wrist), with an IK constraint aimed at
+a target bone at the ankle (wrist) and a pole bone in front of the knee (behind the
+elbow). Each game bone copies the pose of a hidden bone that sits on it at rest and rides
+on the helper chain, so the game bones keep their own shape; the foot (hand) sits on the
+chain's end and copies the target's turn.
+
+Every control bone's name starts with CONTROL_PREFIX and none of them deforms. They live
+only in the .blend: Export OSF Clip bakes the pose the viewport shows into plain keys on a
+copy of the action, mutes the constraints, and drops the control bones from the written
+clip (clipfix.drop_nodes).
+"""
+import math
+
+import bpy
+from mathutils import Matrix, Vector
+
+CONTROL_PREFIX = "SSF_IK_"
+CONSTRAINT = "SSF IK"
+CONSTRAINT_TURN = "SSF IK turn"
+CONSTRAINT_NAMES = (CONSTRAINT, CONSTRAINT_TURN)
+GROUP = "Scene Forge IK"
+
+# side, tip (sits on the chain's end), the two bones the IK bends, the bend default
+# (+1 knee forward, -1 elbow back), plain names for messages and control names.
+LIMBS = (
+    ("L", "L_Foot", ("L_Thigh", "L_Calf"), +1, "left leg", "Foot", "Knee"),
+    ("R", "R_Foot", ("R_Thigh", "R_Calf"), +1, "right leg", "Foot", "Knee"),
+    ("L", "L_Wrist", ("L_Biceps", "L_Forearm"), -1, "left arm", "Hand", "Elbow"),
+    ("R", "R_Wrist", ("R_Biceps", "R_Forearm"), -1, "right arm", "Hand", "Elbow"),
+)
+HIPS = "COM"
+# A knee or elbow bent less than this counts as straight: its bend side comes from the body.
+STRAIGHT_M = 0.015
+
+
+class IkProblem(Exception):
+    """The controls cannot be added or taken off; the text is for him."""
+
+
+def target_name(limb):
+    return f"{CONTROL_PREFIX}{limb[0]}_{limb[5]}"
+
+
+def pole_name(limb):
+    return f"{CONTROL_PREFIX}{limb[0]}_{limb[6]}"
+
+
+def chain_name(limb, i):
+    """The hidden helper chain: 0 upper (hip to knee), 1 lower (knee to ankle)."""
+    return f"{CONTROL_PREFIX}chain_{limb[2][i]}"
+
+
+def rider_name(limb, i):
+    """The hidden bone on the helper chain that the game bone limb[2][i] copies."""
+    return f"{CONTROL_PREFIX}on_{limb[2][i]}"
+
+
+def is_control(name):
+    return name.startswith(CONTROL_PREFIX)
+
+
+def has_controls(armature):
+    return armature is not None and armature.type == 'ARMATURE' and any(
+        is_control(b.name) for b in armature.data.bones)
+
+
+def limbs_of(armature):
+    """The limbs this rig has every bone of."""
+    names = armature.data.bones
+    return [l for l in LIMBS if l[1] in names and all(b in names for b in l[2])]
+
+
+def check_rig(armature):
+    if armature is None or armature.type != 'ARMATURE':
+        raise IkProblem("Pick an actor with a rig as the Target first.")
+    if len(limbs_of(armature)) < 4:
+        raise IkProblem(f"{armature.name} is not a human game rig (no thighs, calves, feet and arms under "
+                        "the game's names); IK Legs and Arms works on a VCO body.")
+    if HIPS not in armature.data.bones:
+        raise IkProblem(f"{armature.name} has no COM bone to pull the hips by (an SFF Body template rig). "
+                        "Use Switch Rig to VCO first, then add IK Legs and Arms on the VCO body.")
+
+
+def keyed_frames(action):
+    """Whole frames that hold a key on any bone."""
+    if action is None:
+        return []
+    frames = set()
+    for fc in action.fcurves:
+        if fc.data_path.startswith('pose.bones["'):
+            frames.update(int(round(kp.co.x)) for kp in fc.keyframe_points)
+    return sorted(frames)
+
+
+def _action(armature):
+    return armature.animation_data.action if armature.animation_data else None
+
+
+def _update(context):
+    context.view_layer.update()
+
+
+def _local(armature, name, visual):
+    """matrix_basis that puts bone `name` at visual[name] (pose space), its parent at visual[parent]."""
+    bone = armature.data.bones[name]
+    if bone.parent is None:
+        return bone.matrix_local.inverted() @ visual[name]
+    rest_rel = bone.parent.matrix_local.inverted() @ bone.matrix_local
+    return rest_rel.inverted() @ visual[bone.parent.name].inverted() @ visual[name]
+
+
+def rest_directions(armature):
+    """The rig's forward and up in pose space at rest (from the toes and COM)."""
+    b = armature.data.bones
+    up = b[HIPS].head_local - (b["L_Foot"].head_local + b["R_Foot"].head_local) / 2
+    up.normalize()
+    forward = Vector((0.0, 0.0, 0.0))
+    for side in ("L", "R"):
+        if f"{side}_Toe" in b:
+            forward += b[f"{side}_Toe"].head_local - b[f"{side}_Foot"].head_local
+    forward = forward - up * forward.dot(up)
+    if forward.length < 1e-6:
+        forward = up.orthogonal()
+    return {"forward": forward.normalized(), "up": up}
+
+
+def _limb_length(armature, limb):
+    b = armature.data.bones
+    return (b[limb[2][1]].head_local - b[limb[2][0]].head_local).length + \
+        (b[limb[1]].head_local - b[limb[2][1]].head_local).length
+
+
+def _perp(v, line):
+    n = line.normalized()
+    return v - n * v.dot(n)
+
+
+def _bend_side(armature, limb, rest_dirs):
+    """Unit vector (pose space) the knee or elbow bends towards in the pose as it is, and
+    whether the body's default was used (limb straight, or bent the wrong way a little)."""
+    pb = armature.pose.bones
+    root, mid = limb[2]
+    a, m, c = pb[root].head, pb[mid].head, pb[limb[1]].head
+    line = c - a
+    off = _perp(m - a, line)
+    parent = pb[root].parent
+    turn = (parent.matrix @ parent.bone.matrix_local.inverted()).to_3x3() if parent else Matrix.Identity(3)
+    default = _perp(turn @ rest_dirs["forward"] * limb[3], line)
+    if default.length < 1e-6:
+        default = turn @ rest_dirs["forward"]
+    default.normalize()
+    if off.length >= STRAIGHT_M or (off.length > 1e-5 and off.dot(default) > 0):
+        return off.normalized(), False
+    return default, True
+
+
+def _make_bones(context, armature, limbs):
+    """Edit mode: per limb a target on the tip's rest, a pole, the helper chain and its riders."""
+    view = context.view_layer
+    keep_active = view.objects.active
+    keep_mode = armature.mode
+    view.objects.active = armature
+    bpy.ops.object.mode_set(mode='EDIT')
+    try:
+        eb = armature.data.edit_bones
+        layer = [i for i, on in enumerate(armature.data.layers) if on][:1] or [0]
+        layers = [i == layer[0] for i in range(32)]
+        for limb in limbs:
+            root, mid = eb[limb[2][0]], eb[limb[2][1]]
+            tip = eb[limb[1]]
+            size = _limb_length(armature, limb)
+            t = eb.new(target_name(limb))
+            t.head, t.tail, t.roll = tip.head.copy(), tip.tail.copy(), tip.roll
+            t.length = max(0.12, size * 0.18)
+            if limb[5] == "Hand":
+                t.parent = eb[HIPS]  # the hands ride with the body; the feet stay on the floor
+            p = eb.new(pole_name(limb))
+            p.head = mid.head.copy()
+            p.tail = p.head + (tip.tail - tip.head).normalized() * 0.06
+            p.parent = t
+            upper = eb.new(chain_name(limb, 0))
+            upper.head, upper.tail = root.head.copy(), mid.head.copy()
+            upper.parent = root.parent
+            lower = eb.new(chain_name(limb, 1))
+            lower.head, lower.tail = mid.head.copy(), tip.head.copy()
+            lower.parent = upper
+            lower.use_connect = True
+            riders = []
+            for i, (game, carrier) in enumerate(((root, upper), (mid, lower))):
+                r = eb.new(rider_name(limb, i))
+                r.head, r.tail, r.roll = game.head.copy(), game.tail.copy(), game.roll
+                r.parent = carrier
+                riders.append(r)
+            for bone in (t, p, upper, lower, *riders):
+                bone.use_deform = False
+                bone.layers = layers
+    finally:
+        bpy.ops.object.mode_set(mode='POSE' if keep_mode == 'POSE' else 'OBJECT')
+        view.objects.active = keep_active
+    for limb in limbs:
+        for i in range(2):
+            for name in (chain_name(limb, i), rider_name(limb, i)):
+                armature.data.bones[name].hide = True
+                armature.pose.bones[name].rotation_mode = 'QUATERNION'
+    group = armature.pose.bone_groups.get(GROUP) or armature.pose.bone_groups.new(name=GROUP)
+    group.color_set = 'THEME02'  # orange
+    for limb in limbs:
+        for name in (target_name(limb), pole_name(limb)):
+            pbone = armature.pose.bones[name]
+            pbone.bone_group = group
+            pbone.rotation_mode = 'QUATERNION'
+            pbone.bone.show_wire = True
+
+
+def _chain_loc(armature, limb):
+    """The helper chain's location that puts its start on the game bone's head (the
+    game bone may carry a location of its own)."""
+    pb = armature.pose.bones
+    upper = pb[chain_name(limb, 0)]
+    rest = upper.bone.matrix_local
+    head = pb[limb[2][0]].head
+    parent = upper.parent
+    if parent is None:
+        local = head
+    else:
+        local = parent.bone.matrix_local @ parent.matrix.inverted() @ head
+    return rest.to_3x3().inverted() @ (local - rest.translation)
+
+
+def _place(context, armature, limbs, side_local, rest_dirs, key_frame=None):
+    """Put the controls on the game bones' pose as it is now (no constraints on yet); key
+    them on key_frame if given. side_local: per limb the bend side in the upper bone's frame."""
+    pb = armature.pose.bones
+    tips, poles, locs = {}, {}, {}
+    for limb in limbs:
+        root = pb[limb[2][0]]
+        tips[limb] = pb[limb[1]].matrix.copy()
+        line = pb[limb[1]].head - root.head
+        bend = _perp(pb[limb[2][1]].head - root.head, line)
+        if bend.length >= STRAIGHT_M:
+            side = bend  # bent: the pole goes in the limb's own plane
+        else:
+            side = _perp(root.matrix.to_3x3() @ side_local[limb], line)
+            if side.length < 1e-6:
+                side = root.matrix.to_3x3() @ side_local[limb]
+        poles[limb] = pb[limb[2][1]].head + side.normalized() * _limb_length(armature, limb)
+        locs[limb] = _chain_loc(armature, limb)
+    for limb in limbs:
+        pb[target_name(limb)].matrix = tips[limb]
+        pb[chain_name(limb, 0)].location = locs[limb]
+    _update(context)
+    for limb in limbs:
+        m = pb[pole_name(limb)].matrix.copy()
+        m.translation = poles[limb]
+        pb[pole_name(limb)].matrix = m
+    _update(context)
+    if key_frame is not None:
+        for limb in limbs:
+            for name in (target_name(limb), pole_name(limb)):
+                pb[name].keyframe_insert("location", frame=key_frame, group=name)
+                pb[name].keyframe_insert("rotation_quaternion", frame=key_frame, group=name)
+            pb[chain_name(limb, 0)].keyframe_insert("location", frame=key_frame, group=chain_name(limb, 0))
+
+
+def _constrain(armature, limb):
+    """The IK on the helper chain; the game bones copy their riders; the tip sits on the
+    chain's end and turns with the target. Returns the IK constraint."""
+    pb = armature.pose.bones
+    ik = pb[chain_name(limb, 1)].constraints.new('IK')
+    ik.name = CONSTRAINT
+    ik.target, ik.subtarget = armature, target_name(limb)
+    ik.pole_target, ik.pole_subtarget = armature, pole_name(limb)
+    ik.chain_count = 2
+    ik.use_stretch = False
+    for i in range(2):
+        c = pb[limb[2][i]].constraints.new('COPY_TRANSFORMS')
+        c.name = CONSTRAINT
+        c.target, c.subtarget = armature, rider_name(limb, i)
+        c.target_space = c.owner_space = 'POSE'
+    tip = pb[limb[1]]
+    c = tip.constraints.new('COPY_LOCATION')
+    c.name = CONSTRAINT
+    c.target, c.subtarget = armature, chain_name(limb, 1)
+    c.head_tail = 1.0
+    c.target_space = c.owner_space = 'POSE'
+    c = tip.constraints.new('COPY_ROTATION')
+    c.name = CONSTRAINT_TURN
+    c.target, c.subtarget = armature, target_name(limb)
+    c.target_space = c.owner_space = 'POSE'
+    return ik
+
+
+def _angle(a, b):
+    d = a.to_quaternion().rotation_difference(b.to_quaternion()).angle
+    return min(d, 2 * math.pi - d)
+
+
+def _fit_pole_angle(context, armature, limb, ik, want):
+    """The pole angle that keeps the limb as it was (want: pose matrices before the controls)."""
+    pb = armature.pose.bones
+
+    def err(angle):
+        ik.pole_angle = angle
+        _update(context)
+        return sum(_angle(pb[n].matrix, want[n]) for n in limb[2])
+
+    best = min((err(math.radians(a)), math.radians(a)) for a in range(-180, 180, 10))[1]
+    step = math.radians(5)
+    while step > math.radians(0.0005):
+        best = min((best - step, best, best + step), key=err)
+        step /= 2
+    err(best)
+    return best
+
+
+def _deviation(armature, before, names):
+    """Largest head move (m) and turn (degrees) of the named bones against `before`."""
+    pb = armature.pose.bones
+    move = max((pb[n].matrix.translation - before[n].translation).length for n in names)
+    turn = max(math.degrees(_angle(pb[n].matrix, before[n])) for n in names)
+    return move, turn
+
+
+def unkeyed_edits(armature, action, frame):
+    """True when a keyed bone channel differs from its key value at frame (he posed without keying)."""
+    if action is None:
+        return False
+    pb = armature.pose.bones
+    for fc in action.fcurves:
+        path = fc.data_path
+        if not path.startswith('pose.bones["'):
+            continue
+        name = path.split('"')[1]
+        prop = path.rsplit(".", 1)[-1]
+        if name not in pb or not hasattr(pb[name], prop):
+            continue
+        try:
+            value = getattr(pb[name], prop)[fc.array_index]
+        except (TypeError, IndexError):
+            continue
+        if abs(value - fc.evaluate(frame)) > 1e-5:
+            return True
+    return False
+
+
+def _fit_riders(context, armature, limbs, want, key_frame=None):
+    """Turn and shift the riders so every game bone sits exactly where `want` has it (the
+    IK bends the helper chain in a plane; a hand-keyed or captured limb need not bend so).
+    Keyed on key_frame if given."""
+    pb = armature.pose.bones
+    for limb in limbs:
+        for i in range(2):
+            rider = pb[rider_name(limb, i)]
+            chain = pb[chain_name(limb, i)]
+            m = rider.bone.matrix_local.inverted() @ chain.bone.matrix_local @ chain.matrix.inverted() @ want[limb[2][i]]
+            loc, rot, _scale = m.decompose()
+            rider.location = loc
+            rider.rotation_quaternion = rot
+            if key_frame is not None:
+                rider.keyframe_insert("location", frame=key_frame, group=rider.name)
+                rider.keyframe_insert("rotation_quaternion", frame=key_frame, group=rider.name)
+    _update(context)
+
+
+def _most(a, b):
+    return (max(a[0], b[0]), max(a[1], b[1]))
+
+
+def _plain(context, armature, names):
+    """The game bones' pose from their own keys (the controls' copies muted)."""
+    mute(armature, True)
+    _update(context)
+    out = {n: armature.pose.bones[n].matrix.copy() for n in names}
+    mute(armature, False)
+    _update(context)
+    return out
+
+
+def add_controls(context, armature):
+    """Add the controls on the pose as it is, keyed on every frame that holds a key (and on
+    the current frame when it was posed without a key), so nothing moves on those frames.
+    Between keys the limbs then follow the handles, which can differ from the old
+    in-betweens; the report gives the largest difference. Returns a report dict."""
+    check_rig(armature)
+    if has_controls(armature):
+        raise IkProblem(f"{armature.name} already has IK Legs and Arms.")
+    scene = context.scene
+    limbs = limbs_of(armature)
+    rest_dirs = rest_directions(armature)
+    cur = scene.frame_current
+    action = _action(armature)
+    frames = keyed_frames(action)
+    edited = bool(frames) and unkeyed_edits(armature, action, cur)
+    key_frames = sorted(set(frames) | ({cur} if edited else set()))
+    pb = armature.pose.bones
+    _update(context)
+    names = [p.name for p in pb]
+    side_local, defaulted = {}, []
+    for limb in limbs:
+        side, used_default = _bend_side(armature, limb, rest_dirs)
+        side_local[limb] = pb[limb[2][0]].matrix.to_3x3().inverted() @ side
+        if used_default:
+            defaulted.append(limb[4])
+    want = {cur: {n: pb[n].matrix.copy() for n in names}}
+    basis = {n: pb[n].matrix_basis.copy() for n in names}
+    # Edit mode re-reads the action on the way back: put the pose he sees back on the bones.
+    _make_bones(context, armature, limbs)
+    for n, m in basis.items():
+        pb[n].matrix_basis = m
+    _update(context)
+    if key_frames and cur not in key_frames:
+        del want[cur]
+    if not key_frames or cur in key_frames:
+        _place(context, armature, limbs, side_local, rest_dirs, key_frame=cur if key_frames else None)
+    for f in key_frames:
+        if f == cur:
+            continue
+        scene.frame_set(f)
+        want[f] = {n: pb[n].matrix.copy() for n in names}
+        _place(context, armature, limbs, side_local, rest_dirs, key_frame=f)
+    fit_frame = cur if cur in want else min(key_frames, key=lambda f: abs(f - cur))
+    if key_frames:
+        scene.frame_set(fit_frame)
+    angles = {}
+    for limb in limbs:
+        ik = _constrain(armature, limb)
+        angles[limb[4]] = math.degrees(_fit_pole_angle(context, armature, limb, ik, want[fit_frame]))
+    for f in (key_frames or [cur]):
+        if key_frames:
+            scene.frame_set(f)
+        _fit_riders(context, armature, limbs, want[f], key_frame=f if key_frames else None)
+    keyed_worst = (0.0, 0.0)
+    for f in (key_frames or [cur]):
+        if key_frames:
+            scene.frame_set(f)
+        _update(context)
+        keyed_worst = _most(keyed_worst, _deviation(armature, want[f], names))
+    between = None
+    if key_frames:
+        start, end = action.frame_range
+        others = [f for f in range(int(math.floor(start)), int(math.ceil(end)) + 1) if f not in key_frames]
+        for f in others:
+            scene.frame_set(f)
+            plain = _plain(context, armature, names)
+            between = _most(between or (0.0, 0.0), _deviation(armature, plain, names))
+        scene.frame_set(cur)
+    return {"limbs": [l[4] for l in limbs], "keyed": len(key_frames), "keyed_current": edited,
+            "move_m": keyed_worst[0], "turn_deg": keyed_worst[1], "between": between,
+            "defaulted": defaulted, "pole_angles": angles}
+
+
+def mute(armature, muted):
+    """Mute (or unmute) the game bones' copies; muted, the rig shows its plain keys."""
+    for p in armature.pose.bones:
+        if is_control(p.name):
+            continue
+        for c in p.constraints:
+            if c.name in CONSTRAINT_NAMES:
+                c.mute = muted
+
+
+def chain_bones(armature):
+    """The bones the controls move, parents first."""
+    out = []
+    for limb in limbs_of(armature):
+        out.extend(limb[2])
+        out.append(limb[1])
+    return out
+
+
+def visual_locals(context, armature, names):
+    """matrix_basis per name that gives the pose the viewport shows now, constraints included."""
+    pb = armature.pose.bones
+    visual = {}
+    for n in names:
+        visual[n] = pb[n].matrix.copy()
+        parent = pb[n].parent
+        if parent is not None and parent.name not in visual:
+            visual[parent.name] = parent.matrix.copy()
+    return {n: _local(armature, n, visual) for n in names}
+
+
+def _set_basis(pbone, m, prev=None):
+    loc, rot, scale = m.decompose()
+    if prev is not None and rot.dot(prev) < 0:
+        rot.negate()
+    pbone.location = loc
+    pbone.rotation_quaternion = rot
+    return rot
+
+
+def remove_controls(context, armature):
+    """Take the controls off; the limbs keep the pose they show, on every keyed frame. Returns a report."""
+    if not has_controls(armature):
+        raise IkProblem(f"{armature.name} has no IK Legs and Arms to take off.")
+    scene = context.scene
+    cur = scene.frame_current
+    names = chain_bones(armature)
+    pb = armature.pose.bones
+    action = _action(armature)
+    frames = keyed_frames(action)
+    _update(context)
+    now = visual_locals(context, armature, names)
+    basis = {p.name: p.matrix_basis.copy() for p in pb if not is_control(p.name)}
+    game = list(basis)
+    baked = {}
+    for f in frames:
+        if f == cur:
+            continue
+        scene.frame_set(f)
+        baked[f] = visual_locals(context, armature, names)
+    others = []
+    looks = {}
+    if frames:
+        start, end = action.frame_range
+        others = [f for f in range(int(math.floor(start)), int(math.ceil(end)) + 1) if f not in frames]
+        for f in others:
+            scene.frame_set(f)
+            looks[f] = {n: pb[n].matrix.copy() for n in game}
+        scene.frame_set(cur)
+    for p in pb:
+        for c in list(p.constraints):
+            if c.name in CONSTRAINT_NAMES:
+                p.constraints.remove(c)
+    for n in names:
+        pb[n].rotation_mode = 'QUATERNION'
+    for f, locals_ in sorted(baked.items()):
+        for n in names:
+            _set_basis(pb[n], locals_[n], pb[n].rotation_quaternion.copy())
+            pb[n].keyframe_insert("location", frame=f, group=n)
+            pb[n].keyframe_insert("rotation_quaternion", frame=f, group=n)
+    for name, m in basis.items():
+        pb[name].matrix_basis = m
+    for n in names:
+        _set_basis(pb[n], now[n])
+        if cur in frames:
+            pb[n].keyframe_insert("location", frame=cur, group=n)
+            pb[n].keyframe_insert("rotation_quaternion", frame=cur, group=n)
+    dropped = drop_control_keys(armature)
+    _delete_bones(context, armature)
+    _update(context)
+    between = None
+    if others:
+        for f in others:
+            scene.frame_set(f)
+            between = _most(between or (0.0, 0.0), _deviation(armature, looks[f], game))
+        scene.frame_set(cur)
+        for name, m in basis.items():
+            pb[name].matrix_basis = m
+        for n in names:
+            _set_basis(pb[n], now[n])
+        _update(context)
+    return {"keyed": len(frames), "curves_dropped": dropped, "between": between}
+
+
+def drop_control_keys(armature):
+    """Remove the control bones' curves from every action of the file that has them."""
+    dropped = 0
+    for action in bpy.data.actions:
+        for fc in list(action.fcurves):
+            if fc.data_path.startswith(f'pose.bones["{CONTROL_PREFIX}'):
+                action.fcurves.remove(fc)
+                dropped += 1
+        for group in list(action.groups):
+            if is_control(group.name) and not group.channels:
+                action.groups.remove(group)
+    return dropped
+
+
+def _delete_bones(context, armature):
+    view = context.view_layer
+    keep_active = view.objects.active
+    keep_mode = armature.mode
+    view.objects.active = armature
+    bpy.ops.object.mode_set(mode='EDIT')
+    try:
+        eb = armature.data.edit_bones
+        for bone in [b for b in eb if is_control(b.name)]:
+            eb.remove(bone)
+    finally:
+        bpy.ops.object.mode_set(mode='POSE' if keep_mode == 'POSE' else 'OBJECT')
+        view.objects.active = keep_active
+    group = armature.pose.bone_groups.get(GROUP)
+    if group is not None:
+        armature.pose.bone_groups.remove(group)
+
+
+class baked_for_export:
+    """With IK Legs and Arms on: during the export the rig plays a copy of its action with
+    the pose the viewport shows baked into plain keys on every frame, the constraints muted
+    and the control bones' curves left out. Everything is put back on exit."""
+
+    def __init__(self, context, armature, tmp_prefix):
+        self.context, self.armature, self.tmp = context, armature, tmp_prefix
+        self.active = has_controls(armature) and _action(armature) is not None
+        self.note = ""
+        self.modes = {}
+
+    def __enter__(self):
+        if not self.active:
+            return self
+        context, armature = self.context, self.armature
+        scene = context.scene
+        self.cur = (scene.frame_current, scene.frame_subframe)
+        self.action = _action(armature)
+        self.name = self.action.name
+        start, end = self.action.frame_range
+        frames = list(range(int(math.floor(start)), int(math.ceil(end)) + 1))
+        names = chain_bones(armature)
+        baked = {}
+        for f in frames:
+            scene.frame_set(f)
+            baked[f] = visual_locals(context, armature, names)
+        copy = self.action.copy()
+        self.action.name = self.tmp + "IK_" + self.name
+        copy.name = self.name
+        for fc in list(copy.fcurves):
+            path = fc.data_path
+            if path.startswith(f'pose.bones["{CONTROL_PREFIX}'):
+                copy.fcurves.remove(fc)
+            elif path.startswith('pose.bones["') and path.split('"')[1] in names and \
+                    path.rsplit(".", 1)[-1] in ("location", "rotation_quaternion", "rotation_euler", "rotation_axis_angle"):
+                copy.fcurves.remove(fc)
+        for n in names:
+            curves = {("location", i): copy.fcurves.new(f'pose.bones["{n}"].location', index=i, action_group=n)
+                      for i in range(3)}
+            curves.update({("rotation_quaternion", i): copy.fcurves.new(
+                f'pose.bones["{n}"].rotation_quaternion', index=i, action_group=n) for i in range(4)})
+            for c in curves.values():
+                c.keyframe_points.add(len(frames))
+            prev = None
+            for k, f in enumerate(frames):
+                loc, rot, _scale = baked[f][n].decompose()
+                if prev is not None and rot.dot(prev) < 0:
+                    rot.negate()
+                prev = rot
+                for i in range(3):
+                    curves[("location", i)].keyframe_points[k].co = (f, loc[i])
+                for i in range(4):
+                    curves[("rotation_quaternion", i)].keyframe_points[k].co = (f, rot[i])
+            for c in curves.values():
+                for kp in c.keyframe_points:
+                    kp.interpolation = 'LINEAR'
+                c.update()
+            pbone = armature.pose.bones[n]
+            self.modes.setdefault(n, pbone.rotation_mode)
+            pbone.rotation_mode = 'QUATERNION'
+        self.copy = copy
+        mute(armature, True)
+        armature.animation_data.action = copy
+        scene.frame_set(self.cur[0], subframe=self.cur[1])
+        self.note = f" (IK Legs and Arms baked into plain keys on {len(frames)} frames for the clip; the .blend keeps the controls)"
+        return self
+
+    def __exit__(self, *_exc):
+        if not self.active:
+            return False
+        armature = self.armature
+        armature.animation_data.action = self.action
+        bpy.data.actions.remove(self.copy)
+        self.action.name = self.name
+        for name, mode in self.modes.items():
+            armature.pose.bones[name].rotation_mode = mode
+        mute(armature, False)
+        self.context.scene.frame_set(self.cur[0], subframe=self.cur[1])
+        return False

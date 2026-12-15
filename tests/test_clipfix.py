@@ -233,5 +233,49 @@ class CheckTests(unittest.TestCase):
             self.assertNotIn("good.gltf", out.getvalue())
 
 
+class DropControlNodesTest(unittest.TestCase):
+    """IK Legs and Arms' control bones never reach a clip."""
+
+    def gltf(self):
+        return {
+            "scenes": [{"nodes": [0]}],
+            "nodes": [
+                {"name": "Root", "children": [1]},
+                {"name": "COM", "children": [2, 3, 5]},
+                {"name": "L_Thigh"},
+                {"name": "SSF_IK_L_Foot", "children": [4]},
+                {"name": "SSF_IK_L_Knee"},
+                {"name": "R_Thigh"},
+            ],
+            "animations": [{"name": "clip", "samplers": [{"input": i, "output": i} for i in range(5)],
+                            "channels": [{"sampler": i, "target": {"node": n, "path": "rotation"}}
+                                         for i, n in enumerate((1, 2, 3, 4, 5))]}],
+        }
+
+    def test_control_nodes_and_their_channels_go(self):
+        g = self.gltf()
+        gone = clipfix.drop_nodes(g, clipfix.CONTROL_PREFIXES)
+        self.assertEqual(gone, ["SSF_IK_L_Foot", "SSF_IK_L_Knee"])
+        self.assertEqual([n["name"] for n in g["nodes"]], ["Root", "COM", "L_Thigh", "R_Thigh"])
+        self.assertEqual(g["nodes"][1]["children"], [2, 3])
+        anim = g["animations"][0]
+        self.assertEqual([(c["sampler"], c["target"]["node"]) for c in anim["channels"]], [(0, 1), (1, 2), (2, 3)])
+        self.assertEqual([s["input"] for s in anim["samplers"]], [0, 1, 4])
+        self.assertEqual(clipfix.check_gltf(g)[0], [])
+
+    def test_no_control_nodes_changes_nothing(self):
+        g = self.gltf()
+        del g["nodes"][3:5]
+        g["nodes"][1]["children"] = [2, 3]
+        g["animations"][0]["channels"] = g["animations"][0]["channels"][:2]
+        before = copy.deepcopy(g)
+        self.assertEqual(clipfix.drop_nodes(g, clipfix.CONTROL_PREFIXES), [])
+        self.assertEqual(g, before)
+
+    def test_check_flags_a_clip_with_control_bones(self):
+        problems, _w = clipfix.check_gltf(self.gltf())
+        self.assertTrue(any("IK control bones" in p for p in problems), problems)
+
+
 if __name__ == "__main__":
     unittest.main()

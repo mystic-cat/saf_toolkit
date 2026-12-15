@@ -1,6 +1,7 @@
 import bpy
 
 from . import gamepose_bl
+from . import ik_bl
 from . import utils
 
 
@@ -25,6 +26,7 @@ class SSF_PT_Panel(bpy.types.Panel):
         box.operator("scene_forge.import_model", text="Import Selected Model", icon='MESH_MONKEY')
         box.operator("scene_forge.switch_rig_to_vco", text="Switch Rig to VCO...", icon='ARMATURE_DATA')
         box.operator("scene_forge.new_animation", text="New Animation...", icon='ACTION_TWEAK')
+        ik_bl.draw_ik(box, context)
         row = box.row(align=True)
         row.operator("scene_forge.load_game_pose", text="Load Game Pose...", icon='POSE_HLT')
         row.operator("scene_forge.game_pose_pick", text="", icon='DOWNARROW_HLT')

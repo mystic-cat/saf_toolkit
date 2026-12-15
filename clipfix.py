@@ -18,6 +18,9 @@ ROOT_NAMES = ("root", "humanexportroot")
 # way. SAF_TMP_ is the name used before the rename to Stellar Scene Forge.
 TMP_PREFIXES = ("SSF_TMP_", "SAF_TMP_")
 
+# IK Legs and Arms' control bones (ikrig.CONTROL_PREFIX): never in a clip.
+CONTROL_PREFIXES = ("SSF_IK_",)
+
 
 class ClipError(Exception):
     """The clip cannot be fixed safely."""
@@ -119,17 +122,70 @@ def drop_unkeyed_physics(gltf, keyed_names):
     return removed
 
 
-def fix_gltf_file(path, keyed_names=None, prefer=None, drop_prefix=None, strip_scale=False):
+def drop_nodes(gltf, prefixes):
+    """Remove the nodes whose name starts with one of prefixes, with everything under them
+    and every channel that drives them (IK Legs and Arms' control bones live only in the
+    .blend). Node indices are renumbered everywhere; returns the names removed."""
+    nodes = gltf.get("nodes") or []
+    gone = set()
+    stack = [i for i, n in enumerate(nodes) if n.get("name", "").startswith(tuple(prefixes))]
+    while stack:
+        i = stack.pop()
+        if i in gone:
+            continue
+        gone.add(i)
+        stack.extend(nodes[i].get("children") or [])
+    if not gone:
+        return []
+    remap, kept = {}, []
+    for i, node in enumerate(nodes):
+        if i not in gone:
+            remap[i] = len(kept)
+            kept.append(node)
+    for node in kept:
+        if "children" in node:
+            node["children"] = [remap[c] for c in node["children"] if c in remap]
+            if not node["children"]:
+                del node["children"]
+    for scene in gltf.get("scenes") or []:
+        if "nodes" in scene:
+            scene["nodes"] = [remap[c] for c in scene["nodes"] if c in remap]
+    for skin in gltf.get("skins") or []:
+        if any(j in gone for j in skin.get("joints", [])):
+            raise ClipError("a skin uses a control bone; export without skins")
+        skin["joints"] = [remap[j] for j in skin.get("joints", [])]
+        if "skeleton" in skin:
+            skin["skeleton"] = remap[skin["skeleton"]]
+    for anim in gltf.get("animations") or []:
+        keep = [c for c in anim.get("channels", []) if c.get("target", {}).get("node") not in gone]
+        for c in keep:
+            if "node" in c.get("target", {}):
+                c["target"]["node"] = remap[c["target"]["node"]]
+        used = sorted({c["sampler"] for c in keep})
+        renum = {old: new for new, old in enumerate(used)}
+        anim["samplers"] = [anim["samplers"][i] for i in used]
+        for c in keep:
+            c["sampler"] = renum[c["sampler"]]
+        anim["channels"] = keep
+    names = [nodes[i].get("name", str(i)) for i in sorted(gone)]
+    gltf["nodes"] = kept
+    return names
+
+
+def fix_gltf_file(path, keyed_names=None, prefer=None, drop_prefix=None, strip_scale=False, drop_node_prefixes=()):
     """Fix a .gltf file on disk in place. Returns the report dict.
 
     keyed_names: bone names the author keyed; when given, unkeyed physics bones lose
     their channels (drop_unkeyed_physics).
+    drop_node_prefixes: nodes named so are removed first (drop_nodes).
     """
     if not path.lower().endswith(".gltf"):
         raise ClipError("only .gltf files are fixed: %s" % path)
     with open(path, "r", encoding="utf-8") as fh:
         gltf = json.load(fh)
+    dropped_nodes = drop_nodes(gltf, drop_node_prefixes) if drop_node_prefixes else []
     report = fix_gltf_data(gltf, prefer=prefer, drop_prefix=drop_prefix, strip_scale=strip_scale)
+    report["dropped_nodes"] = dropped_nodes
     report["physics_channels_dropped"] = drop_unkeyed_physics(gltf, keyed_names) if keyed_names is not None else 0
     with open(path, "w", encoding="utf-8") as fh:
         json.dump(gltf, fh, separators=(",", ":"))
@@ -161,6 +217,9 @@ def check_gltf(gltf, temp_prefixes=TMP_PREFIXES):
             problems.append("the export root '%s' has a scale" % name)
         if "matrix" in node:
             problems.append("the export root '%s' has a matrix" % name)
+    controls = [n.get("name", "") for n in nodes if n.get("name", "").startswith(CONTROL_PREFIXES)]
+    if controls:
+        problems.append("IK control bones are in the clip (%s)" % ", ".join(controls[:4]))
     temps = [a.get("name", "") for a in anims if a.get("name", "").startswith(temp_prefixes)]
     # A temp-named first animation passes only when no other animation could be the body
     # (an actor whose own action kept an old temp name).

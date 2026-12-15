@@ -11,6 +11,7 @@ from bpy_extras.io_utils import ImportHelper
 from mathutils import Matrix
 
 from . import cues
+from . import ik_bl
 from . import folders
 from . import gamepose
 from . import takeloop
@@ -341,6 +342,10 @@ class SSF_OT_LoadGamePose(bpy.types.Operator, ImportHelper):
         if armature is None:
             self.report({'WARNING'}, "Pick an actor with a rig as the Target first.")
             return {'CANCELLED'}
+        stop = ik_bl.blocked(armature, "load the game pose")
+        if stop:
+            self.report({'WARNING'}, stop)
+            return {'CANCELLED'}
         folders.remember("poses", bpy.path.abspath(self.filepath))
         try:
             cap = gamepose.load_capture(self.filepath)
@@ -430,6 +435,10 @@ class SSF_OT_RetrimTake(bpy.types.Operator):
 
     def execute(self, context):
         top, armature = target_actor(context)
+        stop = ik_bl.blocked(armature, "re-trim the take")
+        if stop:
+            self.report({'WARNING'}, stop)
+            return {'CANCELLED'}
         action = take_action(armature)
         if action is None:
             self.report({'WARNING'}, "Load a recorded take on the Target first (Load Game Pose, Recorded take as action).")
@@ -467,6 +476,10 @@ class SSF_OT_TakeToRig(bpy.types.Operator):
 
     def execute(self, context):
         _top_obj, armature = target_actor(context)
+        stop = ik_bl.blocked(armature, "play the take on the rig")
+        if stop:
+            self.report({'WARNING'}, stop)
+            return {'CANCELLED'}
         action = take_action(armature)
         if action is None:
             self.report({'WARNING'}, "Load a recorded take on the Target first.")
@@ -632,6 +645,12 @@ class SSF_OT_NewAnimation(bpy.types.Operator):
         if name in bpy.data.actions:
             self.report({'WARNING'}, f"An animation named '{name}' is already in this file; give the new one another name.")
             return {'CANCELLED'}
+        if self.start != 'CURRENT':
+            stop = ik_bl.blocked(armature, "start the new animation from the "
+                                 + ("rest pose" if self.start == 'REST' else "game pose"))
+            if stop:
+                self.report({'WARNING'}, stop + " (Starting from the current pose works with it on.)")
+                return {'CANCELLED'}
         if self.start == 'GAME' and (self.capture == 'NONE' or not os.path.isfile(self.capture)):
             self.report({'WARNING'}, "Pick a game pose, or start from the current or rest pose.")
             return {'CANCELLED'}

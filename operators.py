@@ -9,6 +9,8 @@ import mathutils
 from . import clipfix
 from . import contact
 from . import folders
+from . import ikrig
+from . import ik_bl
 from . import cues_bl
 from . import scene_bl
 from . import rigswitch
@@ -202,6 +204,10 @@ class SSF_OT_SwitchRigToVco(bpy.types.Operator):
             picked_note = f" (you had {old_top.name} selected, a creature; switched the human actor {humans[0].name})"
             old_top = humans[0]
             old_rig = utils.find_armature_in_hierarchy(old_top)
+        stop = ik_bl.blocked(old_rig, "switch the rig")
+        if stop:
+            self.report({'ERROR'}, stop)
+            return {'CANCELLED'}
         actions = rigswitch.actions_of(old_rig)
         if not actions:
             self.report({'ERROR'}, f"{old_rig.name} has no animation to carry over.")
@@ -296,7 +302,9 @@ class SSF_OT_ExportClip(bpy.types.Operator):
 
         folders.remember("clips", export_dir)
         export_path = os.path.join(export_dir, f"{custom_name}.gltf")
-        result = export_actor_gltf(context, top_root, export_path)
+        armature = utils.find_armature_in_hierarchy(top_root)
+        with ikrig.baked_for_export(context, armature, TMP_PREFIX) as baked:
+            result = export_actor_gltf(context, top_root, export_path)
         if result:
             self.report({'ERROR'}, result)
             return {'CANCELLED'}
@@ -306,7 +314,7 @@ class SSF_OT_ExportClip(bpy.types.Operator):
         except ClipNotReady as err:
             self.report({'ERROR'}, f"Exported, but {os.path.basename(export_path)} is not OSF-ready: {err}")
             return {'CANCELLED'}
-        self.report({'INFO'}, f"Exported OSF clip to {export_path}{note}")
+        self.report({'INFO'}, f"Exported OSF clip to {export_path}{note}{baked.note}")
         return {'FINISHED'}
 
 
@@ -327,7 +335,7 @@ def finish_clip(context, top_root, export_path):
     try:
         report = clipfix.fix_gltf_file(export_path, keyed_names=keyed_bone_names(top_root),
                                        prefer=own_action_name(top_root), drop_prefix=clipfix.TMP_PREFIXES,
-                                       strip_scale=sized)
+                                       strip_scale=sized, drop_node_prefixes=clipfix.CONTROL_PREFIXES)
     except clipfix.ClipError as err:
         raise ClipNotReady(str(err))
     note = ""

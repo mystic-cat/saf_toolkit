@@ -125,6 +125,25 @@ The offset is in her frame: x to her right, y in front of her, z up, metres; hea
 
 The model stays as it is. Save the .blend yourself to keep the work; every action, old and new, is in it.
 
+### IK Legs and Arms (pose by pulling)
+
+**Add IK Legs and Arms** (under New Animation) lets you pose a VCO body by pulling instead of turning every bone. It adds orange handles: one at each foot and hand, one in front of each knee and one behind each elbow, and picks **COM** (the hips) for you.
+
+- Grab COM (G) and move it down: the knees bend and the feet stay where they are. R turns the body.
+- Grab a foot or hand handle: the leg or arm follows, and the foot or hand turns with the handle. The hand handles ride with COM, so the hands come along when the body moves; the foot handles stay on the floor.
+- Move a knee or elbow handle to choose which way the joint points.
+- Key the handles and COM like any bone (select them, I, Location & Rotation).
+
+Nothing moves when you add it. The handles are keyed on every frame that has a key, and on the current frame too if you posed it without a key. Each keyed frame then looks exactly as before. Between keys the limbs follow the handles, so in-betweens can differ from the old ones; the message gives the largest difference.
+
+**Remove IK Legs and Arms** takes everything off. The legs and arms are keyed as plain bone turns on every keyed frame, so those frames look as they did; the message gives the largest in-between difference. No handle, helper bone or constraint is left.
+
+**Export OSF Clip** works with the handles on. For the export only, it plays a copy of your action with the pose the viewport shows written as plain keys on every frame. The handles and helper bones never reach the clip, and your action, handles and constraints are put back as they were. The test proves the clip's bones match the viewport to 0.002 mm.
+
+Order: Switch Rig to VCO, Load Game Pose, takes and New Animation (from the rest or a game pose) come first. With the handles on, those tools refuse and say to remove the handles first. New Animation from the current pose works with them on. An SFF Body template rig has no COM bone; it is refused with the way round it (Switch Rig to VCO).
+
+Why Blender's own Auto IK fails on this rig: no game bone is connected to its parent, and the leg bones' tails do not point down the leg (R_Thigh is 3.4 cm long and points sideways). Blender's IK lays a chain head to tail, so it puts the foot on the calf's sideways tail. The handles bend a hidden, properly shaped helper chain instead, and the game bones copy it.
+
 ### Cues (body events)
 
 Cues are timeline markers. The **Cues** panel (Scene Forge tab) places them so nothing is typed:

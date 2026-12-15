@@ -1,7 +1,7 @@
 bl_info = {
     "name": "Stellar Scene Forge",
     "author": "Mystic_Cat",
-    "version": (2, 5, 18),
+    "version": (2, 5, 19),
     "blender": (3, 6, 0),
     "location": "View3D > Sidebar > Scene Forge",
     "description": "Author Starfield animations for OSF Animation: race rigs and VCO bodies, OSF-ready glTF clips.",
@@ -17,7 +17,7 @@ from bpy.app.handlers import persistent
 # Load (or, after a reinstall in the same Blender session, reload) every part in
 # dependency order. Without the reload Blender keeps the previous version's parts in
 # memory and a reinstall fails until Blender is restarted.
-_PARTS = ("folders", "clipfix", "contact", "rigswitch", "ba2", "rigbuild", "gamepose", "takeloop", "vco", "utils", "cues", "cues_bl", "scenepack", "clipcat", "scene_bl", "vco_import", "gamepose_bl", "operators", "ui")
+_PARTS = ("folders", "clipfix", "contact", "rigswitch", "ba2", "rigbuild", "gamepose", "takeloop", "vco", "utils", "cues", "cues_bl", "scenepack", "clipcat", "scene_bl", "vco_import", "ikrig", "ik_bl", "gamepose_bl", "operators", "ui")
 for _part in _PARTS:
     _full = f"{__name__}.{_part}"
     if _full in sys.modules:
@@ -40,6 +40,8 @@ from . import cues_bl  # noqa: E402
 from . import scenepack  # noqa: E402
 from . import scene_bl  # noqa: E402
 from . import vco_import  # noqa: E402
+from . import ikrig  # noqa: E402,F401
+from . import ik_bl  # noqa: E402
 from . import gamepose_bl  # noqa: E402
 from . import operators  # noqa: E402
 from . import ui  # noqa: E402
@@ -111,7 +113,7 @@ classes = (
     operators.SSF_OT_ExportClip,
     operators.SSF_OT_OpenExportFolder,
     ui.SSF_PT_Panel,
-) + cues_bl.classes + scene_bl.classes
+) + ik_bl.classes + cues_bl.classes + scene_bl.classes
 
 # Text settings SAF Toolkit stored on each scene, and where they now live.
 # (Its drop-down choices are stored as numbers that no longer mean anything, so they are not carried.)
