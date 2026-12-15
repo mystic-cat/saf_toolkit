@@ -188,13 +188,43 @@ class SSF_OT_IkKeyAnimation(bpy.types.Operator):
 
 
 def unkeyed_line(layout, armature):
-    """With the IK on: the animation on the rig has no handle keys (the handles stand where
-    another animation left them)."""
+    """With the IK on: keyed frames of the animation on the rig where a handle has no key
+    (the pose he sees there lives only in the handles and is lost when they move)."""
     action = ikrig._action(armature)
-    if action is not None and not ikrig.has_handle_keys(action) and ikrig.keyed_frames(action):
-        layout.label(text=f"'{action.name}' has no IK handle keys: it shows the handles, not its keys.",
-                     icon='ERROR')
-        layout.operator("scene_forge.ik_key_animation", icon='KEY_HLT')
+    frames = ikrig.unkeyed_handle_frames(armature, action)
+    if not frames:
+        return
+    col = layout.column(align=True)
+    col.alert = True
+    col.label(text="IK handles are not keyed: your pose is not saved", icon='ERROR')
+    shown = ", ".join(str(f) for f in frames[:8]) + (" ..." if len(frames) > 8 else "")
+    col.label(text=f"(frame {shown} of '{action.name}')")
+    col.operator("scene_forge.ik_key_as_shown", icon='KEY_HLT')
+    if not ikrig.has_handle_keys(action):
+        layout.operator("scene_forge.ik_key_animation", text="Key the Handles from the Bone Keys (made before IK)",
+                        icon='KEY_HLT')
+
+
+class SSF_OT_IkKeyAsShown(bpy.types.Operator):
+    """Key the IK handles on every keyed frame of the animation on the rig, each as the 3D view shows that frame now, so the pose is saved"""
+    bl_idname = "scene_forge.ik_key_as_shown"
+    bl_label = "Key the IK Handles as Shown"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    def execute(self, context):
+        armature = ik_rig(context)
+        if armature is None or not ikrig.has_controls(armature) or ikrig._action(armature) is None:
+            self.report({'WARNING'}, "The Target's rig needs IK on and an animation on it.")
+            return {'CANCELLED'}
+        keep_mode = armature.mode
+        _to_object_mode(context)
+        frames = ikrig.key_handles_as_shown(context, armature)
+        if keep_mode == 'POSE':
+            context.view_layer.objects.active = armature
+            bpy.ops.object.mode_set(mode='POSE')
+        self.report({'INFO'}, f"IK handles keyed as shown on {len(frames)} frame(s) of "
+                              f"'{ikrig._action(armature).name}': the pose is saved.")
+        return {'FINISHED'}
 
 
 class SSF_OT_IkGrabHips(bpy.types.Operator):
@@ -225,7 +255,7 @@ def upgrade_all(context):
         if obj.type != 'ARMATURE' or not ikrig.has_controls(obj):
             continue
         unkeyed = [a for a in ikrig.own_actions(context, obj)
-                   if not ikrig.has_handle_keys(a) and ikrig.keyed_frames(a)]
+                   if not ikrig.has_handle_keys(a) and ikrig.keyed_frames(a) and a is not ikrig._action(obj)]
         if not (ikrig.old_poles(obj) or ikrig.missing_twists(obj) or unkeyed):
             continue
         what = []
@@ -240,7 +270,7 @@ def upgrade_all(context):
                     done.append((obj.name, rep))
                     print(f"Scene Forge: IK {label} of {obj.name} updated: {rep}")
             if unkeyed:
-                others = ikrig.key_missing(context, obj)
+                others = ikrig.key_missing(context, obj, skip=(ikrig._action(obj),))
                 if others:
                     what.append("handles keyed in " + ", ".join(n for n, _k, _w in others))
                     worst = max([worst] + [w[0] for _n, _k, w in others])
@@ -269,6 +299,10 @@ def _after_load(_dummy):
 
 
 def register_handlers():
+    if ikrig.autokey_handles not in bpy.app.handlers.depsgraph_update_post:
+        bpy.app.handlers.depsgraph_update_post.append(ikrig.autokey_handles)
+    if ikrig.forget_body_keys not in bpy.app.handlers.load_pre:
+        bpy.app.handlers.load_pre.append(ikrig.forget_body_keys)
     bpy.types.Scene.ssf_ik_keep_between = bpy.props.BoolProperty(
         name="Keep the in-between look", default=False,
         description="Remove keys the legs and arms on every frame of each animation (not only its "
@@ -279,6 +313,12 @@ def register_handlers():
 
 
 def unregister_handlers():
+    for h in list(bpy.app.handlers.depsgraph_update_post):
+        if getattr(h, "__name__", "") == "autokey_handles":
+            bpy.app.handlers.depsgraph_update_post.remove(h)
+    for h in list(bpy.app.handlers.load_pre):
+        if getattr(h, "__name__", "") == "forget_body_keys":
+            bpy.app.handlers.load_pre.remove(h)
     if hasattr(bpy.types.Scene, "ssf_ik_keep_between"):
         del bpy.types.Scene.ssf_ik_keep_between
     if _after_load in bpy.app.handlers.load_post:
@@ -326,4 +366,4 @@ def draw_ik(layout, context):
         layout.operator("scene_forge.ik_add", text="Add IK Legs and Arms", icon='CON_KINEMATIC')
 
 
-classes = (SSF_OT_IkAdd, SSF_OT_IkRemove, SSF_OT_IkKeyAnimation, SSF_OT_IkGrabHips)
+classes = (SSF_OT_IkAdd, SSF_OT_IkRemove, SSF_OT_IkKeyAnimation, SSF_OT_IkKeyAsShown, SSF_OT_IkGrabHips)

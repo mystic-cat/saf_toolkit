@@ -271,6 +271,13 @@ On a recorded take with a key on every frame, Add can take about a minute.
 - **Opening a file** with the IK on keys the handles in any of its animations that lack them. The line in the IK box says which.
 - **Remove IK** puts plain keys on each animation's keyed frames, as before. Between keys the limbs then turn from key to key again; the message gives how far they move. To keep the in-between look, tick **Keep the in-between look** before Remove: the legs and arms are then keyed on every frame of each animation.
 
+#### Your IK pose is always keyed (2.5.30)
+
+With the IK on, the pose you see lives in the handles. 2.5.30 makes sure the handles get keys:
+- When the body gets a key on a frame (I with the body bones picked, or auto-keying), the handles are keyed on that frame too, as they stand.
+- If any keyed frame of the animation on the rig has a handle without a key, the IK box says **"IK handles are not keyed: your pose is not saved"** and lists the frames. **Key the IK Handles as Shown** keys them on every keyed frame, as the 3D view shows each one now.
+- Remove IK on one rig only takes that rig's handle keys out of that rig's animations. Up to 2.5.29, Remove on one rig, e.g. the grub, deleted every rig's handle keys in the whole file.
+
 ### IK Body Curve: the Xenogrub and the Heatleech
 
 On a Xenogrub (any of the 16 LarvaA models) or the Heatleech, the same button reads **Add IK Body Curve**. The body then bends along a smooth curve that you shape with orange handles:

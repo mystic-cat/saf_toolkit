@@ -434,6 +434,11 @@ def _plain(context, armature, names):
 
 
 def add_controls(context, armature):
+    with quiet():
+        return _add_controls(context, armature)
+
+
+def _add_controls(context, armature):
     """Add the controls on the pose as it is, keyed on every frame that holds a key (and on
     the current frame when it was posed without a key), so nothing moves on those frames.
     Between keys the limbs then follow the handles, which can differ from the old
@@ -672,6 +677,11 @@ def _set_basis(pbone, m, prev=None):
 
 
 def remove_controls(context, armature, every_frame=False):
+    with quiet():
+        return _remove_controls(context, armature, every_frame)
+
+
+def _remove_controls(context, armature, every_frame=False):
     """Take the controls off; in every animation of the rig that keys the handles the limbs
     keep the pose they show, on each of its keyed frames (every_frame: on every frame of it,
     so the in-betweens keep the IK look too). Returns a report."""
@@ -736,7 +746,8 @@ def remove_controls(context, armature, every_frame=False):
         if cur in frames:
             pb[n].keyframe_insert("location", frame=cur, group=n)
             pb[n].keyframe_insert("rotation_quaternion", frame=cur, group=n)
-    dropped = drop_control_keys(armature)
+    dropped = drop_control_keys(armature, [a for a, _f, _b in plans] + [
+        a for a in own_actions(context, armature) if a not in [p[0] for p in plans]])
     _delete_bones(context, armature)
     _update(context)
     between = None
@@ -755,12 +766,15 @@ def remove_controls(context, armature, every_frame=False):
             "animations": [(a.name, len(fr)) for a, fr, _b in plans]}
 
 
-def drop_control_keys(armature):
-    """Remove the control bones' curves from every action of the file that has them."""
+def drop_control_keys(armature, actions):
+    """Remove this rig's control bones' curves from `actions` (this rig's animations).
+    2.5.27 and before removed every SSF_IK_ curve of every action in the file, so Remove on
+    one rig (the grub) wiped another rig's handle keys (her crouch, 12-15)."""
+    names = {b.name for b in armature.data.bones if is_control(b.name)}
     dropped = 0
-    for action in bpy.data.actions:
+    for action in actions:
         for fc in list(action.fcurves):
-            if fc.data_path.startswith(f'pose.bones["{CONTROL_PREFIX}'):
+            if fc.data_path.startswith('pose.bones["') and fc.data_path.split('"')[1] in names:
                 action.fcurves.remove(fc)
                 dropped += 1
         for group in list(action.groups):
@@ -1004,7 +1018,9 @@ def own_actions(context, armature):
             continue
         keyed = {fc.data_path.split('"')[1] for fc in act.fcurves if fc.data_path.startswith('pose.bones["')}
         game = {n for n in keyed if not is_control(n)}
-        if not game or not keyed <= rig_bones or not game & moved:
+        if not keyed or not keyed <= rig_bones:
+            continue
+        if not (game & moved) and not (keyed - game):
             continue
         actor = clipsets.parse(act.name).actor
         if actor and token and actor != token and act is not _action(armature):
@@ -1014,6 +1030,11 @@ def own_actions(context, armature):
 
 
 def key_action(context, armature, action):
+    with quiet():
+        return _key_action(context, armature, action)
+
+
+def _key_action(context, armature, action):
     """Key the controls in `action` on each of its keyed frames, from that frame's own plain
     pose, so every keyed frame looks as its keys say. The rig's animation, frame and pose are
     put back. Returns (frames keyed, worst (move m, turn deg))."""
@@ -1062,6 +1083,129 @@ def key_missing(context, armature, skip=()):
     return done
 
 
+# --------------------------------------------------------------------------------------------
+# Handles keyed with the body (2.5.30): a pose keyed with the IK on is a pose of the handles
+# --------------------------------------------------------------------------------------------
+
+_quiet = [0]
+
+
+class quiet:
+    """The tool's own keying: the handler below stays out of it."""
+
+    def __enter__(self):
+        _quiet[0] += 1
+        return self
+
+    def __exit__(self, *_exc):
+        _quiet[0] -= 1
+        return False
+
+
+def handle_names(armature):
+    """The control bones he moves (shown): feet, hands, knees, elbows; Body, Head, Tail..."""
+    return [b.name for b in armature.data.bones if is_control(b.name) and not b.hide]
+
+
+def _key_frames_of(action, names):
+    out = {}
+    for fc in action.fcurves:
+        if fc.data_path.startswith('pose.bones["'):
+            n = fc.data_path.split('"')[1]
+            if n in names:
+                out.setdefault(n, set()).update(int(round(k.co.x)) for k in fc.keyframe_points)
+    return out
+
+
+def unkeyed_handle_frames(armature, action=None):
+    """Keyed frames of the body the controls move on which some handle has no key: there the
+    pose he sees lives only in the handles' unkeyed values. [] when all is keyed."""
+    action = action if action is not None else _action(armature)
+    if action is None or not has_controls(armature):
+        return []
+    moved = _moved_by_controls(armature)
+    body = _key_frames_of(action, moved)
+    frames = set().union(*body.values()) if body else set()
+    handles = handle_names(armature)
+    keyed = _key_frames_of(action, set(handles))
+    return sorted(f for f in frames if any(f not in keyed.get(h, ()) for h in handles))
+
+
+def key_controls_now(armature, frame):
+    """Key every control bone on `frame` with the values it has now (what the view shows)."""
+    pb = armature.pose.bones
+    with quiet():
+        for b in armature.data.bones:
+            if is_control(b.name):
+                p = pb[b.name]
+                p.keyframe_insert("location", frame=frame, group=b.name)
+                if p.rotation_mode == 'QUATERNION':
+                    p.keyframe_insert("rotation_quaternion", frame=frame, group=b.name)
+
+
+def key_handles_as_shown(context, armature):
+    """Key the controls on every keyed frame of the animation on the rig, each with what the
+    view shows on that frame now. Returns the frames keyed."""
+    scene = context.scene
+    action = _action(armature)
+    if action is None:
+        return []
+    keep = (scene.frame_current, scene.frame_subframe)
+    frames = sorted(set(keyed_frames(action)))
+    for f in frames:
+        scene.frame_set(f)
+        key_controls_now(armature, f)
+    scene.frame_set(keep[0], subframe=keep[1])
+    return frames
+
+
+_body_keys = {}      # action pointer -> {frame: keys on the body there}, as last seen
+
+
+def _body_counts(armature, action):
+    moved = _moved_by_controls(armature)
+    out = {}
+    for fc in action.fcurves:
+        if fc.data_path.startswith('pose.bones["') and fc.data_path.split('"')[1] in moved:
+            for k in fc.keyframe_points:
+                f = int(round(k.co.x))
+                out[f] = out.get(f, 0) + 1
+    return out
+
+
+@bpy.app.handlers.persistent
+def autokey_handles(scene, depsgraph):
+    """When the body of a rig with the IK on gains a key on the current frame (I, auto-keying)
+    and a handle has none there, key the handles there too, as they stand. Only a new body key
+    on this frame does it: removing curves, the tool's own keying or opening a file do not."""
+    try:
+        changed = {u.id.original for u in depsgraph.updates if isinstance(u.id, bpy.types.Action)}
+    except ReferenceError:
+        return
+    frame = scene.frame_current
+    for obj in scene.objects:
+        if obj.type != 'ARMATURE' or obj.animation_data is None:
+            continue
+        action = obj.animation_data.action
+        if action is None or action.name.startswith(TEMP_PREFIXES) or not has_controls(obj):
+            continue
+        ptr = action.as_pointer()
+        if ptr in _body_keys and action not in changed:
+            continue
+        counts = _body_counts(obj, action)
+        before = _body_keys.get(ptr)
+        _body_keys[ptr] = counts
+        if _quiet[0] or before is None:
+            continue
+        if counts.get(frame, 0) > before.get(frame, 0) and frame in unkeyed_handle_frames(obj, action):
+            key_controls_now(obj, frame)
+
+
+@bpy.app.handlers.persistent
+def forget_body_keys(*_args):
+    _body_keys.clear()
+
+
 class baked_for_export:
     """With IK Legs and Arms on: during the export the rig plays a copy of its action with
     the pose the viewport shows baked into plain keys on every frame, the constraints muted
@@ -1074,6 +1218,14 @@ class baked_for_export:
         self.modes = {}
 
     def __enter__(self):
+        _quiet[0] += 1
+        try:
+            return self._enter()
+        except BaseException:
+            _quiet[0] -= 1
+            raise
+
+    def _enter(self):
         if not self.active:
             return self
         context, armature = self.context, self.armature
@@ -1138,6 +1290,7 @@ class baked_for_export:
         return self
 
     def __exit__(self, *_exc):
+        _quiet[0] -= 1
         if not self.active:
             return False
         armature = self.armature
