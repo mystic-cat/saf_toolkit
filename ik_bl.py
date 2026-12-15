@@ -1,6 +1,7 @@
 """IK Legs and Arms: the panel buttons (ikrig does the work)."""
 import bpy
 
+from . import bodyrig
 from . import ikrig
 from . import utils
 
@@ -35,8 +36,13 @@ def _to_object_mode(context):
         bpy.ops.object.mode_set(mode='OBJECT')
 
 
+def is_creature(armature):
+    """A rig with no human legs and arms: the body curve's (or none)."""
+    return armature is not None and armature.type == 'ARMATURE' and len(ikrig.limbs_of(armature)) < len(ikrig.LIMBS)
+
+
 def grab_hips(context, armature):
-    """Pose mode on the rig with COM (the hips) picked, ready for G."""
+    """Pose mode on the rig with COM (the hips) picked, ready for G; on a creature, Body."""
     _to_object_mode(context)
     view = context.view_layer
     for obj in view.objects:
@@ -47,14 +53,14 @@ def grab_hips(context, armature):
     bpy.ops.object.mode_set(mode='POSE')
     for bone in armature.data.bones:
         bone.select = bone.select_head = bone.select_tail = False
-    hips = armature.data.bones.get(ikrig.HIPS)
+    hips = armature.data.bones.get(bodyrig.BODY if bodyrig.is_body(armature) else ikrig.HIPS)
     if hips is not None:
         hips.select = True
         armature.data.bones.active = hips
 
 
 class SSF_OT_IkAdd(bpy.types.Operator):
-    """Let you pose by pulling: grab COM (the hips) and move it down and the knees bend while the feet stay put; grab a foot or hand handle (orange) and the leg or arm follows. Nothing moves when you add it; the clip export still writes plain game keys"""
+    """Let you pose by pulling: grab COM (the hips) and move it down and the knees bend while the feet stay put; grab a foot or hand handle (orange) and the leg or arm follows. On a Xenogrub or the Heatleech: orange Body, Head and Tail handles bend the body along a curve. Nothing moves when you add it; the clip export still writes plain game keys"""
     bl_idname = "scene_forge.ik_add"
     bl_label = "Add IK Legs and Arms"
     bl_options = {'REGISTER', 'UNDO'}
@@ -69,6 +75,8 @@ class SSF_OT_IkAdd(bpy.types.Operator):
             self.report({'WARNING'}, str(err))
             return {'CANCELLED'}
         grab_hips(context, armature)
+        if "segments" in report:
+            return self._creature(context, armature, report)
         notes = [f"handles on both feet and hands of {armature.name}; COM (the hips) is picked: press G to move it"]
         if armature.pose.use_auto_ik:
             armature.pose.use_auto_ik = False  # it would turn the handles' parents while you drag
@@ -86,6 +94,24 @@ class SSF_OT_IkAdd(bpy.types.Operator):
         return {'FINISHED'}
 
 
+    def _creature(self, context, armature, report):
+        tips = [k for k in report["segments"] if k.endswith("_Tip")]
+        notes = [f"orange handles Body, Head, Tail{', the two tail tips' if tips else ''} and a Mid handle "
+                 f"on each half on {armature.name}; Body is picked: G moves the creature, R turns it"]
+        if armature.pose.use_auto_ik:
+            armature.pose.use_auto_ik = False
+            notes.append("Auto IK switched off (the handles do its job)")
+        if report["keyed"]:
+            notes.append(f"handles keyed on the {report['keyed']} frame(s) that had keys"
+                         + (" and on this frame (posed, not keyed)" if report["keyed_current"] else ""))
+        notes.append(f"largest change {report['move_m'] * 1000:.2f} mm, {report['turn_deg']:.2f} degrees")
+        if report["between"] and report["between"][0] > 0.0005:
+            notes.append(f"between keys the body now follows the handles: up to "
+                         f"{report['between'][0] * 1000:.0f} mm from the old in-betweens")
+        self.report({'INFO'}, "IK Body Curve on: " + "; ".join(notes))
+        return {'FINISHED'}
+
+
 class SSF_OT_IkRemove(bpy.types.Operator):
     """Take the pulling handles off. The pose and keys stay exactly as they look (the bent legs and arms are keyed as plain bone turns on every frame that had keys)"""
     bl_idname = "scene_forge.ik_remove"
@@ -95,7 +121,7 @@ class SSF_OT_IkRemove(bpy.types.Operator):
     def execute(self, context):
         armature = ik_rig(context)
         if not ikrig.has_controls(armature):
-            self.report({'WARNING'}, "The Target's rig has no IK Legs and Arms to take off.")
+            self.report({'WARNING'}, "The Target's rig has no IK to take off.")
             return {'CANCELLED'}
         keep = context.active_object
         keep_mode = keep.mode if keep is not None else 'OBJECT'
@@ -109,7 +135,8 @@ class SSF_OT_IkRemove(bpy.types.Operator):
         if report["between"] and report["between"][0] > 0.0005:
             between = (f" Between keys the limbs now turn from key to key: up to "
                        f"{report['between'][0] * 1000:.0f} mm from how they moved with the handles.")
-        self.report({'INFO'}, f"IK Legs and Arms off {armature.name}: the pose is kept{frames}.{between}")
+        what = "IK Body Curve" if is_creature(armature) else "IK Legs and Arms"
+        self.report({'INFO'}, f"{what} off {armature.name}: the pose is kept{frames}.{between}")
         return {'FINISHED'}
 
 
@@ -125,7 +152,8 @@ class SSF_OT_IkGrabHips(bpy.types.Operator):
             self.report({'WARNING'}, "Pick an actor with a rig as the Target first.")
             return {'CANCELLED'}
         grab_hips(context, armature)
-        self.report({'INFO'}, f"COM (the hips) picked on {armature.name}: press G, move the mouse, click to drop.")
+        what = "Body" if bodyrig.is_body(armature) else "COM (the hips)"
+        self.report({'INFO'}, f"{what} picked on {armature.name}: press G, move the mouse, click to drop.")
         return {'FINISHED'}
 
 
@@ -185,6 +213,16 @@ def unregister_handlers():
 
 def draw_ik(layout, context):
     armature = ik_rig(context)
+    if is_creature(armature):
+        if bodyrig.is_body(armature):
+            row = layout.row(align=True)
+            row.operator("scene_forge.ik_grab_hips", text="Pick Body", icon='BONE_DATA')
+            row.operator("scene_forge.ik_remove", text="Remove IK Body Curve", icon='X')
+            layout.label(text="Orange handles: Body moves it all; Head and Tail bend the body.", icon='INFO')
+            layout.label(text="Mid handles shape the curve. R on Head or Tail turns only that end.", icon='INFO')
+        else:
+            layout.operator("scene_forge.ik_add", text="Add IK Body Curve", icon='CON_SPLINEIK')
+        return
     if ikrig.has_controls(armature):
         row = layout.row(align=True)
         row.operator("scene_forge.ik_grab_hips", text="Pick Hips (COM)", icon='BONE_DATA')

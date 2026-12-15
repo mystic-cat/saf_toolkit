@@ -9,6 +9,7 @@ from mathutils import Matrix
 from . import folders
 from . import gamepose
 from . import gamepose_bl
+from . import bodyrig
 from . import ikrig
 from . import poselib
 from . import utils
@@ -41,7 +42,8 @@ def current_look(context, armature):
 
 
 def picked_bones(armature):
-    """The game bones he has picked; a picked foot or hand handle counts as its leg or arm."""
+    """The game bones he has picked; a picked foot or hand handle counts as its leg or arm (a
+    body-curve handle as its half of the body, Body as the whole body)."""
     out = set()
     for b in armature.data.bones:
         if not b.select:
@@ -52,6 +54,8 @@ def picked_bones(armature):
         for limb in ikrig.limbs_of(armature):
             if b.name in (ikrig.target_name(limb), ikrig.pole_name(limb)):
                 out.update((*limb[2], limb[1]))
+        if bodyrig.is_body(armature):
+            out.update(bodyrig.picked(armature, b.name))
     return out
 
 

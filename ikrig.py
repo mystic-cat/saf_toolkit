@@ -90,6 +90,10 @@ def limbs_of(armature):
 def check_rig(armature):
     if armature is None or armature.type != 'ARMATURE':
         raise IkProblem("Pick an actor with a rig as the Target first.")
+    if len(limbs_of(armature)) < len(LIMBS):  # a creature: the body curve, if it is one (else its message)
+        from . import bodyrig
+        bodyrig.find(armature)
+        return
     if len(limbs_of(armature)) < 4:
         raise IkProblem(f"{armature.name} is not a human game rig (no thighs, calves, feet and arms under "
                         "the game's names); IK Legs and Arms works on a VCO body.")
@@ -435,6 +439,9 @@ def add_controls(context, armature):
     Between keys the limbs then follow the handles, which can differ from the old
     in-betweens; the report gives the largest difference. Returns a report dict."""
     check_rig(armature)
+    if len(limbs_of(armature)) < len(LIMBS):
+        from . import bodyrig
+        return bodyrig.add_controls(context, armature)
     if has_controls(armature):
         raise IkProblem(f"{armature.name} already has IK Legs and Arms.")
     scene = context.scene
@@ -512,6 +519,9 @@ def match_pose(context, armature, basis, key_frame=None):
     placing the handles, helper chain and riders so every game bone sits where that plain
     pose puts it. Keyed on key_frame if given (only that frame is touched). Returns the
     largest (move m, turn deg) left over the game bones."""
+    from . import bodyrig
+    if bodyrig.is_body(armature):
+        return bodyrig.match_pose(context, armature, basis, key_frame=key_frame)
     pb = armature.pose.bones
     limbs = limbs_of(armature)
     names = [p.name for p in pb if not is_control(p.name)]
@@ -567,6 +577,9 @@ def twist_bones(armature, limb):
 
 def chain_bones(armature):
     """The bones the controls move, parents first (twist bones after their limb)."""
+    from . import bodyrig
+    if bodyrig.is_body(armature):
+        return bodyrig.game_bones(armature)
     out = []
     for limb in limbs_of(armature):
         out.extend(limb[2])
@@ -733,6 +746,8 @@ def drop_control_keys(armature):
 
 
 def _delete_bones(context, armature):
+    from . import bodyrig
+    bodyrig.remove_curves(armature)
     view = context.view_layer
     keep_active = view.objects.active
     keep_mode = armature.mode
@@ -980,7 +995,8 @@ class baked_for_export:
         mute(armature, True)
         armature.animation_data.action = copy
         scene.frame_set(self.cur[0], subframe=self.cur[1])
-        self.note = f" (IK Legs and Arms baked into plain keys on {len(frames)} frames for the clip; the .blend keeps the controls)"
+        from . import bodyrig
+        self.note = f" ({'IK Body Curve' if bodyrig.is_body(armature) else 'IK Legs and Arms'} baked into plain keys on {len(frames)} frames for the clip; the .blend keeps the controls)"
         return self
 
     def __exit__(self, *_exc):

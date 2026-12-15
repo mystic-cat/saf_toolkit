@@ -225,6 +225,43 @@ Order: Switch Rig to VCO, Load Game Pose, takes and New Animation (from the rest
 
 Why Blender's own Auto IK fails on this rig: no game bone is connected to its parent, and the leg bones' tails do not point down the leg (R_Thigh is 3.4 cm long and points sideways). Blender's IK lays a chain head to tail, so it puts the foot on the calf's sideways tail. The handles bend a hidden, properly shaped helper chain instead, and the game bones copy it.
 
+### IK Body Curve: the Xenogrub and the Heatleech
+
+On a Xenogrub (any of the 16 LarvaA models) or the Heatleech, the same button reads **Add IK Body Curve**. The body then bends along a smooth curve that you shape with orange handles:
+
+- **SSF_IK_Body**, in the middle. G moves the whole creature, R turns it. Add picks it for you.
+- **SSF_IK_Head**, at the head: pulls the front half round. R on it turns only the head.
+- **SSF_IK_Tail**, at the tail end: pulls the back half. R on it turns only the last tail bone; on the Heatleech the tail tips swing with it.
+- **SSF_IK_Head_Mid** and **SSF_IK_Tail_Mid**, half way along each half: they shape the bend (pull one out to the side for a rounder curve).
+- Heatleech only: **SSF_IK_L_Tip** and **SSF_IK_R_Tip**, with **SSF_IK_L_Tip_Mid** and **SSF_IK_R_Tip_Mid**: each tail tip has its own curve, which stays on the tail.
+
+The body keeps its length. Pull the Head handle further than the body reaches and the head stops at the body's end, along the curve, like an arm that cannot reach. Push it in and the body bunches into the curve; no bone gets longer or shorter.
+
+**Curl the grub** (into a C, seen from above):
+1. Set the Target to the grub. On SF Model > Animate, click **Add IK Body Curve**. The grub is in Pose mode with Body picked.
+2. Press 7 on the number pad for the top view.
+3. Click **SSF_IK_Head** (the orange handle at the head). Press G and move the mouse round to one side and back towards the tail; click to drop. The front half bends round.
+4. For a tighter curl, click **SSF_IK_Head_Mid**, press G and move it out the same way.
+5. To bring the tail round too, do the same with **SSF_IK_Tail** and **SSF_IK_Tail_Mid** towards the head.
+6. Face the head along the curl: click SSF_IK_Head, press R and turn it.
+7. Key it: select the handles you moved (Shift-click), press I and pick Location & Rotation.
+
+**Lift the Heatleech's head and tail:**
+1. Set the Target to the Heatleech and click **Add IK Body Curve**.
+2. Press 3 on the number pad for the side view.
+3. Click **SSF_IK_Head**, press G then Z and move the mouse up; click to drop. The head rises, and the front half curves up from the middle.
+4. Click **SSF_IK_Tail**, press G then Z and move it up the same way. The tail and both tail tips rise; the middle stays down.
+5. Tilt the head: R on SSF_IK_Head. Point a tail tip: G on SSF_IK_L_Tip or SSF_IK_R_Tip.
+6. Key the handles you moved: select them, press I, Location & Rotation.
+
+The rest works as with IK Legs and Arms:
+- adding moves nothing on keyed frames;
+- **Remove IK Body Curve** keys the pose as plain bone turns and takes the handles, helper bones and curves away;
+- Export OSF Clip writes the pose the viewport shows (the test proves 0.002 mm), never the handles or curves;
+- Save Pose and the pose list work with it on (a picked handle counts as its half of the body, Body as all of it).
+
+The curve objects (`SSF_IK_curve_<rig>_Head` and the others) are hidden in the outliner and are not part of the actor; leave them alone. Creatures with legs are refused for now ("IK for creatures with legs comes in a later version").
+
 ### Cues (body events)
 
 Cues are timeline markers. The **Cues** panel (SF Cues tab) places them so nothing is typed:
