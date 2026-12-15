@@ -211,8 +211,8 @@ def main():
           [os.path.basename(i[0]) for i in items] == ["idle_loop_f.json", "standing_idle_f.json"]
           and "(take," in items[0][1] and "(pose," in items[1][1], [i[1] for i in items])
     log = MockLayout()
-    mod.ui.SSF_PT_Panel.draw(type("P", (), {"layout": log})(), bpy.context)
-    check("main panel: game pose dropdown beside Load Game Pose", "scene_forge.game_pose_pick" in log.log["ops"])
+    mod.ui.SSF_PT_Poses.draw(type("P", (), {"layout": log})(), bpy.context)
+    check("SF Poses panel: game pose dropdown beside Load Game Pose", "scene_forge.game_pose_pick" in log.log["ops"])
 
     addon_utils.disable(NAME, default_set=True)
     shutil.rmtree(tmp, ignore_errors=True)

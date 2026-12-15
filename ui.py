@@ -6,41 +6,64 @@ from . import sets_bl
 from . import utils
 
 
+TAB_MODEL, TAB_POSES, TAB_CUES, TAB_SCENE, TAB_EXPORT = "SF Model", "SF Poses", "SF Cues", "SF Scene", "SF Export"
+
+
 class SSF_PT_Panel(bpy.types.Panel):
-    bl_label = "Stellar Scene Forge"
+    """SF Model: bring an actor in, switch it to VCO, start an animation, pose by pulling."""
+    bl_label = "Model"
     bl_idname = "SSF_PT_Panel"
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
-    bl_category = 'Scene Forge'
+    bl_category = TAB_MODEL
 
     def draw(self, context):
         layout = self.layout
         scene = context.scene
-
-        # --- IMPORT ---
-        layout.label(text="Model Importer", icon='IMPORT')
         box = layout.box()
+        box.label(text="Model Importer", icon='IMPORT')
         box.prop(scene, "ssf_selected_race", text="Race")
         if utils.race_has_subfolders(scene.ssf_selected_race):
             box.prop(scene, "ssf_selected_subfolder", text="Variant")
         box.prop(scene, "ssf_selected_model", text="Model")
         box.operator("scene_forge.import_model", text="Import Selected Model", icon='MESH_MONKEY')
         box.operator("scene_forge.switch_rig_to_vco", text="Switch Rig to VCO...", icon='ARMATURE_DATA')
+        box = layout.box()
+        box.label(text="Animate", icon='ACTION')
         box.operator("scene_forge.new_animation", text="New Animation...", icon='ACTION_TWEAK')
         ik_bl.draw_ik(box, context)
-        row = box.row(align=True)
+
+
+class SSF_PT_Poses(bpy.types.Panel):
+    """SF Poses: game poses and recorded takes from PoseCapture."""
+    bl_label = "Game Poses"
+    bl_idname = "SSF_PT_Poses"
+    bl_space_type = 'VIEW_3D'
+    bl_region_type = 'UI'
+    bl_category = TAB_POSES
+
+    def draw(self, context):
+        layout = self.layout
+        row = layout.row(align=True)
         row.operator("scene_forge.load_game_pose", text="Load Game Pose...", icon='POSE_HLT')
         row.operator("scene_forge.game_pose_pick", text="", icon='DOWNARROW_HLT')
-        gamepose_bl.draw_take_loop(box, context)
+        gamepose_bl.draw_take_loop(layout, context)
 
 
-        layout.separator()
+class SSF_PT_Export(bpy.types.Panel):
+    """SF Export: the Target, its size, where and how the clip is named, Export and Save/Export Set."""
+    bl_label = "Export Clip"
+    bl_idname = "SSF_PT_Export"
+    bl_space_type = 'VIEW_3D'
+    bl_region_type = 'UI'
+    bl_category = TAB_EXPORT
 
-        # --- EXPORT ---
-        row = layout.row()
-        row.label(text="Export Clip", icon='EXPORT')
-        row.operator("scene_forge.open_export_folder", text="", icon='FILE_FOLDER')
+    def draw_header(self, _context):
+        self.layout.operator("scene_forge.open_export_folder", text="", icon='FILE_FOLDER', emboss=False)
 
+    def draw(self, context):
+        layout = self.layout
+        scene = context.scene
         box2 = layout.box()
         box2.prop(scene, "ssf_export_target", text="Target")
         target = scene.objects.get(scene.ssf_export_target)
@@ -62,23 +85,43 @@ class SSF_PT_Panel(bpy.types.Panel):
         row.prop(scene, "ssf_custom_export_path", text="Export Path")
         row.operator("scene_forge.pick_path", text="", icon='FILEBROWSER').kind = 'clips'
         sets_bl.draw_naming(box2, context)
-        cbox = box2.box()
-        cbox.prop(scene, "ssf_contact_pivot")
-        if scene.ssf_contact_pivot:
-            rig = utils.find_armature_in_hierarchy(target) if target else None
-            if rig:
-                cbox.prop_search(scene, "ssf_contact_bone", rig.data, "bones", text="Contact Bone")
-            else:
-                cbox.label(text="Pick a Target with a rig", icon='ERROR')
-            cbox.prop(scene, "ssf_contact_hold", text="Hold")
-            cbox.prop(scene, "ssf_contact_frame")
-            cbox.prop(scene, "ssf_partner")
-            partner = scene.ssf_partner
-            her_rig = None
-            if partner is not None:
-                her_rig = partner if partner.type == 'ARMATURE' else utils.find_armature_in_hierarchy(partner)
-            if her_rig:
-                cbox.prop_search(scene, "ssf_partner_bone", her_rig.data, "bones", text="Partner Bone")
-            elif partner is not None:
-                cbox.label(text=f"Her point: {partner.name}", icon='EMPTY_DATA')
         sets_bl.draw_buttons(box2, context)
+
+
+class SSF_PT_ExportContact(bpy.types.Panel):
+    """Pivot at Contact Point, folded away until needed."""
+    bl_label = "Pivot at Contact Point"
+    bl_idname = "SSF_PT_ExportContact"
+    bl_space_type = 'VIEW_3D'
+    bl_region_type = 'UI'
+    bl_category = TAB_EXPORT
+    bl_parent_id = "SSF_PT_Export"
+    bl_options = {'DEFAULT_CLOSED'}
+
+    def draw_header(self, context):
+        self.layout.prop(context.scene, "ssf_contact_pivot", text="")
+
+    def draw(self, context):
+        scene = context.scene
+        cbox = self.layout
+        target = scene.objects.get(scene.ssf_export_target)
+        cbox.active = scene.ssf_contact_pivot
+        rig = utils.find_armature_in_hierarchy(target) if target else None
+        if rig:
+            cbox.prop_search(scene, "ssf_contact_bone", rig.data, "bones", text="Contact Bone")
+        else:
+            cbox.label(text="Pick a Target with a rig", icon='ERROR')
+        cbox.prop(scene, "ssf_contact_hold", text="Hold")
+        cbox.prop(scene, "ssf_contact_frame")
+        cbox.prop(scene, "ssf_partner")
+        partner = scene.ssf_partner
+        her_rig = None
+        if partner is not None:
+            her_rig = partner if partner.type == 'ARMATURE' else utils.find_armature_in_hierarchy(partner)
+        if her_rig:
+            cbox.prop_search(scene, "ssf_partner_bone", her_rig.data, "bones", text="Partner Bone")
+        elif partner is not None:
+            cbox.label(text=f"Her point: {partner.name}", icon='EMPTY_DATA')
+
+
+classes = (SSF_PT_Panel, SSF_PT_Poses, SSF_PT_Export, SSF_PT_ExportContact)

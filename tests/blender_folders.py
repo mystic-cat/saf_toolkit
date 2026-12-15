@@ -165,8 +165,8 @@ def main():
 
     # the panels and the preferences draw the new parts
     log = MockLayout()
-    mod.ui.SSF_PT_Panel.draw(type("P", (), {"layout": log})(), bpy.context)
-    check("main panel: export folder pick button", "scene_forge.pick_path" in log.log["ops"])
+    mod.ui.SSF_PT_Export.draw(type("P", (), {"layout": log})(), bpy.context)
+    check("SF Export panel: export folder pick button", "scene_forge.pick_path" in log.log["ops"])
     log = MockLayout()
     mod.scene_bl.SSF_PT_SceneData.draw(type("P", (), {"layout": log})(), bpy.context)
     check("scene panel: pack file pick button", "scene_forge.pick_path" in log.log["ops"])

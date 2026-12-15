@@ -859,12 +859,109 @@ def game_data_folder(context):
 # Panel
 # ---------------------------------------------------------------------------------------------
 
-class SSF_PT_SceneData(bpy.types.Panel):
+BUILDER_WIDE_PX = 1100   # from this window width the three parts sit side by side
+
+
+def builder_windows(wm, main=None):
+    """Open windows that are a Scene Builder: a window holding one Properties editor (he may
+    have clicked another of its tabs; it is still the builder window)."""
+    out = []
+    for w in wm.windows:
+        if w == main:
+            continue
+        areas = w.screen.areas
+        if len(areas) == 1 and areas[0].type == 'PROPERTIES':
+            out.append(w)
+    return out
+
+
+def _to_scene_tab(window_ptr, tries=20):
+    """Put the builder window's Properties editor on the Scene tab. Its tab list is empty until
+    it has drawn once (PROVEN, 3.6.23: setting it at once fails), so this runs on a timer."""
+    def go():
+        nonlocal tries
+        tries -= 1
+        for w in bpy.context.window_manager.windows:
+            if w.as_pointer() == window_ptr:
+                space = w.screen.areas[0].spaces.active
+                try:
+                    space.context = 'SCENE'
+                    return None
+                except TypeError:
+                    break
+        else:
+            return None
+        return 0.1 if tries > 0 else None
+    bpy.app.timers.register(go, first_interval=0.05)
+
+
+class SSF_OT_OpenSceneBuilder(bpy.types.Operator):
+    """Open the Scene Builder in its own window (drag it to a second screen): the whole scene editor at full width, Start, Loop and End side by side when the window is wide"""
+    bl_idname = "scene_forge.open_scene_builder"
+    bl_label = "Open Scene Builder"
+
+    def execute(self, context):
+        wm = context.window_manager
+        if bpy.app.background or context.window is None:
+            self.report({'WARNING'}, "The Scene Builder needs a Blender window.")
+            return {'CANCELLED'}
+        if builder_windows(wm, context.window):
+            self.report({'INFO'}, "The Scene Builder window is already open (look behind this one or on your other screen).")
+            return {'FINISHED'}
+        screen = context.window.screen
+        area = next((a for a in screen.areas if a.type == 'VIEW_3D'), None) or context.area or screen.areas[0]
+        region = next((r for r in area.regions if r.type == 'WINDOW'), None)
+        before = {w.as_pointer() for w in wm.windows}
+        with context.temp_override(window=context.window, area=area, region=region):
+            bpy.ops.screen.area_dupli('INVOKE_DEFAULT')
+        new = [w for w in wm.windows if w.as_pointer() not in before]
+        if not new:
+            self.report({'WARNING'}, "Blender did not open a new window.")
+            return {'CANCELLED'}
+        box = new[0].screen.areas[0]
+        box.type = 'PROPERTIES'
+        _to_scene_tab(new[0].as_pointer())
+        self.report({'INFO'}, "Scene Builder opened in its own window (Properties, Scene tab); it is saved with the .blend.")
+        return {'FINISHED'}
+
+
+class SSF_PT_SceneSummary(bpy.types.Panel):
+    """SF Scene: which scene is being built, how full its parts are, Write, and the Scene Builder."""
     bl_label = "Scene"
-    bl_idname = "SSF_PT_SceneData"
+    bl_idname = "SSF_PT_SceneSummary"
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
-    bl_category = 'Scene Forge'
+    bl_category = "SF Scene"
+
+    def draw(self, context):
+        layout = self.layout
+        sd = context.scene.ssf_scene
+        layout.operator("scene_forge.open_scene_builder", icon='WINDOW')
+        box = layout.box()
+        path = pack_path(sd)
+        box.label(text=f"Pack: {os.path.basename(path) if path else '(none)'}", icon='FILE')
+        box.label(text=f"Scene: {sd.scene_id or '(none loaded)'}" + (f"  ({sd.scene_name})" if sd.scene_name else ""),
+                  icon='SCENE_DATA')
+        shape = dict((k, n) for k, n, _d in SHAPE_ITEMS).get(sd.shape, sd.shape)
+        box.label(text=f"{shape}, {len(sd.roles)} role(s)", icon='USER')
+        three = sd.shape == 'THREE'
+        for s, st in enumerate(sd.stages):
+            filled = sum(1 for n, c in enumerate(st.clips) if n < len(sd.roles) and c.path.strip())
+            name = PART_NAMES[s] if three and s < 3 else f"Stage {s + 1}"
+            box.label(text=f"{name}: {filled} of {len(sd.roles)} clip(s)",
+                      icon='CHECKMARK' if sd.roles and filled == len(sd.roles) else 'DOT')
+        row = layout.row(align=True)
+        row.operator("scene_forge.scene_preview", icon='TEXT')
+        row.operator("scene_forge.scene_write", icon='FILE_TICK')
+
+
+class SSF_PT_SceneData(bpy.types.Panel):
+    """The Scene Builder: a Properties editor page (Scene tab), opened in its own window from SF Scene."""
+    bl_label = "Scene Builder (Stellar Scene Forge)"
+    bl_idname = "SSF_PT_SceneData"
+    bl_space_type = 'PROPERTIES'
+    bl_region_type = 'WINDOW'
+    bl_context = "scene"
 
     def draw(self, context):
         layout = self.layout
@@ -926,8 +1023,11 @@ class SSF_PT_SceneData(bpy.types.Panel):
         row = box.row(align=True)
         row.operator("scene_forge.pick_set", text="Pick Set...", icon='PRESET')
         row.prop(sd, "show_all_clips")
+        region = getattr(context, "region", None)
+        wide = three and region is not None and getattr(region, "width", 0) >= BUILDER_WIDE_PX
+        side = box.row() if wide else None
         for s, st in enumerate(sd.stages):
-            sb = box.box()
+            sb = side.column().box() if wide else box.box()
             row = sb.row()
             if three:
                 row.label(text=PART_LABELS[s] if s < 3 else f"Extra stage {s + 1}: remove it",
@@ -965,7 +1065,8 @@ classes = (SSF_TagItem, SSF_RoleItem, SSF_ClipItem, SSF_StageItem, SSF_SceneData
            SSF_OT_SceneLoad, SSF_OT_SceneNew, SSF_OT_TagAdd, SSF_OT_RoleAdd, SSF_OT_RoleRemove,
            SSF_OT_StageAdd, SSF_OT_StageRemove, SSF_OT_ClipFromExport, SSF_OT_ClipPick, SSF_OT_ClipBrowse,
            SSF_OT_PackRecent, SSF_OT_OffsetFromExport,
-           SSF_OT_ScenePreview, SSF_OT_SceneWrite, SSF_PT_SceneData)
+           SSF_OT_ScenePreview, SSF_OT_SceneWrite, SSF_OT_OpenSceneBuilder, SSF_PT_SceneSummary,
+           SSF_PT_SceneData)
 
 
 def register_props():

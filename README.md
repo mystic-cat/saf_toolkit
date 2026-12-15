@@ -31,7 +31,26 @@ Coming next: a one-button pack build.
 2. Open Blender 3.6.
 3. **Edit > Preferences > Add-ons > Install...**, pick the zip.
 4. Tick **Animation: Stellar Scene Forge**.
-5. The panel is in the 3D Viewport sidebar (press `N`), tab **Scene Forge**.
+5. The panels are in the 3D Viewport sidebar (press `N`), on five tabs (see **Where things are** below).
+
+### Where things are
+The sidebar has one tab per job, in this order:
+- **SF Model**:
+  - **Model Importer**: Race, Variant and Model, **Import Selected Model**, and **Switch Rig to VCO...**;
+  - **Animate**: **New Animation...** and **Add IK Legs and Arms**.
+- **SF Cues**: the cue markers of the clip you are working on.
+- **SF Scene**: a short summary of the scene being built (pack, scene, shape, how many clips each part has), **Preview Scene**, **Write Scene to Pack**, and **Open Scene Builder**.
+- **SF Poses**: **Load Game Pose...** with its dropdown, and the Take box.
+- **SF Export**: Target, Size, Export Path, the set name fields, **Export OSF Clip** and **Save/Export Set**. **Pivot at Contact Point** is folded under it; tick it in its header, and open it with the arrow.
+
+The sidebar keeps the tab you clicked last; a button cannot switch tabs (Blender 3.6 has no way to do it from a script). Drag the sidebar's left edge to widen it. The width is saved with the .blend.
+
+**Open Scene Builder** (SF Scene) opens the whole scene editor in a second Blender window, as a Properties editor on its Scene tab:
+- At its top are Blender's own Scene panels, folded; the **Scene Builder (Stellar Scene Forge)** panel is below them.
+- Drag the window to your second screen. It is saved with the .blend and comes back when you open the file. File > New closes it; press the button again.
+- When the window is 1100 pixels wide or more, Start, Loop and End sit side by side; narrower, they are stacked.
+- Pressing the button while the window is open opens no second one; look behind the main window or on your other screen.
+- The same panel is also on the Scene tab of any Properties editor.
 
 ### Remembered folders
 Every file picker opens where that kind of file was last used: pack files, the clip export folder, game poses (PoseCapture) and .blend files the add-on saves. The folders are listed, and can be edited, under **Edit > Preferences > Add-ons > Stellar Scene Forge > Remembered folders**. They are also kept in `%LOCALAPPDATA%\StellarSceneForge\folders.json`, so they survive a restart and a new .blend even when Blender's Auto-Save Preferences is off. On first run the FFA pack folder, its `clips` folder and `Documents\My Games\Starfield\PoseCapture` are used when they exist. The **Pack File** and **Export Path** fields have their own folder button for this. The arrow beside **Load Game Pose** lists the captures in the game pose folder, newest first, each marked take or pose; picking one loads it with the usual options (change them in the Redo panel afterwards, or use **Load Game Pose...** to set them first).
@@ -144,7 +163,7 @@ The model stays as it is. Save the .blend yourself to keep the work; every actio
   - if the source exists and was not made from the open file, nothing is written and the message says to use Open Source.
 - Each clip's source is noted in `<pack>.sceneforge.json` beside the pack, for example `ffa.sceneforge.json`. OSF reads only `*.osf.json` and `*.sounds.json`, so it never reads this file.
 
-**Scene panel.** **Pick Set...** above the parts lists only the sets that have a clip for every part and every role (by race and Clips For), and fills them all at once. Under each picked clip:
+**Scene Builder.** **Pick Set...** above the parts lists only the sets that have a clip for every part and every role (by race and Clips For), and fills them all at once. Under each picked clip:
 - **Source:** the .blend it came from, with **Open Source** (save first: opening another file does not ask). It opens the .blend with that clip's animation on its actor.
 - **Source: not recorded** (the older FFA clips), with **Link Source...**: pick the .blend; a likely match by name is offered first. Only the note beside the pack changes; your .blend is not moved or changed.
 
@@ -171,7 +190,7 @@ Why Blender's own Auto IK fails on this rig: no game bone is connected to its pa
 
 ### Cues (body events)
 
-Cues are timeline markers. The **Cues** panel (Scene Forge tab) places them so nothing is typed:
+Cues are timeline markers. The **Cues** panel (SF Cues tab) places them so nothing is typed:
 
 1. Pick a **Beat** (seed, implant, contact, latch, deliver, bite, struggle_start, escaped, failed, suckle, seed_gut, born; the last two need SIF 2.3.4) and a **Value** such as `0.5`. A blank value means an equal share of the scene's cues of that beat (needs the SIF.dll with cue counts). **Other id...** takes any id. **Every Loop** makes the new cue fire on every pass of a looping stage (marker name ending ` @loop`, written `"repeat": "loop"`); without it OSF fires a cue on the first pass only.
 2. Go to the frame and click **Add Cue Here**. The marker is named for the cue (`sif.seed=0.5`). You can also drag markers in the timeline.
@@ -183,7 +202,7 @@ A marker is a cue when its name starts with `sif.` or `cue:` (`cue:` is dropped)
 
 ### Scene data (the pack's `.osf.json`)
 
-The **Scene** panel edits one scene of a pack file and writes it back.
+The **Scene Builder** (SF Scene > **Open Scene Builder**, or the Scene tab of any Properties editor) edits one scene of a pack file and writes it back.
 
 1. **Pack File**: the pack's `.osf.json` in your repo. Blank = the FFA pack in the repo. A file in the game folder is refused. The arrow beside it lists the packs used lately (newest first); the folder button opens the file browser.
 2. Pick a scene and click **Load**, or **New** for a new one.

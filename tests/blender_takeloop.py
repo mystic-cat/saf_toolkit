@@ -166,8 +166,8 @@ def main():
           {"ssf_loop_start", "ssf_loop_end", "ssf_loop_join_limit"} <= set(log["props"]) and
           log["ops"].count("scene_forge.retrim_take") == 3, log)
     full = MockLayout()
-    addon.ui.SSF_PT_Panel.draw(type("P", (), {"layout": full})(), bpy.context)
-    check("the add-on panel draws with the Take box in it", not full.log["bad"] and
+    addon.ui.SSF_PT_Poses.draw(type("P", (), {"layout": full})(), bpy.context)
+    check("the SF Poses panel draws with the Take box in it", not full.log["bad"] and
           "scene_forge.retrim_take" in full.log["ops"], full.log["bad"])
 
     # --- his override: half a cycle (a visible jump), then back to the found loop, then whole

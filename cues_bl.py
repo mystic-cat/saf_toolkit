@@ -164,7 +164,7 @@ class SSF_PT_Cues(bpy.types.Panel):
     bl_idname = "SSF_PT_Cues"
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
-    bl_category = 'Scene Forge'
+    bl_category = "SF Cues"
 
     def draw(self, context):
         layout = self.layout

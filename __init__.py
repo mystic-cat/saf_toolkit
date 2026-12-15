@@ -1,7 +1,7 @@
 bl_info = {
     "name": "Stellar Scene Forge",
     "author": "Mystic_Cat",
-    "version": (2, 5, 20),
+    "version": (2, 5, 21),
     "blender": (3, 6, 0),
     "location": "View3D > Sidebar > Scene Forge",
     "description": "Author Starfield animations for OSF Animation: race rigs and VCO bodies, OSF-ready glTF clips.",
@@ -118,8 +118,13 @@ classes = (
     operators.SSF_OT_PickPath,
     operators.SSF_OT_ExportClip,
     operators.SSF_OT_OpenExportFolder,
-    ui.SSF_PT_Panel,
 ) + ik_bl.classes + sets_bl.classes + cues_bl.classes + scene_bl.classes
+# The 3D view sidebar's tabs, in this order (Blender lists tabs in the order their first panel
+# is registered): SF Model, SF Cues, SF Scene, SF Poses, SF Export. The Scene Builder is a
+# Properties editor page (Scene tab), opened in its own window from SF Scene.
+PANELS = (ui.SSF_PT_Panel, cues_bl.SSF_PT_Cues, scene_bl.SSF_PT_SceneSummary, ui.SSF_PT_Poses,
+          ui.SSF_PT_Export, ui.SSF_PT_ExportContact, scene_bl.SSF_PT_SceneData)
+classes = tuple(c for c in classes if not issubclass(c, bpy.types.Panel)) + PANELS
 
 # Text settings SAF Toolkit stored on each scene, and where they now live.
 # (Its drop-down choices are stored as numbers that no longer mean anything, so they are not carried.)
