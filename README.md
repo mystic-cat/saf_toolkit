@@ -271,6 +271,15 @@ On a recorded take with a key on every frame, Add can take about a minute.
 - **Opening a file** with the IK on keys the handles in any of its animations that lack them. The line in the IK box says which.
 - **Remove IK** puts plain keys on each animation's keyed frames, as before. Between keys the limbs then turn from key to key again; the message gives how far they move. To keep the in-between look, tick **Keep the in-between look** before Remove: the legs and arms are then keyed on every frame of each animation.
 
+#### Scaling bones with the IK on (2.5.31)
+
+With IK Body Curve or IK Legs and Arms on, scale works as it does with the IK off:
+- **A bone:** pick a body bone (or her thigh, calf, upper arm or forearm), press **S**, and key it with **I** (Scale, or Location, Rotation & Scale). Its children follow, and the curve or the IK still places and turns it. Up to 2.5.30, S on these bones did nothing while the IK was on.
+- **A handle (creatures):** S on **Head**, **Tail** or a tail **Tip** tapers that half, from 1 where the half starts to the handle's scale at its end. S on a **Mid** scales its whole half evenly. S on **Body** scales the whole creature. Key the handle as usual.
+- **Size of the whole actor:** still **Set Size**. It works with the curve on and keeps the handle keys.
+- **Keys, Remove and Export:** keying only a scale on a frame keys the handles there too. Remove (keyed frames or every frame) keeps the scale the view showed. Export OSF Clip writes it.
+- **Older files:** opening a file whose IK was added before 2.5.31 sets this up. Nothing moves.
+
 #### Your IK pose is always keyed (2.5.30)
 
 With the IK on, the pose you see lives in the handles. 2.5.30 makes sure the handles get keys:

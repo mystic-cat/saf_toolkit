@@ -326,15 +326,67 @@ def _constrain(armature, segs):
             c.name = ikrig.CONSTRAINT
             c.target, c.subtarget = armature, rider_name(game)
             c.target_space = c.owner_space = 'POSE'
+    add_end_scale(armature, segs)
+
+
+def add_end_scale(armature, segs=None):
+    """An end bone turns with its handle and sits on its rider; its scale comes from the rider
+    too (driven: its own scale, the handles'), 2.5.31."""
+    pb = armature.pose.bones
+    for seg in (segs or find(armature)):
+        end = pb[seg["end"]]
+        if any(c.name == ikrig.CONSTRAINT_SCALE for c in end.constraints):
+            continue
+        c = end.constraints.new('COPY_SCALE')
+        c.name = ikrig.CONSTRAINT_SCALE
+        c.target, c.subtarget = armature, rider_name(seg["end"])
+        c.target_space = c.owner_space = 'POSE'
+
+
+def scale_pairs(armature):
+    """[(game bone, rider, extra expression, {var: handle})]: on top of its own scale each bone
+    takes Body's scale (the whole creature, on the bones that start a half), its half's Mid
+    handle's (the whole half) and its end handle's on a ramp (1 where the half starts, the
+    handle's scale at the end bone): S on Head or Tail tapers the half in one move."""
+    segs = find(armature)
+    bones = armature.data.bones
+    every = set(game_bones(armature))
+    out = []
+    for seg in segs:
+        n = len(seg["groups"])
+        where = {b: gi for gi, g in enumerate(seg["groups"]) for b in g}
+
+        def ramp(name):
+            return where[name] / (n - 1) if n > 1 else 1.0
+        for _i, game in _riders(seg):
+            handles = {"e": end_name(seg)}
+            expr = f"*(1+(e-1)*{ramp(game):.6g})"
+            parent = bones[game].parent
+            if parent is not None and parent.name in where:
+                expr += f"/(1+(e-1)*{ramp(parent.name):.6g})"
+            else:
+                handles["m"] = mid_name(seg)
+                expr += "*m"
+                if parent is None or parent.name not in every:
+                    handles["b"] = BODY
+                    expr += "*b"
+            out.append((game, rider_name(game), expr, handles))
+    return out
 
 
 def _key(pbone, frame):
     pbone.keyframe_insert("location", frame=frame, group=pbone.name)
     pbone.keyframe_insert("rotation_quaternion", frame=frame, group=pbone.name)
+    action = ikrig._action(pbone.id_data)
+    if action is not None and action.fcurves.find(f'pose.bones["{pbone.name}"].scale', index=0) is not None:
+        pbone.keyframe_insert("scale", frame=frame, group=pbone.name)
 
 
 def _set(context, pbone, m, key_frame):
+    """Place a handle at `m` (its place and turn); its own scale stays 1: a handle's scale
+    tapers its half (2.5.31), and the bones already show their own."""
     pbone.matrix = m
+    pbone.scale = (1.0, 1.0, 1.0)
     ikrig._update(context)
     if key_frame is not None:
         _key(pbone, key_frame)
@@ -429,6 +481,7 @@ def add_controls(context, armature):
         want[f] = {n: pb[n].matrix.copy() for n in names}
         _place(context, armature, segs, want[f], key_frame=f)
     _constrain(armature, segs)
+    ikrig.add_scale_drivers(armature)
     for f in (key_frames or [cur]):
         if key_frames:
             scene.frame_set(f)

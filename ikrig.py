@@ -29,7 +29,9 @@ CONSTRAINT_TURN = "SSF IK turn"
 CONSTRAINT_FOLLOW = "SSF IK follow"
 # On a forearm twist bone: it takes its share of the hand's twist about the forearm (2.5.24).
 CONSTRAINT_TWIST = "SSF IK twist"
-CONSTRAINT_NAMES = (CONSTRAINT, CONSTRAINT_TURN, CONSTRAINT_FOLLOW, CONSTRAINT_TWIST)
+# On a body curve's end bone: its scale from its rider (driven), 2.5.31.
+CONSTRAINT_SCALE = "SSF IK scale"
+CONSTRAINT_NAMES = (CONSTRAINT, CONSTRAINT_TURN, CONSTRAINT_FOLLOW, CONSTRAINT_TWIST, CONSTRAINT_SCALE)
 # The share of the hand's twist (about the forearm's long axis) each forearm twist bone takes,
 # elbow to wrist. Measured from the game's own PoseCapture poses on the VCO rig: the game turns
 # Wrist_Twist, Wrist_Twist1 and Wrist_Twist2 by about 0.28, 0.46 and 0.84 of the hand's twist
@@ -496,6 +498,7 @@ def _add_controls(context, armature):
         for n, _s in twist_bones(armature, limb):
             pb[n].rotation_mode = 'QUATERNION'
         _twist(armature, limb)
+    add_scale_drivers(armature)
     for f in (key_frames or [cur]):
         if key_frames:
             scene.frame_set(f)
@@ -551,6 +554,108 @@ def match_pose(context, armature, basis, key_frame=None):
     _fit_riders(context, armature, limbs, want, key_frame=key_frame)
     _fit_twists(context, armature, limbs, want, key_frame=key_frame)
     return _deviation(armature, want, names)
+
+
+# --------------------------------------------------------------------------------------------
+# Scale with the IK on (2.5.31): a game bone copies its rider's whole transform, so its own
+# scale (S, keyed) showed nothing. Each rider's scale is driven: the game bone's own scale,
+# times its parent's shown scale, over the rider's parent's shown scale; the bone then shows
+# the scale it would show with the IK off (children inherit), and the IK still places it.
+# --------------------------------------------------------------------------------------------
+
+def scale_pairs(armature):
+    """[(game bone, its rider, extra expression, {var: handle})] for the scale drivers."""
+    from . import bodyrig
+    if bodyrig.is_body(armature):
+        return bodyrig.scale_pairs(armature)
+    return [(limb[2][i], rider_name(limb, i), "", {}) for limb in limbs_of(armature) for i in range(2)]
+
+
+def _transform_var(drv, name, armature, bone):
+    v = drv.variables.new()
+    v.name, v.type = name, 'TRANSFORMS'
+    t = v.targets[0]
+    t.id = armature
+    t.bone_target = bone or ""
+    t.transform_type = 'SCALE_AVG'
+    t.transform_space = 'WORLD_SPACE'
+
+
+def _prop_var(drv, name, armature, path):
+    v = drv.variables.new()
+    v.name, v.type = name, 'SINGLE_PROP'
+    t = v.targets[0]
+    t.id_type, t.id, t.data_path = 'OBJECT', armature, path
+
+
+def add_scale_drivers(armature):
+    """Drive every rider's scale from its game bone's own scale (and the handles' scale on a
+    body curve). Simple expressions only: no Python scripts need to run."""
+    bones = armature.data.bones
+    pb = armature.pose.bones
+    for game, rider, extra, handles in scale_pairs(armature):
+        if game not in pb or rider not in pb:
+            continue
+        pb[rider].driver_remove("scale")
+        parent = bones[game].parent
+        rparent = bones[rider].parent
+        for i in range(3):
+            fc = pb[rider].driver_add("scale", i)
+            for mod in list(fc.modifiers):
+                fc.modifiers.remove(mod)
+            d = fc.driver
+            d.type = 'SCRIPTED'
+            _prop_var(d, "o", armature, f'pose.bones["{game}"].scale[{i}]')
+            _transform_var(d, "p", armature, parent.name if parent else "")
+            _transform_var(d, "h", armature, rparent.name if rparent else "")
+            for var, handle in handles.items():
+                _prop_var(d, var, armature, f'pose.bones["{handle}"].scale[{i}]')
+            d.expression = "o*p/h" + extra
+    return True
+
+
+def has_scale_drivers(armature):
+    ad = armature.animation_data
+    if ad is None:
+        return False
+    driven = {fc.data_path.split('"')[1] for fc in ad.drivers
+              if fc.data_path.startswith('pose.bones["') and fc.data_path.endswith(".scale")}
+    return all(r in driven for _g, r, _e, _h in scale_pairs(armature) if r in armature.pose.bones)
+
+
+def drop_scale_drivers(armature):
+    ad = armature.animation_data
+    if ad is None:
+        return
+    for fc in list(ad.drivers):
+        if fc.data_path.startswith('pose.bones["') and is_control(fc.data_path.split('"')[1]):
+            ad.drivers.remove(fc)
+
+
+def upgrade_scale(context, armature):
+    """A rig whose IK was added before 2.5.31: give it the scale drivers (and the body curve's
+    end bones their scale copy). Returns True when it changed anything."""
+    from . import bodyrig
+    if not has_controls(armature) or has_scale_drivers(armature):
+        return False
+    if bodyrig.is_body(armature):
+        bodyrig.add_end_scale(armature)
+    add_scale_drivers(armature)
+    _update(context)
+    return True
+
+
+def _scaled_bones(action, names, baked, own):
+    """The bones whose scale the bake must key on every baked frame: the scale the IK showed
+    differs from the bone's own on some frame, or the bone's scale is keyed already."""
+    keyed = {fc.data_path.split('"')[1] for fc in action.fcurves
+             if fc.data_path.startswith('pose.bones["') and fc.data_path.endswith('"].scale')}
+    out = {n for n in names if n in keyed}
+    for f, locals_ in baked.items():
+        for n in names:
+            if n not in out and any(abs(a - b) > 1e-5 for a, b in zip(locals_[n].to_scale(), own[f][n])):
+                out.add(n)
+    return out
 
 
 def mute(armature, muted):
@@ -699,6 +804,7 @@ def _remove_controls(context, armature, every_frame=False):
     actions = ([action] if action is not None else []) + [
         a for a in own_actions(context, armature) if a is not action and has_handle_keys(a)]
     plans = []
+    action_scaled = set()
     for act in actions:
         armature.animation_data.action = act
         frames = keyed_frames(act)
@@ -711,6 +817,7 @@ def _remove_controls(context, armature, every_frame=False):
                 continue
             scene.frame_set(f)
             baked[f] = visual_locals(context, armature, names)
+            baked[f]["\0own"] = {n: pb[n].scale.copy() for n in names}
         plans.append((act, frames, baked))
     if armature.animation_data is not None:
         armature.animation_data.action = action
@@ -732,11 +839,20 @@ def _remove_controls(context, armature, every_frame=False):
         pb[n].rotation_mode = 'QUATERNION'
     for act, _frames, baked in plans:
         armature.animation_data.action = act
+        own = {f: locals_.pop("\0own") for f, locals_ in baked.items()}
+        scaled = _scaled_bones(act, names, baked, own)
+        if act is action and cur in _frames:
+            scaled |= {n for n in names if any(abs(a - b) > 1e-5 for a, b in zip(now[n].to_scale(), pb[n].scale))}
         for f, locals_ in sorted(baked.items()):
             for n in names:
                 _set_basis(pb[n], locals_[n], pb[n].rotation_quaternion.copy())
                 pb[n].keyframe_insert("location", frame=f, group=n)
                 pb[n].keyframe_insert("rotation_quaternion", frame=f, group=n)
+                if n in scaled:
+                    pb[n].scale = locals_[n].to_scale()
+                    pb[n].keyframe_insert("scale", frame=f, group=n)
+        if act is action:
+            action_scaled = scaled
     if armature.animation_data is not None:
         armature.animation_data.action = action
     for name, m in basis.items():
@@ -746,6 +862,10 @@ def _remove_controls(context, armature, every_frame=False):
         if cur in frames:
             pb[n].keyframe_insert("location", frame=cur, group=n)
             pb[n].keyframe_insert("rotation_quaternion", frame=cur, group=n)
+        if n in action_scaled:
+            pb[n].scale = now[n].to_scale()
+            if cur in frames:
+                pb[n].keyframe_insert("scale", frame=cur, group=n)
     dropped = drop_control_keys(armature, [a for a, _f, _b in plans] + [
         a for a in own_actions(context, armature) if a not in [p[0] for p in plans]])
     _delete_bones(context, armature)
@@ -760,6 +880,7 @@ def _remove_controls(context, armature, every_frame=False):
             pb[name].matrix_basis = m
         for n in names:
             _set_basis(pb[n], now[n])
+            pb[n].scale = now[n].to_scale()
         _update(context)
     return {"keyed": len(frames), "curves_dropped": dropped, "between": between,
             "every_frame": every_frame,
@@ -786,6 +907,7 @@ def drop_control_keys(armature, actions):
 def _delete_bones(context, armature):
     from . import bodyrig
     bodyrig.remove_curves(armature)
+    drop_scale_drivers(armature)
     view = context.view_layer
     keep_active = view.objects.active
     keep_mode = armature.mode
@@ -1141,6 +1263,8 @@ def key_controls_now(armature, frame):
                 p.keyframe_insert("location", frame=frame, group=b.name)
                 if p.rotation_mode == 'QUATERNION':
                     p.keyframe_insert("rotation_quaternion", frame=frame, group=b.name)
+                if not b.hide:
+                    p.keyframe_insert("scale", frame=frame, group=b.name)
 
 
 def key_handles_as_shown(context, armature):
@@ -1255,21 +1379,26 @@ class baked_for_export:
             if path.startswith(f'pose.bones["{CONTROL_PREFIX}'):
                 copy.fcurves.remove(fc)
             elif path.startswith('pose.bones["') and path.split('"')[1] in names and \
-                    path.rsplit(".", 1)[-1] in ("location", "rotation_quaternion", "rotation_euler", "rotation_axis_angle"):
+                    path.rsplit(".", 1)[-1] in ("location", "rotation_quaternion", "rotation_euler",
+                                                "rotation_axis_angle", "scale"):
                 copy.fcurves.remove(fc)
         for n in names:
             curves = {("location", i): copy.fcurves.new(f'pose.bones["{n}"].location', index=i, action_group=n)
                       for i in range(3)}
             curves.update({("rotation_quaternion", i): copy.fcurves.new(
                 f'pose.bones["{n}"].rotation_quaternion', index=i, action_group=n) for i in range(4)})
+            curves.update({("scale", i): copy.fcurves.new(
+                f'pose.bones["{n}"].scale', index=i, action_group=n) for i in range(3)})
             for c in curves.values():
                 c.keyframe_points.add(len(frames))
             prev = None
             for k, f in enumerate(frames):
-                loc, rot, _scale = baked[f][n].decompose()
+                loc, rot, scale = baked[f][n].decompose()
                 if prev is not None and rot.dot(prev) < 0:
                     rot.negate()
                 prev = rot
+                for i in range(3):
+                    curves[("scale", i)].keyframe_points[k].co = (f, scale[i])
                 for i in range(3):
                     curves[("location", i)].keyframe_points[k].co = (f, loc[i])
                 for i in range(4):
