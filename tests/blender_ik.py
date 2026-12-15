@@ -10,7 +10,10 @@ bends both knees forward with the feet still; a foot or hand handle pulls its li
 the controls off keeps the pose and keys; Export OSF Clip writes the deform bones where the
 viewport shows them on every frame (and the same check fails on the plain keys, so it would
 catch an export that ignored the IK); no control bone reaches the clip; his action, the
-controls and the constraints are as they were after the export; the tools that cannot work
+controls and the constraints are as they were after the export; turning a foot or hand handle
+90 degrees on each axis leaves hip, knee and ankle (shoulder, elbow and wrist) where they are
+while the foot (hand) turns, and moving one carries its knee (elbow) handle along; a rig with
+2.5.21's handles is updated with every keyed pose kept; the tools that cannot work
 with the controls on refuse with a plain message; an SFF Body template rig (no COM bone) is
 refused with the way round it.
 Prints one PASS/FAIL line per check and exits 1 on any failure.
@@ -239,6 +242,46 @@ def main():
     ctx.view_layer.update()
     gap = (pb["R_Wrist"].head - hand.head).length
     check("pulling the right hand handle: the hand goes with it", gap < 0.001, f"{gap * 1000:.2f} mm")
+    # Turning a hand or foot handle turns only the hand or foot (his 2.5.21 report: it moved the whole arm).
+    for limb in ik.LIMBS:
+        t = pb[ik.target_name(limb)]
+        joints = (limb[2][0], limb[2][1], limb[1])
+        base = {j: pb[j].head.copy() for j in joints}
+        tip0 = pb[limb[1]].matrix.to_quaternion()
+        q0 = t.rotation_quaternion.copy()
+        moved, turned = 0.0, []
+        for ax in ((1, 0, 0), (0, 1, 0), (0, 0, 1)):
+            t.rotation_quaternion = q0 @ Quaternion(ax, math.radians(90))
+            ctx.view_layer.update()
+            moved = max(moved, max((pb[j].head - base[j]).length for j in joints))
+            d = math.degrees(pb[limb[1]].matrix.to_quaternion().rotation_difference(tip0).angle)
+            turned.append(min(d, 360 - d))
+        t.rotation_quaternion = q0
+        ctx.view_layer.update()
+        what = ("hip, knee and ankle" if limb[5] == "Foot" else "shoulder, elbow and wrist")
+        check(f"turning the {limb[4]}'s {limb[5].lower()} handle 90 deg on x, y and z: {what} do not move, "
+              f"the {limb[5].lower()} turns", moved < 0.00001 and all(abs(a - 90) < 0.1 for a in turned),
+              f"joints {moved * 1000:.4f} mm, {limb[5].lower()} turned {', '.join(f'{a:.2f}' for a in turned)} deg")
+    # Moving a hand or foot handle (G) carries its elbow or knee handle along; the bend keeps its side.
+    for limb in (ik.LIMBS[1], ik.LIMBS[3]):
+        t, pole = pb[ik.target_name(limb)], pb[ik.pole_name(limb)]
+        root, mid, tip = limb[2][0], limb[2][1], limb[1]
+        line = pb[tip].head - pb[root].head
+        side0 = ik._perp(pb[mid].head - pb[root].head, line).normalized()
+        p0, keep = pole.head.copy(), t.matrix.copy()
+        shift = (pb[root].head - t.head) * 0.25 + dirs["forward"] * 0.05
+        m = keep.copy()
+        m.translation = m.translation + shift
+        t.matrix = m
+        ctx.view_layer.update()
+        carried = (pole.head - p0 - shift).length
+        line = pb[tip].head - pb[root].head
+        side1 = ik._perp(pb[mid].head - pb[root].head, line).normalized()
+        check(f"moving the {limb[4]}'s {limb[5].lower()} handle carries its {limb[6].lower()} handle along, "
+              "the bend keeps its side", carried < 0.00001 and side0.dot(side1) > 0.9,
+              f"{limb[6].lower()} handle off by {carried * 1000:.4f} mm, bend side cos {side0.dot(side1):.3f}")
+        t.matrix = keep
+        ctx.view_layer.update()
     posed = snapshot(arm, names)
     r = bpy.ops.scene_forge.ik_remove()
     check("Remove IK Legs and Arms runs", r == {'FINISHED'} and not ik.has_controls(arm))
@@ -325,6 +368,75 @@ def main():
             list(bpy.data.actions.keys()))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+    # 2b. A file made by 2.5.21 (knee and elbow handles children of the foot and hand handles):
+    # rebuilt here the 2.5.21 way, then updated as opening the file does; keyed poses stay.
+    frames_all = ik.keyed_frames(action)
+    want, poles, looks = {}, {}, {}
+    for f in frames_all:
+        scene.frame_set(f)
+        want[f] = snapshot(arm, names)
+        poles[f] = {l: pb[ik.pole_name(l)].head.copy() for l in ik.LIMBS}
+    for f in range(1, 21):
+        scene.frame_set(f)
+        looks[f] = snapshot(arm, names)
+    ctx.view_layer.objects.active = arm
+    bpy.ops.object.mode_set(mode='EDIT')
+    for l in ik.LIMBS:
+        arm.data.edit_bones[ik.pole_name(l)].parent = arm.data.edit_bones[ik.target_name(l)]
+    bpy.ops.object.mode_set(mode='POSE')
+    for l in ik.LIMBS:
+        pole = pb[ik.pole_name(l)]
+        for c in [c for c in pole.constraints if c.name == ik.CONSTRAINT_FOLLOW]:
+            pole.constraints.remove(c)
+    for f in frames_all:
+        scene.frame_set(f)
+        for l in ik.LIMBS:
+            pole = pb[ik.pole_name(l)]
+            m = pole.matrix.copy()
+            m.translation = poles[f][l]
+            pole.matrix = m
+            ctx.view_layer.update()
+            pole.keyframe_insert("location", frame=f, group=pole.name)
+            pole.keyframe_insert("rotation_quaternion", frame=f, group=pole.name)
+    scene.frame_set(20)
+    old = worst(arm, want[20], names)
+    hand = pb[ik.target_name(ik.LIMBS[3])]
+    elbow0 = pb["R_Forearm"].head.copy()
+    q0 = hand.rotation_quaternion.copy()
+    hand.rotation_quaternion = q0 @ Quaternion((1, 0, 0), math.radians(90))
+    ctx.view_layer.update()
+    swing = (pb["R_Forearm"].head - elbow0).length
+    hand.rotation_quaternion = q0
+    ctx.view_layer.update()
+    check("the 2.5.21 handles rebuilt: same keyed pose, and a hand turn swings the elbow (his report)",
+          len(ik.old_poles(arm)) == 4 and old < (0.0005, 0.2) and swing > 0.005,
+          f"elbow swung {swing * 1000:.1f} mm")
+    done = addon.ik_bl.upgrade_all(ctx)
+    check("opening the file updates the handles by itself, with a line in the panel",
+          len(done) == 1 and not ik.old_poles(arm) and "keyed poses kept" in arm.get(addon.ik_bl.NOTE_KEY, ""),
+          arm.get(addon.ik_bl.NOTE_KEY))
+    keyed_worst = (0.0, 0.0)
+    for f in frames_all:
+        scene.frame_set(f)
+        keyed_worst = ik._most(keyed_worst, worst(arm, want[f], names))
+    check("after the update every keyed pose is as it was", keyed_worst < (0.0005, 0.2),
+          f"{fmt(keyed_worst)} over {len(frames_all)} keyed frames")
+    between = (0.0, 0.0)
+    for f in range(1, 21):
+        if f not in frames_all:
+            scene.frame_set(f)
+            between = ik._most(between, worst(arm, looks[f], names))
+    print(f"NOTE in-betweens after the update differ by at most {fmt(between)}")
+    scene.frame_set(20)
+    elbow0 = pb["R_Forearm"].head.copy()
+    hand.rotation_quaternion = q0 @ Quaternion((1, 0, 0), math.radians(90))
+    ctx.view_layer.update()
+    swing = (pb["R_Forearm"].head - elbow0).length
+    hand.rotation_quaternion = q0
+    ctx.view_layer.update()
+    check("after the update a hand turn leaves the elbow still", swing < 0.00001, f"{swing * 1000:.4f} mm")
+    check("a second update finds nothing to do", addon.ik_bl.upgrade_all(ctx) == [])
 
     # 3. What refuses with the controls on.
     stop = addon.ik_bl.blocked(arm, "switch the rig")

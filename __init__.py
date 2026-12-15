@@ -1,7 +1,7 @@
 bl_info = {
     "name": "Stellar Scene Forge",
     "author": "Mystic_Cat",
-    "version": (2, 5, 21),
+    "version": (2, 5, 22),
     "blender": (3, 6, 0),
     "location": "View3D > Sidebar > Scene Forge",
     "description": "Author Starfield animations for OSF Animation: race rigs and VCO bodies, OSF-ready glTF clips.",
@@ -245,6 +245,7 @@ def register():
     scene_bl.register_props()
     gamepose_bl.register_props()
     sets_bl.register_props()
+    ik_bl.register_handlers()
     if _on_load not in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.append(_on_load)
     bpy.app.timers.register(_fill_folder_prefs, first_interval=0.1)
@@ -268,6 +269,7 @@ def unregister():
     scene_bl.unregister_props()
     gamepose_bl.unregister_props()
     sets_bl.unregister_props()
+    ik_bl.unregister_handlers()
     del bpy.types.Scene.ssf_custom_export_path
     for prop in ("ssf_size_stage", "ssf_actor_size", "ssf_contact_pivot", "ssf_contact_bone", "ssf_contact_hold", "ssf_contact_frame",
                  "ssf_partner", "ssf_partner_bone"):

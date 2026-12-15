@@ -23,7 +23,11 @@ from mathutils import Matrix, Vector
 CONTROL_PREFIX = "SSF_IK_"
 CONSTRAINT = "SSF IK"
 CONSTRAINT_TURN = "SSF IK turn"
-CONSTRAINT_NAMES = (CONSTRAINT, CONSTRAINT_TURN)
+# On a knee or elbow handle: it follows its foot or hand handle's moves, not its turns, so
+# turning a hand or foot handle turns only the hand or foot (2.5.22; in 2.5.21 the knee and
+# elbow handles were children of the foot and hand handles and swung round them).
+CONSTRAINT_FOLLOW = "SSF IK follow"
+CONSTRAINT_NAMES = (CONSTRAINT, CONSTRAINT_TURN, CONSTRAINT_FOLLOW)
 GROUP = "Scene Forge IK"
 
 # side, tip (sits on the chain's end), the two bones the IK bends, the bend default
@@ -181,9 +185,7 @@ def _make_bones(context, armature, limbs):
             if limb[5] == "Hand":
                 t.parent = eb[HIPS]  # the hands ride with the body; the feet stay on the floor
             p = eb.new(pole_name(limb))
-            p.head = mid.head.copy()
-            p.tail = p.head + (tip.tail - tip.head).normalized() * 0.06
-            p.parent = t
+            _pole_rest(p, t, mid)
             upper = eb.new(chain_name(limb, 0))
             upper.head, upper.tail = root.head.copy(), mid.head.copy()
             upper.parent = root.parent
@@ -208,6 +210,8 @@ def _make_bones(context, armature, limbs):
             for name in (chain_name(limb, i), rider_name(limb, i)):
                 armature.data.bones[name].hide = True
                 armature.pose.bones[name].rotation_mode = 'QUATERNION'
+    for limb in limbs:
+        _follow(armature, limb)
     group = armature.pose.bone_groups.get(GROUP) or armature.pose.bone_groups.new(name=GROUP)
     group.color_set = 'THEME02'  # orange
     for limb in limbs:
@@ -216,6 +220,45 @@ def _make_bones(context, armature, limbs):
             pbone.bone_group = group
             pbone.rotation_mode = 'QUATERNION'
             pbone.bone.show_wire = True
+
+
+def _pole_rest(pole, target, mid):
+    """The knee or elbow handle at rest: on the knee (elbow), with the foot (hand) handle's
+    parent and turned like it, so the follow constraint moves it exactly as far as the foot
+    (hand) handle moves, in the same directions."""
+    pole.head = mid.head.copy()
+    pole.tail = pole.head + (target.tail - target.head).normalized() * 0.06
+    pole.roll = target.roll
+    pole.parent = target.parent
+    pole.use_connect = False
+
+
+def _follow(armature, limb):
+    """The knee (elbow) handle adds the foot (hand) handle's own move to its own: a move of
+    the foot or hand handle carries it along, a turn does not."""
+    pbone = armature.pose.bones[pole_name(limb)]
+    for c in list(pbone.constraints):
+        if c.name == CONSTRAINT_FOLLOW:
+            pbone.constraints.remove(c)
+    c = pbone.constraints.new('COPY_LOCATION')
+    c.name = CONSTRAINT_FOLLOW
+    c.target, c.subtarget = armature, target_name(limb)
+    c.target_space = c.owner_space = 'LOCAL'
+    c.use_offset = True
+    return c
+
+
+def _put_pole(context, armature, limb, where):
+    """Put the knee (elbow) handle's head at `where` (pose space), its follow constraint
+    included (that adds a fixed amount, so one correction is exact)."""
+    pbone = armature.pose.bones[pole_name(limb)]
+    m = pbone.matrix.copy()
+    m.translation = where
+    pbone.matrix = m
+    _update(context)
+    m.translation = where - (pbone.head - where)
+    pbone.matrix = m
+    _update(context)
 
 
 def _chain_loc(armature, limb):
@@ -256,10 +299,7 @@ def _place(context, armature, limbs, side_local, rest_dirs, key_frame=None):
         pb[chain_name(limb, 0)].location = locs[limb]
     _update(context)
     for limb in limbs:
-        m = pb[pole_name(limb)].matrix.copy()
-        m.translation = poles[limb]
-        pb[pole_name(limb)].matrix = m
-    _update(context)
+        _put_pole(context, armature, limb, poles[limb])
     if key_frame is not None:
         for limb in limbs:
             for name in (target_name(limb), pole_name(limb)):
@@ -589,6 +629,101 @@ def _delete_bones(context, armature):
     group = armature.pose.bone_groups.get(GROUP)
     if group is not None:
         armature.pose.bone_groups.remove(group)
+
+
+def old_poles(armature):
+    """The limbs whose knee or elbow handle is still a child of its foot or hand handle
+    (made by 2.5.21), so it swings round when that handle is turned."""
+    if not has_controls(armature):
+        return []
+    bones = armature.data.bones
+    out = []
+    for limb in limbs_of(armature):
+        pole = bones.get(pole_name(limb))
+        if pole is not None and pole.parent is not None and pole.parent.name == target_name(limb):
+            out.append(limb)
+    return out
+
+
+def upgrade_poles(context, armature):
+    """Rebuild 2.5.21's knee and elbow handles the 2.5.22 way, keeping them where they are on
+    every keyed frame of every action that keys them (so the keyed poses stay as they were).
+    Returns a report dict, or None when nothing needed it."""
+    limbs = old_poles(armature)
+    if not limbs:
+        return None
+    scene = context.scene
+    cur = scene.frame_current
+    if armature.animation_data is None:
+        armature.animation_data_create()
+    ad = armature.animation_data
+    keep_action = ad.action
+    pb = armature.pose.bones
+    names = [p.name for p in pb if not is_control(p.name)]
+    curves = {f'pose.bones["{pole_name(l)}"]' for l in limbs}
+    # An action another rig plays now is that rig's to upgrade (with its own rest).
+    others = {o.animation_data.action for o in bpy.data.objects
+              if o != armature and o.animation_data is not None and o.animation_data.action is not None}
+    actions = [a for a in bpy.data.actions if a not in others
+               and any(fc.data_path.rsplit(".", 1)[0] in curves for fc in a.fcurves)]
+    # Where the handles and the game bones are now (unkeyed edits included), and on every keyed frame.
+    _update(context)
+    now = {l: pb[pole_name(l)].head.copy() for l in limbs}
+    now_pose = {n: pb[n].matrix.copy() for n in names}
+    basis = {p.name: p.matrix_basis.copy() for p in pb}
+    plan = []
+    for action in actions:
+        ad.action = action
+        frames = keyed_frames(action)
+        heads = {}
+        for f in frames:
+            scene.frame_set(f)
+            heads[f] = ({l: pb[pole_name(l)].head.copy() for l in limbs}, {n: pb[n].matrix.copy() for n in names})
+        plan.append((action, heads))
+    ad.action = keep_action
+    scene.frame_set(cur)
+    view = context.view_layer
+    keep_active = view.objects.active
+    keep_mode = armature.mode
+    view.objects.active = armature
+    bpy.ops.object.mode_set(mode='EDIT')
+    try:
+        eb = armature.data.edit_bones
+        for limb in limbs:
+            _pole_rest(eb[pole_name(limb)], eb[target_name(limb)], eb[limb[2][1]])
+    finally:
+        bpy.ops.object.mode_set(mode='POSE' if keep_mode == 'POSE' else 'OBJECT')
+        view.objects.active = keep_active
+    for limb in limbs:
+        _follow(armature, limb)
+    worst = (0.0, 0.0)
+    for action, heads in plan:
+        ad.action = action
+        for path in curves:
+            for fc in [fc for fc in action.fcurves if fc.data_path.rsplit(".", 1)[0] == path]:
+                action.fcurves.remove(fc)
+        for f, (poles, _pose) in sorted(heads.items()):
+            scene.frame_set(f)
+            for limb in limbs:
+                _put_pole(context, armature, limb, poles[limb])
+                name = pole_name(limb)
+                pb[name].keyframe_insert("location", frame=f, group=name)
+                pb[name].keyframe_insert("rotation_quaternion", frame=f, group=name)
+        for f, (_poles, pose) in sorted(heads.items()):
+            scene.frame_set(f)
+            worst = _most(worst, _deviation(armature, pose, names))
+    ad.action = keep_action
+    scene.frame_set(cur)
+    for n, m in basis.items():
+        if not any(n == pole_name(l) for l in limbs):
+            pb[n].matrix_basis = m
+    _update(context)
+    for limb in limbs:
+        _put_pole(context, armature, limb, now[limb])
+    now_worst = _deviation(armature, now_pose, names)
+    return {"limbs": [l[4] for l in limbs], "actions": [a.name for a in actions],
+            "keyed_move_m": worst[0], "keyed_turn_deg": worst[1],
+            "now_move_m": now_worst[0], "now_turn_deg": now_worst[1]}
 
 
 class baked_for_export:

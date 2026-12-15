@@ -129,6 +129,53 @@ class SSF_OT_IkGrabHips(bpy.types.Operator):
         return {'FINISHED'}
 
 
+NOTE_KEY = "ssf_ik_note"
+
+
+def upgrade_all(context):
+    """Rebuild 2.5.21's knee and elbow handles on every rig of the open file (keyed poses
+    kept); a line for the panel is stored on each rig."""
+    done = []
+    for obj in list(context.view_layer.objects):
+        if obj.type != 'ARMATURE' or not ikrig.old_poles(obj):
+            continue
+        try:
+            rep = ikrig.upgrade_poles(context, obj)
+        except Exception as err:  # never break opening a file
+            obj[NOTE_KEY] = f"Could not update the knee and elbow handles ({err}); use Remove, then Add."
+            continue
+        if rep:
+            obj[NOTE_KEY] = (f"Knee and elbow handles updated, keyed poses kept ({rep['keyed_move_m'] * 1000:.2f} mm). "
+                             "Save to keep it.")
+            done.append((obj.name, rep))
+            print(f"Scene Forge: IK handles of {obj.name} updated: {rep}")
+    return done
+
+
+def _upgrade_soon():
+    try:
+        upgrade_all(bpy.context)
+    except Exception as err:
+        print("Scene Forge: IK handle update skipped:", err)
+    return None
+
+
+@bpy.app.handlers.persistent
+def _after_load(_dummy):
+    bpy.app.timers.register(_upgrade_soon, first_interval=0.2)
+
+
+def register_handlers():
+    if _after_load not in bpy.app.handlers.load_post:
+        bpy.app.handlers.load_post.append(_after_load)
+    bpy.app.timers.register(_upgrade_soon, first_interval=0.5)
+
+
+def unregister_handlers():
+    if _after_load in bpy.app.handlers.load_post:
+        bpy.app.handlers.load_post.remove(_after_load)
+
+
 def draw_ik(layout, context):
     armature = ik_rig(context)
     if ikrig.has_controls(armature):
@@ -136,6 +183,10 @@ def draw_ik(layout, context):
         row.operator("scene_forge.ik_grab_hips", text="Pick Hips (COM)", icon='BONE_DATA')
         row.operator("scene_forge.ik_remove", text="Remove IK Legs and Arms", icon='X')
         layout.label(text="Pull COM down: knees bend. Orange handles: feet, hands, knees, elbows.", icon='INFO')
+        layout.label(text="Turn a hand or foot: pick its handle, press R. The arm or leg stays.", icon='INFO')
+        note = armature.get(NOTE_KEY)
+        if note:
+            layout.label(text=note, icon='CHECKMARK' if note.startswith("Knee") else 'ERROR')
     else:
         layout.operator("scene_forge.ik_add", text="Add IK Legs and Arms", icon='CON_KINEMATIC')
 

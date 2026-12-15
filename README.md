@@ -175,10 +175,22 @@ The existing FFA clips group into sets without renaming: `heatleech_birth_f_1` a
 
 - Grab COM (G) and move it down: the knees bend and the feet stay where they are. R turns the body.
 - Grab a foot or hand handle: the leg or arm follows, and the foot or hand turns with the handle. The hand handles ride with COM, so the hands come along when the body moves; the foot handles stay on the floor.
-- Move a knee or elbow handle to choose which way the joint points.
+- Move a knee or elbow handle to choose which way the joint points. It moves along when you move its foot or hand handle, so a plain move does not flip the bend.
+- **Turn the wrist** (the arm stays still):
+  1. Click the orange handle at the hand: SSF_IK_L_Hand or SSF_IK_R_Hand.
+  2. Press R and move the mouse, or use the Rotate tool's rings. R then X, Y or Z turns about one axis; type a number for degrees.
+  3. Click to drop, then press I and pick Rotation (or Location & Rotation) to key it.
+  The hand turns at the wrist. The shoulder, upper arm, elbow and forearm do not move.
+- **Turn the foot** the same way with SSF_IK_L_Foot or SSF_IK_R_Foot: the foot turns at the ankle, and the hip, thigh, knee and calf do not move.
 - Key the handles and COM like any bone (select them, I, Location & Rotation).
 
 Nothing moves when you add it. The handles are keyed on every frame that has a key, and on the current frame too if you posed it without a key. Each keyed frame then looks exactly as before. Between keys the limbs follow the handles, so in-betweens can differ from the old ones; the message gives the largest difference.
+
+**Files made with 2.5.21.** There the knee and elbow handles hung from the foot and hand handles, so turning a hand handle swung the elbow and moved the whole arm. Opening such a file in 2.5.22 or later updates the handles by itself:
+- every keyed pose stays as it was, in every animation of the file that keys them;
+- the IK box then says "Knee and elbow handles updated, keyed poses kept";
+- save the file to keep the update.
+Remove, then Add, works too.
 
 **Remove IK Legs and Arms** takes everything off. The legs and arms are keyed as plain bone turns on every keyed frame, so those frames look as they did; the message gives the largest in-between difference. No handle, helper bone or constraint is left.
 
