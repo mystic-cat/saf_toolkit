@@ -14,6 +14,7 @@ import time
 import bpy
 
 from . import clipsets
+from . import ikrig
 from . import sets_bl
 
 PART_NAMES = {"start": "Start", "loop": "Loop", "end": "End"}
@@ -67,6 +68,10 @@ def plan(scene, loops):
         raise PlayProblem(f"No Start, Loop or End animation of {title} in this file (named like "
                           f"{title}_start, {title}_loop, {title}_end).")
     for part, cast in parts.items():
+        for rig, act in cast.items():
+            if ikrig.has_controls(rig) and not ikrig.has_handle_keys(act):
+                lines.append(f"'{act.name}' has no IK handle keys yet: it plays with its own keys "
+                             f"(Save/Export Set keys the handles from them).")
         for rig, top in tops.items():
             if rig not in cast:
                 lines.append(f"{top.name} has no {PART_NAMES[part]} animation: it shows its own animation then (or holds still if it has none).")
@@ -91,6 +96,8 @@ def _capture(scene, rigs):
             "object": (tuple(rig.location), tuple(rig.rotation_quaternion), tuple(rig.rotation_euler),
                        tuple(rig.rotation_axis_angle), tuple(rig.scale)),
             "pose": {p.name: tuple(tuple(getattr(p, k)) for k in _POSE_PROPS) for p in rig.pose.bones},
+            "mutes": [(c, c.mute) for p in rig.pose.bones for c in p.constraints
+                      if c.name in ikrig.CONSTRAINT_NAMES],
         }
     return snap
 
@@ -112,6 +119,9 @@ def _restore(snap):
     scene.frame_set(frame, subframe=sub)
     # the pose as it was, unkeyed edits included (frame_set alone would read the keys)
     for rig, r in snap["rigs"].items():
+        for c, muted in r["mutes"]:
+            if c.mute != muted:
+                c.mute = muted
         loc, q, e, aa, sc = r["object"]
         rig.location, rig.rotation_quaternion, rig.rotation_euler = loc, q, e
         rig.rotation_axis_angle, rig.scale = aa, sc
@@ -170,6 +180,13 @@ def _pose(st, index, frame):
         action = seg["cast"].get(rig, r["action"])
         if action is None:
             continue
+        if r["mutes"]:
+            # IK on: an animation without handle keys shows its own keys, not the handles
+            # where another animation left them.
+            plain = not ikrig.has_handle_keys(action)
+            for c, _m in r["mutes"]:
+                if c.mute != plain:
+                    c.mute = plain
         for fc, owner, attr, i in _channels(rig, action, st["cache"]):
             v = fc.evaluate(frame)
             if i is None:

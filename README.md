@@ -256,6 +256,17 @@ Order: Switch Rig to VCO, Load Game Pose, takes and New Animation (from the rest
 
 Why Blender's own Auto IK fails on this rig: no game bone is connected to its parent, and the leg bones' tails do not point down the leg (R_Thigh is 3.4 cm long and points sideways). Blender's IK lays a chain head to tail, so it puts the foot on the calf's sideways tail. The handles bend a hidden, properly shaped helper chain instead, and the game bones copy it.
 
+#### Every animation keeps its IK (2.5.28)
+
+IK works for every animation of the rig in the file, not only the one on the rig when you click Add. Add IK Legs and Arms (or Add IK Body Curve) keys the handles in each of them, from that animation's own poses, so each keyed frame looks as before. Leave the IK on and switch between Start, Loop and End freely. Play Set, Save/Export Set and Export OSF Clip each show and write every animation the way the 3D view shows it with the IK on, in-betweens included.
+
+On a recorded take with a key on every frame, Add can take about a minute.
+
+- **An animation that came in without handle keys** (from another file, say). The IK box says so and offers **Key the IK Handles**. Play Set plays it from its own keys and says so. Save/Export Set and Export OSF Clip key its handles from its keys before writing it, and the message says so.
+- **New Animation with the IK on** keys the handles on frame 1.
+- **Opening a file** with the IK on keys the handles in any of its animations that lack them. The line in the IK box says which.
+- **Remove IK** puts plain keys on each animation's keyed frames, as before. Between keys the limbs then turn from key to key again; the message gives how far they move. To keep the in-between look, tick **Keep the in-between look** before Remove: the legs and arms are then keyed on every frame of each animation.
+
 ### IK Body Curve: the Xenogrub and the Heatleech
 
 On a Xenogrub (any of the 16 LarvaA models) or the Heatleech, the same button reads **Add IK Body Curve**. The body then bends along a smooth curve that you shape with orange handles:

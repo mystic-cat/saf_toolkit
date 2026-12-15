@@ -59,6 +59,16 @@ def grab_hips(context, armature):
         armature.data.bones.active = hips
 
 
+def _others_note(report):
+    others = report.get("others") or []
+    if not others:
+        return []
+    worst = max(w[0] for _n, _k, w in others)
+    return [f"the handles are keyed in the file's other {len(others)} animation(s) of this rig too "
+            f"({', '.join(n for n, _k, _w in others)}), each from its own poses, keyed frames as before "
+            f"({worst * 1000:.2f} mm): switch animations freely with the IK on"]
+
+
 class SSF_OT_IkAdd(bpy.types.Operator):
     """Let you pose by pulling: grab COM (the hips) and move it down and the knees bend while the feet stay put; grab a foot or hand handle (orange) and the leg or arm follows. On a Xenogrub or the Heatleech: orange Body, Head and Tail handles bend the body along a curve. Nothing moves when you add it; the clip export still writes plain game keys"""
     bl_idname = "scene_forge.ik_add"
@@ -90,6 +100,7 @@ class SSF_OT_IkAdd(bpy.types.Operator):
             notes.append(f"between keys the limbs now follow the handles: up to {m * 1000:.0f} mm from the old in-betweens")
         if report["defaulted"]:
             notes.append("straight " + " and ".join(report["defaulted"]) + ": bend set to the body's natural side")
+        notes += _others_note(report)
         self.report({'INFO'}, "IK Legs and Arms on: " + "; ".join(notes))
         return {'FINISHED'}
 
@@ -108,6 +119,7 @@ class SSF_OT_IkAdd(bpy.types.Operator):
         if report["between"] and report["between"][0] > 0.0005:
             notes.append(f"between keys the body now follows the handles: up to "
                          f"{report['between'][0] * 1000:.0f} mm from the old in-betweens")
+        notes += _others_note(report)
         self.report({'INFO'}, "IK Body Curve on: " + "; ".join(notes))
         return {'FINISHED'}
 
@@ -126,18 +138,63 @@ class SSF_OT_IkRemove(bpy.types.Operator):
         keep = context.active_object
         keep_mode = keep.mode if keep is not None else 'OBJECT'
         _to_object_mode(context)
-        report = ikrig.remove_controls(context, armature)
+        every = bool(getattr(context.scene, "ssf_ik_keep_between", False))
+        report = ikrig.remove_controls(context, armature, every_frame=every)
         if keep is not None and keep.name in context.view_layer.objects and keep_mode == 'POSE' and keep.type == 'ARMATURE':
             context.view_layer.objects.active = keep
             bpy.ops.object.mode_set(mode='POSE')
-        frames = f" and keyed on its {report['keyed']} keyed frame(s)" if report["keyed"] else ""
+        anims = report.get("animations") or []
+        if every:
+            frames = (f"; the legs and arms are keyed on every frame of {len(anims)} animation(s) "
+                      f"({', '.join(f'{n} {k}' for n, k in anims)} frames), so the in-betweens keep the IK look")
+        else:
+            frames = (f" and keyed on the keyed frames of {len(anims)} animation(s) "
+                      f"({', '.join(f'{n} {k}' for n, k in anims)})") if anims else ""
         between = ""
-        if report["between"] and report["between"][0] > 0.0005:
+        if not every and report["between"] and report["between"][0] > 0.0005:
             between = (f" Between keys the limbs now turn from key to key: up to "
                        f"{report['between'][0] * 1000:.0f} mm from how they moved with the handles.")
         what = "IK Body Curve" if is_creature(armature) else "IK Legs and Arms"
+        if not every and report["between"] and report["between"][0] > 0.0005:
+            between += " (To keep the in-between look, undo and tick 'Keep the in-between look' before Remove.)"
         self.report({'INFO'}, f"{what} off {armature.name}: the pose is kept{frames}.{between}")
         return {'FINISHED'}
+
+
+class SSF_OT_IkKeyAnimation(bpy.types.Operator):
+    """Key the IK handles in the animation on the rig from its own keys (each keyed frame looks as its keys say). Needed only for an animation that came in without them, e.g. from another file"""
+    bl_idname = "scene_forge.ik_key_animation"
+    bl_label = "Key the IK Handles"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    def execute(self, context):
+        armature = ik_rig(context)
+        action = ikrig._action(armature) if armature is not None else None
+        if action is None or not ikrig.has_controls(armature):
+            self.report({'WARNING'}, "The Target's rig needs IK on and an animation on it.")
+            return {'CANCELLED'}
+        if ikrig.has_handle_keys(action):
+            self.report({'INFO'}, f"'{action.name}' already has its IK handle keys.")
+            return {'CANCELLED'}
+        keep_mode = armature.mode
+        _to_object_mode(context)
+        n, worst = ikrig.key_action(context, armature, action)
+        if keep_mode == 'POSE':
+            context.view_layer.objects.active = armature
+            bpy.ops.object.mode_set(mode='POSE')
+        self.report({'INFO'}, f"IK handles keyed in '{action.name}' on its {n} keyed frame(s), "
+                              f"from its own keys ({worst[0] * 1000:.2f} mm).")
+        return {'FINISHED'}
+
+
+def unkeyed_line(layout, armature):
+    """With the IK on: the animation on the rig has no handle keys (the handles stand where
+    another animation left them)."""
+    action = ikrig._action(armature)
+    if action is not None and not ikrig.has_handle_keys(action) and ikrig.keyed_frames(action):
+        layout.label(text=f"'{action.name}' has no IK handle keys: it shows the handles, not its keys.",
+                     icon='ERROR')
+        layout.operator("scene_forge.ik_key_animation", icon='KEY_HLT')
 
 
 class SSF_OT_IkGrabHips(bpy.types.Operator):
@@ -165,7 +222,11 @@ def upgrade_all(context):
     kept); a line for the panel is stored on each rig."""
     done = []
     for obj in list(context.view_layer.objects):
-        if obj.type != 'ARMATURE' or not (ikrig.old_poles(obj) or ikrig.missing_twists(obj)):
+        if obj.type != 'ARMATURE' or not ikrig.has_controls(obj):
+            continue
+        unkeyed = [a for a in ikrig.own_actions(context, obj)
+                   if not ikrig.has_handle_keys(a) and ikrig.keyed_frames(a)]
+        if not (ikrig.old_poles(obj) or ikrig.missing_twists(obj) or unkeyed):
             continue
         what = []
         worst = 0.0
@@ -178,6 +239,13 @@ def upgrade_all(context):
                     worst = max(worst, rep["keyed_move_m"])
                     done.append((obj.name, rep))
                     print(f"Scene Forge: IK {label} of {obj.name} updated: {rep}")
+            if unkeyed:
+                others = ikrig.key_missing(context, obj)
+                if others:
+                    what.append("handles keyed in " + ", ".join(n for n, _k, _w in others))
+                    worst = max([worst] + [w[0] for _n, _k, w in others])
+                    done.append((obj.name, {"others": others}))
+                    print(f"Scene Forge: IK handles of {obj.name} keyed in {others}")
         except Exception as err:  # never break opening a file
             obj[NOTE_KEY] = f"Could not update IK Legs and Arms ({err}); use Remove, then Add."
             continue
@@ -201,12 +269,18 @@ def _after_load(_dummy):
 
 
 def register_handlers():
+    bpy.types.Scene.ssf_ik_keep_between = bpy.props.BoolProperty(
+        name="Keep the in-between look", default=False,
+        description="Remove keys the legs and arms on every frame of each animation (not only its "
+                    "keyed frames), so the frames between keys keep the look the handles gave them")
     if _after_load not in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.append(_after_load)
     bpy.app.timers.register(_upgrade_soon, first_interval=0.5)
 
 
 def unregister_handlers():
+    if hasattr(bpy.types.Scene, "ssf_ik_keep_between"):
+        del bpy.types.Scene.ssf_ik_keep_between
     if _after_load in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.remove(_after_load)
 
@@ -218,6 +292,8 @@ def draw_ik(layout, context):
             row = layout.row(align=True)
             row.operator("scene_forge.ik_grab_hips", text="Pick Body", icon='BONE_DATA')
             row.operator("scene_forge.ik_remove", text="Remove IK Body Curve", icon='X')
+            layout.prop(context.scene, "ssf_ik_keep_between")
+            unkeyed_line(layout, armature)
             layout.label(text="Orange handles: Body moves it all; Head and Tail bend the body.", icon='INFO')
             layout.label(text="Mid handles shape the curve. R on Head or Tail turns only that end.", icon='INFO')
         else:
@@ -227,6 +303,8 @@ def draw_ik(layout, context):
         row = layout.row(align=True)
         row.operator("scene_forge.ik_grab_hips", text="Pick Hips (COM)", icon='BONE_DATA')
         row.operator("scene_forge.ik_remove", text="Remove IK Legs and Arms", icon='X')
+        layout.prop(context.scene, "ssf_ik_keep_between")
+        unkeyed_line(layout, armature)
         layout.label(text="Pull COM down: knees bend. Orange handles: feet, hands, knees, elbows.", icon='INFO')
         layout.label(text="Turn a hand or foot: pick its handle, press R. The arm or leg stays.", icon='INFO')
         note = armature.get(NOTE_KEY)
@@ -236,4 +314,4 @@ def draw_ik(layout, context):
         layout.operator("scene_forge.ik_add", text="Add IK Legs and Arms", icon='CON_KINEMATIC')
 
 
-classes = (SSF_OT_IkAdd, SSF_OT_IkRemove, SSF_OT_IkGrabHips)
+classes = (SSF_OT_IkAdd, SSF_OT_IkRemove, SSF_OT_IkKeyAnimation, SSF_OT_IkGrabHips)

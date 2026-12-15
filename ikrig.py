@@ -441,7 +441,9 @@ def add_controls(context, armature):
     check_rig(armature)
     if len(limbs_of(armature)) < len(LIMBS):
         from . import bodyrig
-        return bodyrig.add_controls(context, armature)
+        report = bodyrig.add_controls(context, armature)
+        report["others"] = key_missing(context, armature)
+        return report
     if has_controls(armature):
         raise IkProblem(f"{armature.name} already has IK Legs and Arms.")
     scene = context.scene
@@ -509,7 +511,9 @@ def add_controls(context, armature):
             plain = _plain(context, armature, names)
             between = _most(between or (0.0, 0.0), _deviation(armature, plain, names))
         scene.frame_set(cur)
-    return {"limbs": [l[4] for l in limbs], "keyed": len(key_frames), "keyed_current": edited,
+    others_keyed = key_missing(context, armature)
+    return {"others": others_keyed,
+            "limbs": [l[4] for l in limbs], "keyed": len(key_frames), "keyed_current": edited,
             "move_m": keyed_worst[0], "turn_deg": keyed_worst[1], "between": between,
             "defaulted": defaulted, "pole_angles": angles}
 
@@ -667,8 +671,10 @@ def _set_basis(pbone, m, prev=None):
     return rot
 
 
-def remove_controls(context, armature):
-    """Take the controls off; the limbs keep the pose they show, on every keyed frame. Returns a report."""
+def remove_controls(context, armature, every_frame=False):
+    """Take the controls off; in every animation of the rig that keys the handles the limbs
+    keep the pose they show, on each of its keyed frames (every_frame: on every frame of it,
+    so the in-betweens keep the IK look too). Returns a report."""
     if not has_controls(armature):
         raise IkProblem(f"{armature.name} has no IK Legs and Arms to take off.")
     scene = context.scene
@@ -676,37 +682,53 @@ def remove_controls(context, armature):
     names = chain_bones(armature)
     pb = armature.pose.bones
     action = _action(armature)
-    frames = keyed_frames(action)
     _update(context)
     now = visual_locals(context, armature, names)
     basis = {p.name: p.matrix_basis.copy() for p in pb if not is_control(p.name)}
     game = list(basis)
-    baked = {}
-    for f in frames:
-        if f == cur:
-            continue
-        scene.frame_set(f)
-        baked[f] = visual_locals(context, armature, names)
+    actions = ([action] if action is not None else []) + [
+        a for a in own_actions(context, armature) if a is not action and has_handle_keys(a)]
+    plans = []
+    for act in actions:
+        armature.animation_data.action = act
+        frames = keyed_frames(act)
+        if every_frame and frames:
+            start, end = act.frame_range
+            frames = list(range(int(math.floor(start)), int(math.ceil(end)) + 1))
+        baked = {}
+        for f in frames:
+            if act is action and f == cur:
+                continue
+            scene.frame_set(f)
+            baked[f] = visual_locals(context, armature, names)
+        plans.append((act, frames, baked))
+    if armature.animation_data is not None:
+        armature.animation_data.action = action
+    frames = plans[0][1] if plans and plans[0][0] is action else []
     others = []
     looks = {}
-    if frames:
+    if frames and not every_frame:
         start, end = action.frame_range
         others = [f for f in range(int(math.floor(start)), int(math.ceil(end)) + 1) if f not in frames]
         for f in others:
             scene.frame_set(f)
             looks[f] = {n: pb[n].matrix.copy() for n in game}
-        scene.frame_set(cur)
+    scene.frame_set(cur)
     for p in pb:
         for c in list(p.constraints):
             if c.name in CONSTRAINT_NAMES:
                 p.constraints.remove(c)
     for n in names:
         pb[n].rotation_mode = 'QUATERNION'
-    for f, locals_ in sorted(baked.items()):
-        for n in names:
-            _set_basis(pb[n], locals_[n], pb[n].rotation_quaternion.copy())
-            pb[n].keyframe_insert("location", frame=f, group=n)
-            pb[n].keyframe_insert("rotation_quaternion", frame=f, group=n)
+    for act, _frames, baked in plans:
+        armature.animation_data.action = act
+        for f, locals_ in sorted(baked.items()):
+            for n in names:
+                _set_basis(pb[n], locals_[n], pb[n].rotation_quaternion.copy())
+                pb[n].keyframe_insert("location", frame=f, group=n)
+                pb[n].keyframe_insert("rotation_quaternion", frame=f, group=n)
+    if armature.animation_data is not None:
+        armature.animation_data.action = action
     for name, m in basis.items():
         pb[name].matrix_basis = m
     for n in names:
@@ -728,7 +750,9 @@ def remove_controls(context, armature):
         for n in names:
             _set_basis(pb[n], now[n])
         _update(context)
-    return {"keyed": len(frames), "curves_dropped": dropped, "between": between}
+    return {"keyed": len(frames), "curves_dropped": dropped, "between": between,
+            "every_frame": every_frame,
+            "animations": [(a.name, len(fr)) for a, fr, _b in plans]}
 
 
 def drop_control_keys(armature):
@@ -931,6 +955,113 @@ def upgrade_twists(context, armature):
             "now_move_m": now_worst[0], "now_turn_deg": now_worst[1]}
 
 
+# --------------------------------------------------------------------------------------------
+# Every animation of the rig (2.5.28): the handles are keyed in each, from its own poses
+# --------------------------------------------------------------------------------------------
+
+TEMP_PREFIXES = ("SSF_TMP_", "SAF_TMP_")
+
+
+def has_handle_keys(action):
+    """True when the action keys any control bone."""
+    return action is not None and any(
+        fc.data_path.startswith(f'pose.bones["{CONTROL_PREFIX}') for fc in action.fcurves)
+
+
+def _moved_by_controls(armature):
+    """The game bones the controls move, and every bone above them (keying COM moves the feet)."""
+    bones = armature.data.bones
+    out = set()
+    for n in chain_bones(armature):
+        b = bones.get(n)
+        while b is not None and b.name not in out:
+            out.add(b.name)
+            b = b.parent
+    return out
+
+
+def own_actions(context, armature):
+    """The animations of the file that belong to this rig and key what the controls move:
+    every keyed bone is on the rig, at least one is a limb (or body) bone or above one, it
+    is not on another rig, and a name naming an actor (..._f, ..._x2) names this rig's."""
+    from . import clipsets
+    rig_bones = set(armature.data.bones.keys())
+    moved = _moved_by_controls(armature)
+    others = {o.animation_data.action for o in bpy.data.objects
+              if o.type == 'ARMATURE' and o is not armature and o.animation_data and o.animation_data.action}
+    token = None
+    top = armature
+    while top.parent is not None:
+        top = top.parent
+    try:
+        from . import sets_bl
+        token = sets_bl.actor_of(context.scene, top)[0]
+    except Exception:
+        token = None
+    out = []
+    for act in bpy.data.actions:
+        if act.name.startswith(TEMP_PREFIXES) or act in others:
+            continue
+        keyed = {fc.data_path.split('"')[1] for fc in act.fcurves if fc.data_path.startswith('pose.bones["')}
+        game = {n for n in keyed if not is_control(n)}
+        if not game or not keyed <= rig_bones or not game & moved:
+            continue
+        actor = clipsets.parse(act.name).actor
+        if actor and token and actor != token and act is not _action(armature):
+            continue
+        out.append(act)
+    return out
+
+
+def key_action(context, armature, action):
+    """Key the controls in `action` on each of its keyed frames, from that frame's own plain
+    pose, so every keyed frame looks as its keys say. The rig's animation, frame and pose are
+    put back. Returns (frames keyed, worst (move m, turn deg))."""
+    scene = context.scene
+    keep_action = _action(armature)
+    keep_frame = (scene.frame_current, scene.frame_subframe)
+    pb = armature.pose.bones
+    basis_now = {p.name: p.matrix_basis.copy() for p in pb}
+    frames = keyed_frames(action)
+    worst = (0.0, 0.0)
+    made = armature.animation_data is None
+    if made:
+        armature.animation_data_create()
+    armature.animation_data.action = action
+    try:
+        for f in frames:
+            scene.frame_set(f)
+            mute(armature, True)
+            _update(context)
+            plain = {p.name: p.matrix_basis.copy() for p in pb if not is_control(p.name)}
+            worst = _most(worst, match_pose(context, armature, plain, key_frame=f))
+    finally:
+        mute(armature, False)
+        if made:
+            armature.animation_data_clear()
+        else:
+            armature.animation_data.action = keep_action
+        scene.frame_set(keep_frame[0], subframe=keep_frame[1])
+        for n, m in basis_now.items():
+            pb[n].matrix_basis = m
+        _update(context)
+    return len(frames), worst
+
+
+def key_missing(context, armature, skip=()):
+    """key_action on every animation of the rig that has no handle keys yet.
+    Returns [(action name, frames, (move m, turn deg))]."""
+    done = []
+    if not has_controls(armature):
+        return done
+    for act in own_actions(context, armature):
+        if act in skip or has_handle_keys(act) or not keyed_frames(act):
+            continue
+        n, worst = key_action(context, armature, act)
+        done.append((act.name, n, worst))
+    return done
+
+
 class baked_for_export:
     """With IK Legs and Arms on: during the export the rig plays a copy of its action with
     the pose the viewport shows baked into plain keys on every frame, the constraints muted
@@ -950,6 +1081,13 @@ class baked_for_export:
         self.cur = (scene.frame_current, scene.frame_subframe)
         self.action = _action(armature)
         self.name = self.action.name
+        if not has_handle_keys(self.action) and keyed_frames(self.action):
+            # An animation that never had the handles keyed (made before IK was on, or brought
+            # in from another file): key them from its own poses so it shows its keys, not the
+            # handles where another animation left them.
+            n, worst = key_action(context, armature, self.action)
+            self.note += (f" (IK handles keyed in '{self.name}' from its own keys on its {n} keyed "
+                          f"frame(s), {worst[0] * 1000:.2f} mm)")
         start, end = self.action.frame_range
         frames = list(range(int(math.floor(start)), int(math.ceil(end)) + 1))
         names = chain_bones(armature)
@@ -996,7 +1134,7 @@ class baked_for_export:
         armature.animation_data.action = copy
         scene.frame_set(self.cur[0], subframe=self.cur[1])
         from . import bodyrig
-        self.note = f" ({'IK Body Curve' if bodyrig.is_body(armature) else 'IK Legs and Arms'} baked into plain keys on {len(frames)} frames for the clip; the .blend keeps the controls)"
+        self.note += f" ({'IK Body Curve' if bodyrig.is_body(armature) else 'IK Legs and Arms'} baked into plain keys on {len(frames)} frames for the clip; the .blend keeps the controls)"
         return self
 
     def __exit__(self, *_exc):
