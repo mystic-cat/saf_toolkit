@@ -107,6 +107,7 @@ def main():
     # 1. Every frame, offset from the grub's own mouth.
     scene.ssf_contact_hold = 'EVERY'
     scene.ssf_partner_bone = ""
+    scene.ssf_clip_naming = 'OWN'
     scene.ssf_export_filename = "grub_every"
     result = bpy.ops.scene_forge.export_clip()
     check("export every frame", 'FINISHED' in result)
@@ -116,6 +117,7 @@ def main():
     check("mouth at the origin on every frame", worst < 1e-4, worst)
     plain_path = os.path.join(OUT, "grub_plain.gltf")
     scene.ssf_contact_pivot = False
+    scene.ssf_clip_naming = 'OWN'
     scene.ssf_export_filename = "grub_plain"
     bpy.ops.scene_forge.export_clip()
     plain, _g = mouth_track(addon, plain_path, times)
@@ -164,6 +166,7 @@ def main():
 
     # 3. At contact frame: exact on frame 30, earlier frames keep their travel.
     scene.ssf_contact_hold = 'FRAME'
+    scene.ssf_clip_naming = 'OWN'
     scene.ssf_export_filename = "grub_frame"
     result = bpy.ops.scene_forge.export_clip()
     check("export at contact frame", 'FINISHED' in result)
@@ -191,6 +194,7 @@ def main():
     sized = [addon.operators.bone_head_world(bpy.context, grub_rig, "L_Mouth1", f) for f in frames]
     worst = max(((sized[i] - sized[-1]) - 0.6 * (full[i] - full[-1])).length for i in range(len(frames)))
     check("Blender shows the travel at 0.60 of full", worst < 1e-5, worst)
+    scene.ssf_clip_naming = 'OWN'
     scene.ssf_export_filename = "grub_s060"
     result = bpy.ops.scene_forge.export_clip()
     check("export at size 0.60", 'FINISHED' in result)
@@ -206,6 +210,7 @@ def main():
     check("sized role offset = the sized mouth on the contact frame",
           max(abs(offset5["x"] - want5.x), abs(offset5["y"] - want5.y), abs(offset5["z"] - want5.z)) < 1e-3, offset5)
     grub_top.scale = (0.6, 0.5, 0.6)
+    scene.ssf_clip_naming = 'OWN'
     scene.ssf_export_filename = "grub_uneven"
     try:
         refused = 'CANCELLED' in bpy.ops.scene_forge.export_clip()
@@ -219,6 +224,7 @@ def main():
 
     # 4. Bad bone named.
     scene.ssf_contact_bone = "NoSuchBone"
+    scene.ssf_clip_naming = 'OWN'
     scene.ssf_export_filename = "grub_bad"
     try:
         result = bpy.ops.scene_forge.export_clip()

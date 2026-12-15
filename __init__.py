@@ -1,7 +1,7 @@
 bl_info = {
     "name": "Stellar Scene Forge",
     "author": "Mystic_Cat",
-    "version": (2, 5, 19),
+    "version": (2, 5, 20),
     "blender": (3, 6, 0),
     "location": "View3D > Sidebar > Scene Forge",
     "description": "Author Starfield animations for OSF Animation: race rigs and VCO bodies, OSF-ready glTF clips.",
@@ -17,7 +17,7 @@ from bpy.app.handlers import persistent
 # Load (or, after a reinstall in the same Blender session, reload) every part in
 # dependency order. Without the reload Blender keeps the previous version's parts in
 # memory and a reinstall fails until Blender is restarted.
-_PARTS = ("folders", "clipfix", "contact", "rigswitch", "ba2", "rigbuild", "gamepose", "takeloop", "vco", "utils", "cues", "cues_bl", "scenepack", "clipcat", "scene_bl", "vco_import", "ikrig", "ik_bl", "gamepose_bl", "operators", "ui")
+_PARTS = ("folders", "clipfix", "contact", "rigswitch", "ba2", "rigbuild", "gamepose", "takeloop", "vco", "utils", "cues", "cues_bl", "scenepack", "clipcat", "clipsets", "scene_bl", "vco_import", "ikrig", "ik_bl", "sets_bl", "gamepose_bl", "operators", "ui")
 for _part in _PARTS:
     _full = f"{__name__}.{_part}"
     if _full in sys.modules:
@@ -42,6 +42,8 @@ from . import scene_bl  # noqa: E402
 from . import vco_import  # noqa: E402
 from . import ikrig  # noqa: E402,F401
 from . import ik_bl  # noqa: E402
+from . import clipsets  # noqa: E402,F401
+from . import sets_bl  # noqa: E402
 from . import gamepose_bl  # noqa: E402
 from . import operators  # noqa: E402
 from . import ui  # noqa: E402
@@ -84,6 +86,10 @@ class SSF_AddonPreferences(bpy.types.AddonPreferences):
         name="Saved .blend files", subtype='DIR_PATH', default="",
         description="Where Switch Rig to VCO saves when the open file was never saved",
         update=folders.prefs_updater("blend", "blend_folder"))
+    sources_folder: bpy.props.StringProperty(
+        name="Set sources (one .blend per set)", subtype='DIR_PATH', default="",
+        description="Where Save/Export Set keeps each set's .blend (<set>_<n>.blend)",
+        update=folders.prefs_updater("sources", "sources_folder"))
 
     def draw(self, context):
         layout = self.layout
@@ -113,7 +119,7 @@ classes = (
     operators.SSF_OT_ExportClip,
     operators.SSF_OT_OpenExportFolder,
     ui.SSF_PT_Panel,
-) + ik_bl.classes + cues_bl.classes + scene_bl.classes
+) + ik_bl.classes + sets_bl.classes + cues_bl.classes + scene_bl.classes
 
 # Text settings SAF Toolkit stored on each scene, and where they now live.
 # (Its drop-down choices are stored as numbers that no longer mean anything, so they are not carried.)
@@ -233,6 +239,7 @@ def register():
     cues_bl.register_props()
     scene_bl.register_props()
     gamepose_bl.register_props()
+    sets_bl.register_props()
     if _on_load not in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.append(_on_load)
     bpy.app.timers.register(_fill_folder_prefs, first_interval=0.1)
@@ -255,6 +262,7 @@ def unregister():
     cues_bl.unregister_props()
     scene_bl.unregister_props()
     gamepose_bl.unregister_props()
+    sets_bl.unregister_props()
     del bpy.types.Scene.ssf_custom_export_path
     for prop in ("ssf_size_stage", "ssf_actor_size", "ssf_contact_pivot", "ssf_contact_bone", "ssf_contact_hold", "ssf_contact_frame",
                  "ssf_partner", "ssf_partner_bone"):

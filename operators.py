@@ -11,6 +11,7 @@ from . import contact
 from . import folders
 from . import ikrig
 from . import ik_bl
+from . import sets_bl
 from . import cues_bl
 from . import scene_bl
 from . import rigswitch
@@ -110,7 +111,8 @@ class SSF_OT_PickPath(bpy.types.Operator):
 
     kind: bpy.props.EnumProperty(
         items=(('pack', "Pack file", "The pack's .osf.json"),
-               ('clips', "Export folder", "The folder clips are exported to")),
+               ('clips', "Export folder", "The folder clips are exported to"),
+               ('sources', "Source folder", "The folder each set's .blend is kept in")),
         options={'HIDDEN'})
     filepath: bpy.props.StringProperty(subtype='FILE_PATH', options={'SKIP_SAVE'})
     directory: bpy.props.StringProperty(subtype='DIR_PATH', options={'SKIP_SAVE'})
@@ -125,7 +127,7 @@ class SSF_OT_PickPath(bpy.types.Operator):
                              else folders.start_path("pack"))
         else:
             self.filter_glob = ""
-            self.filepath = folders.start_path("clips")
+            self.filepath = folders.start_path(self.kind)
         context.window_manager.fileselect_add(self)
         return {'RUNNING_MODAL'}
 
@@ -141,7 +143,10 @@ class SSF_OT_PickPath(bpy.types.Operator):
             if not os.path.isdir(path):
                 self.report({'WARNING'}, "Pick a folder.")
                 return {'CANCELLED'}
-            context.scene.ssf_custom_export_path = path
+            if self.kind == 'sources':
+                context.scene.ssf_source_folder = path
+            else:
+                context.scene.ssf_custom_export_path = path
         folders.remember(self.kind, path)
         return {'FINISHED'}
 
@@ -288,34 +293,36 @@ class SSF_OT_ExportClip(bpy.types.Operator):
         if not os.path.isdir(export_dir):
             self.report({'WARNING'}, "The export folder does not exist!")
             return {'CANCELLED'}
-
-        custom_name = scene.ssf_export_filename.strip()
-        if not custom_name:
-            self.report({'WARNING'}, "Please type a clip file name before exporting!")
+        custom_name, problem = sets_bl.export_stem(context, top_root)
+        if problem:
+            self.report({'WARNING'}, problem)
             return {'CANCELLED'}
-        if custom_name.lower().endswith(".gltf"):
-            custom_name = custom_name[:-5]
-
-        if utils.actor_size(top_root) is None:
-            self.report({'WARNING'}, f"{top_root.name} is not evenly scaled; use Set Size.")
-            return {'CANCELLED'}
-
         folders.remember("clips", export_dir)
-        export_path = os.path.join(export_dir, f"{custom_name}.gltf")
-        armature = utils.find_armature_in_hierarchy(top_root)
-        with ikrig.baked_for_export(context, armature, TMP_PREFIX) as baked:
-            result = export_actor_gltf(context, top_root, export_path)
-        if result:
-            self.report({'ERROR'}, result)
-            return {'CANCELLED'}
-
         try:
-            note = finish_clip(context, top_root, export_path)
+            export_path, note = write_clip(context, top_root, export_dir, custom_name)
         except ClipNotReady as err:
-            self.report({'ERROR'}, f"Exported, but {os.path.basename(export_path)} is not OSF-ready: {err}")
+            self.report({'ERROR'}, str(err))
             return {'CANCELLED'}
-        self.report({'INFO'}, f"Exported OSF clip to {export_path}{note}{baked.note}")
+        self.report({'INFO'}, f"Exported OSF clip to {export_path}{note}")
         return {'FINISHED'}
+
+
+def write_clip(context, top_root, export_dir, stem):
+    """Write the actor's current action as <export_dir>/<stem>.gltf, OSF-ready.
+    Returns (path, note for the message); raises ClipNotReady."""
+    if utils.actor_size(top_root) is None:
+        raise ClipNotReady(f"{top_root.name} is not evenly scaled; use Set Size.")
+    export_path = os.path.join(export_dir, f"{stem}.gltf")
+    armature = utils.find_armature_in_hierarchy(top_root)
+    with ikrig.baked_for_export(context, armature, TMP_PREFIX) as baked:
+        result = export_actor_gltf(context, top_root, export_path)
+    if result:
+        raise ClipNotReady(result)
+    try:
+        note = finish_clip(context, top_root, export_path)
+    except ClipNotReady as err:
+        raise ClipNotReady(f"Exported, but {os.path.basename(export_path)} is not OSF-ready: {err}")
+    return export_path, note + baked.note
 
 
 class ClipNotReady(Exception):

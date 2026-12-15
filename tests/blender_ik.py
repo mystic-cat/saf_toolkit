@@ -290,6 +290,7 @@ def main():
     tmp = tempfile.mkdtemp(prefix="ssf_ik_")
     try:
         scene.ssf_custom_export_path = tmp
+        scene.ssf_clip_naming = 'OWN'
         scene.ssf_export_filename = "ik_clip"
         scene.ssf_contact_pivot = False
         r = bpy.ops.scene_forge.export_clip()

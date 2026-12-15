@@ -145,6 +145,7 @@ def main():
         # Export: game names, Root without rotation, rest rotations equal the skeleton .nif's.
         scene.ssf_export_target = top.name
         scene.ssf_custom_export_path = OUT
+        scene.ssf_clip_naming = 'OWN'
         scene.ssf_export_filename = f"vco_{key.lower()}"
         result = bpy.ops.scene_forge.export_clip()
         path = os.path.join(OUT, f"vco_{key.lower()}.gltf")

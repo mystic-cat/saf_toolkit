@@ -125,6 +125,31 @@ The offset is in her frame: x to her right, y in front of her, z up, metres; hea
 
 The model stays as it is. Save the .blend yourself to keep the work; every action, old and new, is in it.
 
+### Clip sets: names, Save/Export Set and sources
+
+**Names by rule.** The Export box names clips `<set>_<n>_<part>_<actor>.gltf`, for example `seed_drain_1_start_f.gltf`, `seed_drain_1_loop_x.gltf` or `seed_drain_1_end_f_vco.gltf`.
+- **Set** and **Number**: the arrow button fills them from the Target's animation name, and New Animation fills them by itself (`seed_drain_1_start` gives Set seed_drain, Number 1, Part Start). The + button gives the next free number.
+- **Part**: Start, Loop, End, or Whole (no part in the name).
+- **Actor**: taken from the rig unless you untick it. `f` or `m` is a human body, with `vco` added for a VCO body; `x` is a creature; a digit marks a second actor of the same kind (`f2`).
+- **Own file name** brings back the plain File Name field.
+- The line under the fields shows the file that will be written.
+
+**Save/Export Set** writes every animation of the set in this file, for every actor, without switching animations by hand.
+- Name the animations like New Animation does: `seed_drain_1_start`, `seed_drain_1_loop`, `seed_drain_1_end`. A second actor's get its token: `seed_drain_1_start_x`.
+- An animation without an actor token goes to the actor whose rig it fits. Each clip gets that animation's own cue markers (New Animation keeps them on it); the timeline and the rig are put back afterwards.
+- Then it saves the set's .blend, `<Source folder>/<set>_<n>.blend` (first default `D:\Dev\Starfield\work\animation\Animations\FFA`):
+  - the open file is the source: a plain save;
+  - the file was never saved: it is saved as the source and stays open;
+  - another file (a base file) is open: a copy is saved as the source and your file is left as it is. Later Save/Exports from that same file may update the copy;
+  - if the source exists and was not made from the open file, nothing is written and the message says to use Open Source.
+- Each clip's source is noted in `<pack>.sceneforge.json` beside the pack, for example `ffa.sceneforge.json`. OSF reads only `*.osf.json` and `*.sounds.json`, so it never reads this file.
+
+**Scene panel.** **Pick Set...** above the parts lists only the sets that have a clip for every part and every role (by race and Clips For), and fills them all at once. Under each picked clip:
+- **Source:** the .blend it came from, with **Open Source** (save first: opening another file does not ask). It opens the .blend with that clip's animation on its actor.
+- **Source: not recorded** (the older FFA clips), with **Link Source...**: pick the .blend; a likely match by name is offered first. Only the note beside the pack changes; your .blend is not moved or changed.
+
+The existing FFA clips group into sets without renaming: `heatleech_birth_f_1` and `heatleech_birth_x_1` form "Heatleech Birth 1", and `xenogrub_birth_f_1_vco` is that set's VCO body.
+
 ### IK Legs and Arms (pose by pulling)
 
 **Add IK Legs and Arms** (under New Animation) lets you pose a VCO body by pulling instead of turning every bone. It adds orange handles: one at each foot and hand, one in front of each knee and one behind each elbow, and picks **COM** (the hips) for you.

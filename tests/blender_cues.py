@@ -134,6 +134,7 @@ def main():
 
     # Export with a lead of 0.5 s.
     scene.ssf_cue_lead = 0.5
+    scene.ssf_clip_naming = 'OWN'
     scene.ssf_export_filename = "cue_clip"
     result = bpy.ops.scene_forge.export_clip()
     check("export", 'FINISHED' in result)
@@ -158,6 +159,7 @@ def main():
 
     # Turned off: nothing recorded for the next clip.
     scene.ssf_cues_on_export = False
+    scene.ssf_clip_naming = 'OWN'
     scene.ssf_export_filename = "cue_off"
     bpy.ops.scene_forge.export_clip()
     check("off writes no cues", "cue_off.gltf" not in json.loads(scene[addon.cues_bl.LAST_KEY]))
@@ -192,6 +194,7 @@ def main():
     seen.clear()
     addon.cues_bl.SSF_PT_Cues.draw(Panel(), bpy.context)
     check("panel draws the toggle", any(a == "scene_forge.cue_toggle_loop" for n, a in seen if n == "operator"))
+    scene.ssf_clip_naming = 'OWN'
     scene.ssf_export_filename = "cue_loop"
     bpy.ops.scene_forge.export_clip()
     lane = json.loads(scene[addon.cues_bl.LAST_KEY])["cue_loop.gltf"]

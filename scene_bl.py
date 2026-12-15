@@ -747,6 +747,8 @@ def draw_clip_row(layout, sd, s, n, c):
             text = clipcat.describe(ref, race, secs)
             warn = bool(want and race and race != want)
             col.label(text=text + (f": this role is {want}" if warn else ""), icon='ERROR' if warn else 'BLANK1')
+        from . import sets_bl
+        sets_bl.draw_source(col, bpy.context, ref, s, n)
 
 
 class SSF_OT_OffsetFromExport(bpy.types.Operator):
@@ -921,7 +923,9 @@ class SSF_PT_SceneData(bpy.types.Panel):
                         else f"Stages ({len(sd.stages)}), played in order"), icon='SEQUENCE')
         if three:
             box.label(text="A mod ends the loop with SIF.Step(interaction, \"out\")", icon='INFO')
-        box.prop(sd, "show_all_clips")
+        row = box.row(align=True)
+        row.operator("scene_forge.pick_set", text="Pick Set...", icon='PRESET')
+        row.prop(sd, "show_all_clips")
         for s, st in enumerate(sd.stages):
             sb = box.box()
             row = sb.row()

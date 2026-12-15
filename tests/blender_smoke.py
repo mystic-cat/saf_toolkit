@@ -62,6 +62,7 @@ def export_clip(root, name):
     scene = bpy.context.scene
     scene.ssf_export_target = root.name
     scene.ssf_custom_export_path = OUT
+    scene.ssf_clip_naming = 'OWN'
     scene.ssf_export_filename = name
     result = bpy.ops.scene_forge.export_clip()
     return result, os.path.join(OUT, name + ".gltf")

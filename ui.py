@@ -2,6 +2,7 @@ import bpy
 
 from . import gamepose_bl
 from . import ik_bl
+from . import sets_bl
 from . import utils
 
 
@@ -60,7 +61,7 @@ class SSF_PT_Panel(bpy.types.Panel):
         row = box2.row(align=True)
         row.prop(scene, "ssf_custom_export_path", text="Export Path")
         row.operator("scene_forge.pick_path", text="", icon='FILEBROWSER').kind = 'clips'
-        box2.prop(scene, "ssf_export_filename", text="File Name")
+        sets_bl.draw_naming(box2, context)
         cbox = box2.box()
         cbox.prop(scene, "ssf_contact_pivot")
         if scene.ssf_contact_pivot:
@@ -80,4 +81,4 @@ class SSF_PT_Panel(bpy.types.Panel):
                 cbox.prop_search(scene, "ssf_partner_bone", her_rig.data, "bones", text="Partner Bone")
             elif partner is not None:
                 cbox.label(text=f"Her point: {partner.name}", icon='EMPTY_DATA')
-        box2.operator("scene_forge.export_clip", icon='EXPORT')
+        sets_bl.draw_buttons(box2, context)

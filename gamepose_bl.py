@@ -12,6 +12,7 @@ from mathutils import Matrix
 
 from . import cues
 from . import ik_bl
+from . import sets_bl
 from . import folders
 from . import gamepose
 from . import takeloop
@@ -684,6 +685,7 @@ class SSF_OT_NewAnimation(bpy.types.Operator):
                     del armature[key]
         key_current(armature, [pb.name for pb in armature.pose.bones], 1)
         scene.ssf_export_filename = name
+        sets_bl.fill_from_name(scene, name)
         start = {'CURRENT': "current pose", 'REST': "rest pose",
                  'GAME': f"game pose {os.path.splitext(os.path.basename(self.capture))[0]}"}[self.start]
         notes.append(f"start pose ({start}) keyed on frame 1, frames 1-{self.frames}")

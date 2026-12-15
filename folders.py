@@ -18,6 +18,7 @@ KINDS = {
     "clips": ("Clip export", "clips_folder"),
     "poses": ("Game poses (PoseCapture)", "poses_folder"),
     "blend": ("Saved .blend files", "blend_folder"),
+    "sources": ("Set sources (one .blend per set)", "sources_folder"),
 }
 RECENT_KEY = "recent_packs"
 RECENT_MAX = 8

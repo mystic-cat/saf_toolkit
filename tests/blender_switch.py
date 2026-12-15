@@ -55,6 +55,7 @@ def export(addon, top, folder, name):
     scene = bpy.context.scene
     scene.ssf_export_target = top.name
     scene.ssf_custom_export_path = folder
+    scene.ssf_clip_naming = 'OWN'
     scene.ssf_export_filename = name
     scene.ssf_contact_pivot = False
     result = bpy.ops.scene_forge.export_clip()

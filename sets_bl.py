@@ -1,0 +1,552 @@
+"""Clip sets in Blender: Export's Set, Number, Part and Actor; Save/Export Set; Pick Set;
+Open Source and Link Source. The rule and the sidecar live in clipsets (pure Python)."""
+import json
+import os
+
+import bpy
+from bpy.app.handlers import persistent
+
+from . import clipsets
+from . import cues
+from . import folders
+from . import scenepack
+from . import utils
+
+PART_ITEMS = [('START', "Start", "The Start part: plays once"),
+              ('LOOP', "Loop", "The Loop part: repeats until a mod sends \"out\""),
+              ('END', "End", "The End part: plays once and ends the scene"),
+              ('WHOLE', "Whole", "A clip that is the whole scene (no part in the file name)")]
+PART_OF = {'START': "start", 'LOOP': "loop", 'END': "end", 'WHOLE': ""}
+ENUM_OF = {v: k for k, v in PART_OF.items()}
+CUES_KEPT_KEY = "ssf_cue_markers"   # gamepose_bl.CUES_KEPT_KEY: an action's own cue markers
+DEFAULT_SOURCES = r"D:\Dev\Starfield\work\animation\Animations\FFA"
+_pending = {}          # Open Source: what to pick once the file is open
+_sidecar_cache = {}
+_enum_keep = {}
+
+
+# --------------------------------------------------------------------------------------------
+# Actors and names
+# --------------------------------------------------------------------------------------------
+
+def rig_token(top):
+    """(actor, vco) by the rig: f or m for a human body (vco for a VCO body), x for a creature."""
+    return clipsets.actor_token(utils.get_race_stamp(top), str(top.get("ssf_body", "")))
+
+
+def scene_actors(scene):
+    """[(top, rig, actor, vco)]: the Target first, then the other actors by name; a second
+    actor of the same kind gets a digit (f2, x2)."""
+    target = scene.objects.get(scene.ssf_export_target or "")
+    tops = [o for o in scene.objects if o.parent is None and utils.find_armature_in_hierarchy(o) is not None]
+    tops.sort(key=lambda o: (o != target, o.name))
+    tokens = [rig_token(t) for t in tops]
+    numbered = clipsets.number_actors([a for a, _v in tokens])
+    return [(t, utils.find_armature_in_hierarchy(t), a, v) for t, a, (_a0, v) in zip(tops, numbered, tokens)]
+
+
+def _action(rig):
+    return rig.animation_data.action if rig is not None and rig.animation_data else None
+
+
+def current_set(scene, top=None):
+    """(set, number, part) from the Set fields, else from the Target's animation name; set '' if neither."""
+    if scene.ssf_set_name.strip():
+        return clipsets.clean_set(scene.ssf_set_name), scene.ssf_set_number, PART_OF[scene.ssf_set_part]
+    top = top or scene.objects.get(scene.ssf_export_target or "")
+    act = _action(utils.find_armature_in_hierarchy(top)) if top else None
+    if act is not None:
+        p = clipsets.parse(act.name)
+        if p.set:
+            return p.set, p.number, p.part
+    return "", 1, ""
+
+
+def actor_of(scene, top):
+    if not scene.ssf_actor_auto and scene.ssf_actor_token.strip():
+        text = scene.ssf_actor_token.strip().lower()
+        p = clipsets.parse("a_" + text)
+        return (p.actor or text), p.vco
+    for t, _rig, a, v in scene_actors(scene):
+        if t == top:
+            return a, v
+    return rig_token(top)
+
+
+def export_stem(context, top):
+    """(file stem, problem) for Export OSF Clip: the set rule, or his own File Name."""
+    scene = context.scene
+    if scene.ssf_clip_naming == 'OWN':
+        name = scene.ssf_export_filename.strip()
+        if not name:
+            return "", "Please type a clip file name before exporting!"
+        return (name[:-5] if name.lower().endswith(".gltf") else name), ""
+    key, number, part = current_set(scene, top)
+    if not key:
+        return "", ("Type a Set name (or name the animation like seed_drain_1_start with New Animation), "
+                    "or pick 'Own file name'.")
+    actor, vco = actor_of(scene, top)
+    return clipsets.compose(key, number, part, actor, vco), ""
+
+
+def fill_from_name(scene, name):
+    """New Animation and Fill From Animation: the Set fields from an animation's name."""
+    p = clipsets.parse(name)
+    if not p.set:
+        return False
+    scene.ssf_set_name = p.set
+    scene.ssf_set_number = p.number
+    scene.ssf_set_part = ENUM_OF.get(p.part, 'WHOLE')
+    return True
+
+
+# --------------------------------------------------------------------------------------------
+# Save/Export Set
+# --------------------------------------------------------------------------------------------
+
+def _bones(action):
+    return {fc.data_path.split('"')[1] for fc in action.fcurves if fc.data_path.startswith('pose.bones["')}
+
+
+def fits(action, rig):
+    bones = _bones(action)
+    return bool(bones) and bones <= set(rig.data.bones.keys())
+
+
+def set_actions(scene, key, number):
+    """([(top, rig, action, part, actor, vco)], problems): every animation of the set in this file
+    with the actor it belongs to. An animation named with an actor (..._start_x) goes to that
+    actor; one without goes to the actor whose rig it fits (the Target when several fit)."""
+    actors = scene_actors(scene)
+    plan, problems, seen = [], [], {}
+    for act in sorted(bpy.data.actions, key=lambda a: a.name):
+        if act.name.startswith(clipsets_tmp()):
+            continue
+        p = clipsets.parse(act.name)
+        if p.set != key or p.number != number:
+            continue
+        if p.actor:
+            who = [a for a in actors if a[2] == p.actor and fits(act, a[1])]
+        else:
+            who = [a for a in actors if fits(act, a[1])]
+            if len(who) > 1:
+                who = who[:1] if who[0][0].name == scene.ssf_export_target else []
+                if not who:
+                    problems.append(f"'{act.name}' fits more than one actor; name it with the actor (e.g. {act.name}_f2)")
+                    continue
+        if not who:
+            problems.append(f"'{act.name}' fits no actor in this scene; left out")
+            continue
+        top, rig, actor, vco = who[0]
+        if (top.name, p.part) in seen:
+            problems.append(f"two animations for {top.name}'s {p.part or 'whole'} part: "
+                            f"'{seen[(top.name, p.part)]}' and '{act.name}'; only the first is written")
+            continue
+        seen[(top.name, p.part)] = act.name
+        plan.append((top, rig, act, p.part, actor, vco))
+    order = {"start": 0, "loop": 1, "end": 2, "": 3}
+    plan.sort(key=lambda x: (order.get(x[3], 4), x[0].name))
+    return plan, problems
+
+
+def clipsets_tmp():
+    from . import clipfix
+    return clipfix.TMP_PREFIXES[0]
+
+
+class cue_markers_of:
+    """While an animation that is not on the rig is written, the timeline shows its own cue
+    markers (kept on it by New Animation); the timeline's cue markers come back after."""
+
+    def __init__(self, scene, action, current):
+        self.scene, self.action, self.active = scene, action, action is not current
+
+    def __enter__(self):
+        if not self.active:
+            return self
+        markers = self.scene.timeline_markers
+        self.saved = [(m.name, m.frame) for m in markers if cues.cue_id(m.name)]
+        for m in [m for m in markers if cues.cue_id(m.name)]:
+            markers.remove(m)
+        try:
+            own = json.loads(self.action.get(CUES_KEPT_KEY, "[]"))
+        except ValueError:
+            own = []
+        for name, frame in own:
+            markers.new(name, frame=int(frame))
+        return self
+
+    def __exit__(self, *_exc):
+        if self.active:
+            markers = self.scene.timeline_markers
+            for m in [m for m in markers if cues.cue_id(m.name)]:
+                markers.remove(m)
+            for name, frame in self.saved:
+                markers.new(name, frame=frame)
+        return False
+
+
+def source_folder(scene):
+    folder = bpy.path.abspath(scene.ssf_source_folder).strip() if scene.ssf_source_folder.strip() else ""
+    return os.path.normpath(folder or folders.folder_for("sources") or DEFAULT_SOURCES)
+
+
+def pack_of(scene):
+    from . import scene_bl
+    return scene_bl.pack_path(scene.ssf_scene)
+
+
+class SSF_OT_SaveExportSet(bpy.types.Operator):
+    """Write every animation of the set in this file, for every actor (Start, Loop and End, named by the set rule), then save the set's .blend in the source folder"""
+    bl_idname = "scene_forge.save_export_set"
+    bl_label = "Save/Export Set"
+    bl_options = {'REGISTER'}
+
+    def execute(self, context):
+        from . import operators
+        scene = context.scene
+        key, number, _part = current_set(scene)
+        if not key:
+            self.report({'WARNING'}, "Type a Set name, or put an animation of the set (e.g. seed_drain_1_start) on the Target.")
+            return {'CANCELLED'}
+        export_dir, problem = utils.resolve_export_dir(scene)
+        if problem or not os.path.isdir(export_dir):
+            self.report({'WARNING'}, problem or "The export folder does not exist!")
+            return {'CANCELLED'}
+        folder = source_folder(scene)
+        source = clipsets.source_blend(folder, key, number)
+        how, why = clipsets.save_plan(bpy.data.filepath, source, clipsets.copied_from(folder, source))
+        if how == 'REFUSE':
+            self.report({'WARNING'}, f"Nothing written: {why}.")
+            return {'CANCELLED'}
+        if not os.path.isdir(folder) and not os.path.isdir(os.path.dirname(folder)):
+            self.report({'WARNING'}, f"The source folder {folder} does not exist (nor its parent).")
+            return {'CANCELLED'}
+        plan, problems = set_actions(scene, key, number)
+        if not plan:
+            self.report({'WARNING'}, f"No animation of {clipsets.title(key, number)} in this file "
+                                     f"(name them like {clipsets.action_stem(key, number, 'start')}).")
+            return {'CANCELLED'}
+        if context.active_object is not None and context.active_object.mode != 'OBJECT':
+            bpy.ops.object.mode_set(mode='OBJECT')
+        keep_frame = scene.frame_current
+        written, notes = [], []
+        for top, rig, action, part, actor, vco in plan:
+            current = _action(rig)
+            stem = clipsets.compose(key, number, part, actor, vco)
+            try:
+                rig.animation_data.action = action
+                with cue_markers_of(scene, action, current):
+                    path, note = operators.write_clip(context, top, export_dir, stem)
+                written.append(path)
+                if note.strip():
+                    notes.append(f"{stem}:{note}")
+            except operators.ClipNotReady as err:
+                problems.append(f"{stem}: {err}")
+            finally:
+                rig.animation_data.action = current
+        scene.frame_set(keep_frame)
+        folders.remember("clips", export_dir)
+        pack = pack_of(scene)
+        refs = [scenepack.clip_ref(pack, p) for p in written] if pack else []
+        refs = [r for r in refs if r]
+        if refs:
+            clipsets.record_sources(pack, refs, source)
+            _sidecar_cache.clear()
+        os.makedirs(folder, exist_ok=True)
+        folders.remember("sources", folder)
+        open_file = bpy.data.filepath
+        if how == 'SAVE':
+            bpy.ops.wm.save_mainfile()
+        elif how == 'SAVE_AS':
+            bpy.ops.wm.save_as_mainfile(filepath=source)
+        else:
+            bpy.ops.wm.save_as_mainfile(filepath=source, copy=True)
+            clipsets.note_copy(folder, source, open_file)
+        names = ", ".join(os.path.basename(p) for p in written)
+        msg = (f"{clipsets.title(key, number)}: {len(written)} clip(s) written ({names}); source saved: {why}.")
+        if not refs and written:
+            msg += " (No pack loaded in the Scene panel, or the clips are outside it: the source link is by name only.)"
+        if problems:
+            msg += " Problems: " + "; ".join(problems)
+        self.report({'WARNING'} if problems else {'INFO'}, msg)
+        text = bpy.data.texts.get("Scene Forge sets") or bpy.data.texts.new("Scene Forge sets")
+        text.write(msg + "\n" + "\n".join(notes) + "\n\n")
+        return {'FINISHED'} if written else {'CANCELLED'}
+
+
+class SSF_OT_FillSetFromAnimation(bpy.types.Operator):
+    """Fill Set, Number and Part from the Target's animation name (seed_drain_1_start: Set seed_drain, 1, Start)"""
+    bl_idname = "scene_forge.fill_set_from_animation"
+    bl_label = "From Animation"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    def execute(self, context):
+        scene = context.scene
+        top = scene.objects.get(scene.ssf_export_target or "")
+        act = _action(utils.find_armature_in_hierarchy(top)) if top else None
+        if act is None or not fill_from_name(scene, act.name):
+            self.report({'WARNING'}, "The Target's animation has no set in its name (like seed_drain_1_start).")
+            return {'CANCELLED'}
+        return {'FINISHED'}
+
+
+class SSF_OT_NextSetNumber(bpy.types.Operator):
+    """The next number not yet used by this set's clips or animations"""
+    bl_idname = "scene_forge.next_set_number"
+    bl_label = "Next Free Number"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    def execute(self, context):
+        scene = context.scene
+        names = [a.name for a in bpy.data.actions]
+        folder, _p = utils.resolve_export_dir(scene)
+        if folder and os.path.isdir(folder):
+            names += os.listdir(folder)
+        scene.ssf_set_number = clipsets.next_number(names, scene.ssf_set_name)
+        return {'FINISHED'}
+
+
+def draw_naming(layout, context):
+    """The Export box's naming: Set, Number, Part, Actor and the file it writes, or his own name."""
+    scene = context.scene
+    layout.row().prop(scene, "ssf_clip_naming", expand=True)
+    if scene.ssf_clip_naming == 'OWN':
+        layout.prop(scene, "ssf_export_filename", text="File Name")
+        return
+    row = layout.row(align=True)
+    row.prop(scene, "ssf_set_name", text="Set")
+    row.operator("scene_forge.fill_set_from_animation", text="", icon='ACTION')
+    row = layout.row(align=True)
+    row.prop(scene, "ssf_set_number", text="Number")
+    row.operator("scene_forge.next_set_number", text="", icon='ADD')
+    layout.row().prop(scene, "ssf_set_part", expand=True)
+    row = layout.row(align=True)
+    row.prop(scene, "ssf_actor_auto", text="Actor from rig")
+    sub = row.row()
+    sub.enabled = not scene.ssf_actor_auto
+    sub.prop(scene, "ssf_actor_token", text="")
+    top = scene.objects.get(scene.ssf_export_target or "")
+    if top is not None:
+        stem, problem = export_stem(context, top)
+        layout.label(text=(f"Writes {stem}.gltf" if stem else problem), icon='FILE' if stem else 'ERROR')
+    row = layout.row(align=True)
+    row.prop(scene, "ssf_source_folder", text="Sources")
+    row.operator("scene_forge.pick_path", text="", icon='FILEBROWSER').kind = 'sources'
+
+
+def draw_buttons(layout, _context):
+    row = layout.row(align=True)
+    row.operator("scene_forge.export_clip", icon='EXPORT')
+    if _context.scene.ssf_clip_naming == 'SET':
+        row.operator("scene_forge.save_export_set", icon='FILE_TICK')
+
+
+# --------------------------------------------------------------------------------------------
+# Pick Set (Scene panel)
+# --------------------------------------------------------------------------------------------
+
+def _scene_parts(sd):
+    return list(clipsets.PARTS) if sd.shape == 'THREE' else [""]
+
+
+def _roles(sd):
+    from . import scene_bl
+    return [(scene_bl.race_name(r), scene_bl.role_body(r)) for r in sd.roles]
+
+
+def set_items(_self, context):
+    from . import scene_bl
+    sd = context.scene.ssf_scene
+    found = clipsets.sets_for(scene_bl.pack_clips(sd), _roles(sd), _scene_parts(sd))
+    items = [(f"{k}|{n}", t, f"Fills every part for every role from {t}") for k, n, t, _g in found]
+    _enum_keep["sets"] = items or [('NONE', "(no set has a clip for every part and role)", "")]
+    return _enum_keep["sets"]
+
+
+class SSF_OT_PickSet(bpy.types.Operator):
+    """Fill every part for every role from one set of clips (only sets with a clip for each are listed)"""
+    bl_idname = "scene_forge.pick_set"
+    bl_label = "Pick Set"
+    bl_options = {'REGISTER', 'UNDO'}
+    bl_property = "set"
+    set: bpy.props.EnumProperty(name="Set", items=set_items)
+
+    def invoke(self, context, _event):
+        context.window_manager.invoke_search_popup(self)
+        return {'RUNNING_MODAL'}
+
+    def execute(self, context):
+        from . import scene_bl
+        if self.set == 'NONE' or "|" not in self.set:
+            return {'CANCELLED'}
+        sd = context.scene.ssf_scene
+        key, number = self.set.rsplit("|", 1)
+        got, problems = clipsets.fill_set(scene_bl.pack_clips(sd), key, int(number), _roles(sd), _scene_parts(sd))
+        if problems:
+            self.report({'WARNING'}, "; ".join(problems))
+            return {'CANCELLED'}
+        for (pi, ri), ref in got.items():
+            scene_bl.set_clip(sd, pi, ri, ref)
+        self.report({'INFO'}, f"{clipsets.title(key, int(number))}: {len(got)} clip(s) filled")
+        return {'FINISHED'}
+
+
+# --------------------------------------------------------------------------------------------
+# Sources on a clip row
+# --------------------------------------------------------------------------------------------
+
+def sidecar(pack):
+    path = clipsets.sidecar_path(pack)
+    try:
+        key = (path, os.path.getmtime(path))
+    except OSError:
+        key = (path, None)
+    if _sidecar_cache.get("key") != key:
+        _sidecar_cache["key"] = key
+        _sidecar_cache["data"] = clipsets.load_sidecar(pack) if key[1] is not None else {"names": {}, "sources": {}}
+    return _sidecar_cache["data"]
+
+
+def source_for(context, ref):
+    pack = pack_of(context.scene)
+    if not pack:
+        return "", ""
+    return clipsets.source_of(sidecar(pack), ref, source_folder(context.scene))
+
+
+def draw_source(layout, context, ref, stage, role):
+    path, how = source_for(context, ref)
+    row = layout.row(align=True)
+    if path:
+        row.label(text=f"Source: {os.path.basename(path)}" + (" (by name)" if how == "by name" else ""), icon='FILE_BLEND')
+        row.operator("scene_forge.open_source", text="Open Source", icon='FILEBROWSER').ref = ref
+    else:
+        row.label(text="Source: not recorded", icon='QUESTION')
+        row.operator("scene_forge.link_source", text="Link Source...", icon='LINKED').ref = ref
+
+
+class SSF_OT_OpenSource(bpy.types.Operator):
+    """Open the .blend this clip was made in, with its animation on the rig. Save this file first: opening another file does not ask"""
+    bl_idname = "scene_forge.open_source"
+    bl_label = "Open Source"
+    ref: bpy.props.StringProperty(options={'HIDDEN'})
+
+    def execute(self, context):
+        path, _how = source_for(context, self.ref)
+        if not path or not os.path.isfile(path):
+            self.report({'WARNING'}, f"No source .blend found for {self.ref}.")
+            return {'CANCELLED'}
+        # Headless Blender keeps is_dirty on even after a save (PROVEN, 3.6.23): no one to lose work there.
+        if bpy.data.is_dirty and not bpy.app.background:
+            self.report({'WARNING'}, "This file has unsaved changes; save it first (Ctrl+S), then Open Source.")
+            return {'CANCELLED'}
+        p = clipsets.parse(self.ref)
+        _pending.clear()
+        _pending.update({"stem": clipsets.action_stem(p.set, p.number, p.part), "actor": p.actor,
+                         "vco": p.vco})
+        bpy.ops.wm.open_mainfile(filepath=path)
+        return {'FINISHED'}
+
+
+@persistent
+def _after_open(_dummy):
+    """Open Source: put the clip's animation on its actor and make that actor the Target."""
+    if not _pending:
+        return
+    want = dict(_pending)
+    _pending.clear()
+    scene = bpy.context.scene
+    names = [want["stem"] + "_" + want["actor"], want["stem"]] if want["actor"] else [want["stem"]]
+    act = next((bpy.data.actions[n] for n in names if n in bpy.data.actions), None)
+    if act is None:
+        return
+    actors = scene_actors(scene)
+    who = [a for a in actors if a[2] == want["actor"] and fits(act, a[1])] or [a for a in actors if fits(act, a[1])]
+    if not who:
+        return
+    top, rig = who[0][0], who[0][1]
+    if rig.animation_data is None:
+        rig.animation_data_create()
+    rig.animation_data.action = act
+    try:
+        scene.ssf_export_target = top.name
+    except TypeError:
+        pass
+    fill_from_name(scene, act.name)
+    start, end = act.frame_range
+    scene.frame_start, scene.frame_end = int(start), max(int(start) + 1, int(end))
+
+
+class SSF_OT_LinkSource(bpy.types.Operator):
+    """Say which .blend this clip was made in (recorded beside the pack; your .blend is not moved or changed)"""
+    bl_idname = "scene_forge.link_source"
+    bl_label = "Link Source"
+    bl_options = {'REGISTER'}
+    ref: bpy.props.StringProperty(options={'HIDDEN'})
+    filepath: bpy.props.StringProperty(subtype='FILE_PATH', options={'SKIP_SAVE'})
+    filter_glob: bpy.props.StringProperty(default="*.blend", options={'HIDDEN'})
+
+    def invoke(self, context, _event):
+        folder = source_folder(context.scene)
+        blends = []
+        for root in (folder, os.path.dirname(folder)):
+            if os.path.isdir(root):
+                blends += [os.path.join(root, f) for f in os.listdir(root) if f.lower().endswith(".blend")]
+        guess = clipsets.guess_source(self.ref, blends)
+        self.filepath = guess or (folder + os.sep if os.path.isdir(folder) else "")
+        context.window_manager.fileselect_add(self)
+        return {'RUNNING_MODAL'}
+
+    def execute(self, context):
+        pack = pack_of(context.scene)
+        path = bpy.path.abspath(self.filepath)
+        if not pack or not os.path.isfile(pack):
+            self.report({'WARNING'}, "Load the pack in the Scene panel first; the link is kept beside it.")
+            return {'CANCELLED'}
+        if not path.lower().endswith(".blend") or not os.path.isfile(path):
+            self.report({'WARNING'}, "Pick a .blend file.")
+            return {'CANCELLED'}
+        clipsets.record_sources(pack, [self.ref], path)
+        _sidecar_cache.clear()
+        self.report({'INFO'}, f"{os.path.basename(self.ref)}: source {path} (kept in {os.path.basename(clipsets.sidecar_path(pack))})")
+        return {'FINISHED'}
+
+
+classes = (SSF_OT_SaveExportSet, SSF_OT_FillSetFromAnimation, SSF_OT_NextSetNumber, SSF_OT_PickSet,
+           SSF_OT_OpenSource, SSF_OT_LinkSource)
+
+
+def register_props():
+    S = bpy.types.Scene
+    S.ssf_clip_naming = bpy.props.EnumProperty(
+        name="Clip Name",
+        items=[('SET', "By Set", "Name the clip by the set rule: <set>_<n>_<part>_<actor>.gltf"),
+               ('OWN', "Own file name", "Type the clip's file name yourself")],
+        default='SET')
+    S.ssf_set_name = bpy.props.StringProperty(
+        name="Set", default="",
+        description="The set's name, e.g. seed_drain. Blank: taken from the Target's animation name (seed_drain_1_start)")
+    S.ssf_set_number = bpy.props.IntProperty(name="Number", default=1, min=1, max=999,
+                                             description="The set's number (seed_drain_1, seed_drain_2, ...)")
+    S.ssf_set_part = bpy.props.EnumProperty(name="Part", items=PART_ITEMS, default='START')
+    S.ssf_actor_auto = bpy.props.BoolProperty(
+        name="Actor from rig", default=True,
+        description="f or m for a human body (plus vco for a VCO body), x for a creature, a digit for a second one")
+    S.ssf_actor_token = bpy.props.StringProperty(name="Actor", default="f",
+                                                 description="The actor part of the file name: f, m, x, f2, x2, f_vco")
+    S.ssf_source_folder = bpy.props.StringProperty(
+        name="Source Folder", subtype='DIR_PATH', default="",
+        update=folders.path_updater("sources", "ssf_source_folder"),
+        description="Where each set's .blend is kept (<set>_<n>.blend). Blank: the remembered folder, "
+                    "else " + DEFAULT_SOURCES)
+    if _after_open not in bpy.app.handlers.load_post:
+        bpy.app.handlers.load_post.append(_after_open)
+
+
+def unregister_props():
+    for prop in ("ssf_clip_naming", "ssf_set_name", "ssf_set_number", "ssf_set_part", "ssf_actor_auto",
+                 "ssf_actor_token", "ssf_source_folder"):
+        delattr(bpy.types.Scene, prop)
+    if _after_open in bpy.app.handlers.load_post:
+        bpy.app.handlers.load_post.remove(_after_open)
