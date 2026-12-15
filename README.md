@@ -204,15 +204,16 @@ The existing FFA clips group into sets without renaming: `heatleech_birth_f_1` a
   1. Click the orange handle at the hand: SSF_IK_L_Hand or SSF_IK_R_Hand.
   2. Press R and move the mouse, or use the Rotate tool's rings. R then X, Y or Z turns about one axis; type a number for degrees.
   3. Click to drop, then press I and pick Rotation (or Location & Rotation) to key it.
-  The hand turns at the wrist. The shoulder, upper arm, elbow and forearm do not move.
-- **Turn the foot** the same way with SSF_IK_L_Foot or SSF_IK_R_Foot: the foot turns at the ankle, and the hip, thigh, knee and calf do not move.
+  The hand turns at the wrist. The shoulder, upper arm, elbow and forearm do not move. When the hand twists (turns about the forearm), the forearm's three twist bones turn with it, so the skin twists along the forearm instead of pinching at the wrist. Only the twist goes to them, not the hand's bend. Elbow to wrist they take 28%, 46% and 84% of the hand's twist: the shares the game itself uses, measured on its own captured poses. The exported clip has the same turns.
+- **Turn the foot** the same way with SSF_IK_L_Foot or SSF_IK_R_Foot: the foot turns at the ankle, and the hip, thigh, knee and calf do not move. The VCO calf has no twist bone, so nothing else turns.
 - Key the handles and COM like any bone (select them, I, Location & Rotation).
 
 Nothing moves when you add it. The handles are keyed on every frame that has a key, and on the current frame too if you posed it without a key. Each keyed frame then looks exactly as before. Between keys the limbs follow the handles, so in-betweens can differ from the old ones; the message gives the largest difference.
 
-**Files made with 2.5.21.** There the knee and elbow handles hung from the foot and hand handles, so turning a hand handle swung the elbow and moved the whole arm. Opening such a file in 2.5.22 or later updates the handles by itself:
+**Files made with earlier versions.** In 2.5.21 the knee and elbow handles hung from the foot and hand handles, so turning a hand handle swung the elbow and moved the whole arm. Before 2.5.24 the forearm twist bones did not follow the hand. Opening such a file updates the IK by itself:
 - every keyed pose stays as it was, in every animation of the file that keys them;
-- the IK box then says "Knee and elbow handles updated, keyed poses kept";
+- the IK box then says "IK updated (...), keyed poses kept";
+- between keys, a hand that was keyed twisted can look a little different, because the twist bones and elbow handles now follow the hand the new way;
 - save the file to keep the update.
 Remove, then Add, works too.
 

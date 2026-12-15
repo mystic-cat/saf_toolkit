@@ -282,6 +282,59 @@ def main():
               f"{limb[6].lower()} handle off by {carried * 1000:.4f} mm, bend side cos {side0.dot(side1):.3f}")
         t.matrix = keep
         ctx.view_layer.update()
+    # Turning a hand handle about the forearm turns the forearm twist bones by their share (his
+    # 2.5.22 report: the wrist pinched); a bend of the hand does not twist them.
+    def twist_deg(child, parent):
+        axis = (arm.data.bones[parent].matrix_local.inverted().to_3x3()
+                @ (arm.data.bones[ik.LIMBS[3][1]].head_local - arm.data.bones[parent].head_local)) \
+            if parent.startswith("R_") else (arm.data.bones[parent].matrix_local.inverted().to_3x3()
+                                             @ (arm.data.bones[ik.LIMBS[2][1]].head_local - arm.data.bones[parent].head_local))
+        rest = arm.data.bones[parent].matrix_local.inverted() @ arm.data.bones[child].matrix_local
+        now = pb[parent].matrix.inverted() @ pb[child].matrix
+        d = now.to_quaternion() @ rest.to_quaternion().inverted()
+        a = axis.normalized()
+        t = Quaternion((d.w, *(a * Vector((d.x, d.y, d.z)).dot(a)))).normalized()
+        ang = 2 * math.atan2(Vector((t.x, t.y, t.z)).dot(a), t.w)
+        return math.degrees((ang + math.pi) % (2 * math.pi) - math.pi)
+    for limb in (ik.LIMBS[2], ik.LIMBS[3]):
+        tw = ik.twist_bones(arm, limb)
+        check(f"the {limb[4]} has its three forearm twist bones", [n for n, _s in tw] ==
+              [f"{limb[0]}_Wrist_Twist", f"{limb[0]}_Wrist_Twist1", f"{limb[0]}_Wrist_Twist2"], tw)
+        fore, wrist = limb[2][1], limb[1]
+        t = pb[ik.target_name(limb)]
+        joints = (limb[2][0], fore, wrist)
+        base = {j: pb[j].head.copy() for j in joints}
+        before = {n: twist_deg(n, fore) for n, _s in tw}
+        hand0 = twist_deg(wrist, fore)
+        keep = t.matrix.copy()
+        axis = (pb[wrist].head - pb[fore].head).normalized()
+        piv = Matrix.Translation(t.head)
+        t.matrix = piv @ Matrix.Rotation(math.radians(90), 4, axis) @ piv.inverted() @ keep
+        ctx.view_layer.update()
+        hand = twist_deg(wrist, fore) - hand0
+        got = {n: twist_deg(n, fore) - before[n] for n, _s in tw}
+        moved = max((pb[j].head - base[j]).length for j in joints)
+        check(f"{limb[4]}: a 90 deg twist of the hand handle turns the twist bones by their share, "
+              "shoulder, elbow and wrist stay", abs(abs(hand) - 90) < 0.5 and moved < 0.00001
+              and all(abs(got[n] - share * hand) < 0.5 for n, share in tw),
+              f"hand {hand:.2f} deg; " + ", ".join(f"{n} {got[n]:.2f} (want {share * hand:.2f})" for n, share in tw)
+              + f"; joints {moved * 1000:.4f} mm")
+        t.matrix = keep
+        ctx.view_layer.update()
+        side = Vector(axis.orthogonal()).normalized()
+        t.matrix = piv @ Matrix.Rotation(math.radians(60), 4, side) @ piv.inverted() @ keep
+        ctx.view_layer.update()
+        bend = {n: twist_deg(n, fore) - before[n] for n, _s in tw}
+        hand_bend = twist_deg(wrist, fore) - hand0
+        check(f"{limb[4]}: a 60 deg bend of the hand moves the twist bones only by their share of the "
+              "hand's twist (none for the bend itself)",
+              all(abs(bend[n] - share * hand_bend) < 0.5 for n, share in tw),
+              f"hand twist changed {hand_bend:.2f} deg; " + ", ".join(f"{n} {bend[n]:.2f}" for n, _s in tw))
+        t.matrix = keep
+        ctx.view_layer.update()
+    check("the legs have no twist bone on the calf (nothing to drive)",
+          ik.twist_bones(arm, ik.LIMBS[0]) == [] and ik.twist_bones(arm, ik.LIMBS[1]) == [])
+
     posed = snapshot(arm, names)
     r = bpy.ops.scene_forge.ik_remove()
     check("Remove IK Legs and Arms runs", r == {'FINISHED'} and not ik.has_controls(arm))
@@ -318,10 +371,19 @@ def main():
     pb["COM"].matrix = com
     ctx.view_layer.update()
     pb["COM"].keyframe_insert("location", frame=20, group="COM")
-    viewport = {}
+    rh = pb[ik.target_name(ik.LIMBS[3])]
+    axis = (pb["R_Wrist"].head - pb["R_Forearm"].head).normalized()
+    piv = Matrix.Translation(rh.head)
+    rh.matrix = piv @ Matrix.Rotation(math.radians(70), 4, axis) @ piv.inverted() @ rh.matrix
+    ctx.view_layer.update()
+    rh.keyframe_insert("rotation_quaternion", frame=20, group=rh.name)
+    rh.keyframe_insert("location", frame=20, group=rh.name)
+    twists = [n for n, _s in ik.twist_bones(arm, ik.LIMBS[3])]
+    viewport, twist_view = {}, {}
     for f in range(1, 21):
         scene.frame_set(f)
         viewport[f] = {n: pb[n].head.copy() for n in names}
+        twist_view[f] = {n: math.degrees(ik._local_now(arm, n).to_quaternion().angle) for n in twists}
     ik.mute(arm, True)
     plain = {}
     for f in range(1, 21):
@@ -354,6 +416,23 @@ def main():
         err = rigid_fit(a, b)
         check("the clip puts every deform bone where the viewport shows it, every frame", err < 0.0005,
               f"worst {err * 1000:.3f} mm over {len(shared)} bones x 20 frames")
+        import contact
+        anim = gltf["animations"][0]
+        worst_tw, top_tw = 0.0, 0.0
+        for n in twists:
+            idx = node_names.index(n)
+            rest_q = Quaternion([gltf["nodes"][idx].get("rotation", [0, 0, 0, 1])[k] for k in (3, 0, 1, 2)])
+            ch = [c for c in anim["channels"] if c["target"]["node"] == idx and c["target"]["path"] == "rotation"]
+            vals = contact.read_accessor(gltf, anim["samplers"][ch[0]["sampler"]]["output"], {}) if ch else []
+            for f in range(1, 21):
+                v = vals[f - 1] if vals else gltf["nodes"][idx].get("rotation", [0, 0, 0, 1])
+                q = Quaternion((v[3], v[0], v[1], v[2]))
+                a_clip = math.degrees((q @ rest_q.inverted()).angle)
+                a_clip = min(a_clip, 360 - a_clip)
+                worst_tw = max(worst_tw, abs(a_clip - twist_view[f][n]))
+                top_tw = max(top_tw, twist_view[f][n])
+        check("the clip turns the forearm twist bones as the viewport shows (hand twisted 70 deg on frame 20)",
+              worst_tw < 0.05 and top_tw > 10, f"worst {worst_tw:.4f} deg, largest twist-bone turn {top_tw:.1f} deg")
         a2 = [tuple(plain[f][n]) for f in range(1, 21) for n in shared]
         err2 = rigid_fit(a2, b)
         check("the same check fails against the plain keys (it would catch an export without the IK)",
@@ -399,6 +478,16 @@ def main():
             ctx.view_layer.update()
             pole.keyframe_insert("location", frame=f, group=pole.name)
             pole.keyframe_insert("rotation_quaternion", frame=f, group=pole.name)
+    for l in ik.LIMBS:     # 2.5.21 to 2.5.23 had no twist constraint
+        for n, _s in ik.twist_bones(arm, l):
+            for c in [c for c in pb[n].constraints if c.name == ik.CONSTRAINT_TWIST]:
+                pb[n].constraints.remove(c)
+    for f in frames_all:   # the old file's look, which the update must keep
+        scene.frame_set(f)
+        want[f] = snapshot(arm, names)
+    for f in range(1, 21):
+        scene.frame_set(f)
+        looks[f] = snapshot(arm, names)
     scene.frame_set(20)
     old = worst(arm, want[20], names)
     hand = pb[ik.target_name(ik.LIMBS[3])]
@@ -410,11 +499,12 @@ def main():
     hand.rotation_quaternion = q0
     ctx.view_layer.update()
     check("the 2.5.21 handles rebuilt: same keyed pose, and a hand turn swings the elbow (his report)",
-          len(ik.old_poles(arm)) == 4 and old < (0.0005, 0.2) and swing > 0.005,
+          len(ik.old_poles(arm)) == 4 and len(ik.missing_twists(arm)) == 2 and old < (0.0005, 0.2) and swing > 0.005,
           f"elbow swung {swing * 1000:.1f} mm")
     done = addon.ik_bl.upgrade_all(ctx)
     check("opening the file updates the handles by itself, with a line in the panel",
-          len(done) == 1 and not ik.old_poles(arm) and "keyed poses kept" in arm.get(addon.ik_bl.NOTE_KEY, ""),
+          len(done) == 2 and not ik.old_poles(arm) and not ik.missing_twists(arm)
+          and "keyed poses kept" in arm.get(addon.ik_bl.NOTE_KEY, ""),
           arm.get(addon.ik_bl.NOTE_KEY))
     keyed_worst = (0.0, 0.0)
     for f in frames_all:

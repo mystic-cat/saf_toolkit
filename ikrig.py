@@ -27,7 +27,14 @@ CONSTRAINT_TURN = "SSF IK turn"
 # turning a hand or foot handle turns only the hand or foot (2.5.22; in 2.5.21 the knee and
 # elbow handles were children of the foot and hand handles and swung round them).
 CONSTRAINT_FOLLOW = "SSF IK follow"
-CONSTRAINT_NAMES = (CONSTRAINT, CONSTRAINT_TURN, CONSTRAINT_FOLLOW)
+# On a forearm twist bone: it takes its share of the hand's twist about the forearm (2.5.24).
+CONSTRAINT_TWIST = "SSF IK twist"
+CONSTRAINT_NAMES = (CONSTRAINT, CONSTRAINT_TURN, CONSTRAINT_FOLLOW, CONSTRAINT_TWIST)
+# The share of the hand's twist (about the forearm's long axis) each forearm twist bone takes,
+# elbow to wrist. Measured from the game's own PoseCapture poses on the VCO rig: the game turns
+# Wrist_Twist, Wrist_Twist1 and Wrist_Twist2 by about 0.28, 0.46 and 0.84 of the hand's twist
+# (3 captures, 31 frames, both arms). Another count of twist bones gets its place along the arm.
+TWIST_SHARES = (0.28, 0.46, 0.84)
 GROUP = "Scene Forge IK"
 
 # side, tip (sits on the chain's end), the two bones the IK bends, the bend default
@@ -471,10 +478,15 @@ def add_controls(context, armature):
     for limb in limbs:
         ik = _constrain(armature, limb)
         angles[limb[4]] = math.degrees(_fit_pole_angle(context, armature, limb, ik, want[fit_frame]))
+    for limb in limbs:
+        for n, _s in twist_bones(armature, limb):
+            pb[n].rotation_mode = 'QUATERNION'
+        _twist(armature, limb)
     for f in (key_frames or [cur]):
         if key_frames:
             scene.frame_set(f)
         _fit_riders(context, armature, limbs, want[f], key_frame=f if key_frames else None)
+        _fit_twists(context, armature, limbs, want[f], key_frame=f if key_frames else None)
     keyed_worst = (0.0, 0.0)
     for f in (key_frames or [cur]):
         if key_frames:
@@ -518,6 +530,7 @@ def match_pose(context, armature, basis, key_frame=None):
     mute(armature, False)
     _update(context)
     _fit_riders(context, armature, limbs, want, key_frame=key_frame)
+    _fit_twists(context, armature, limbs, want, key_frame=key_frame)
     return _deviation(armature, want, names)
 
 
@@ -531,13 +544,93 @@ def mute(armature, muted):
                 c.mute = muted
 
 
+def twist_bones(armature, limb):
+    """[(twist bone, share)] of a limb: the children of its middle bone (forearm, calf) named
+    after its end bone + '_Twist' (VCO: R_Wrist_Twist, _Twist1, _Twist2; the calf has none)."""
+    bones = armature.data.bones
+    mid = bones.get(limb[2][1])
+    if mid is None:
+        return []
+    names = sorted(c.name for c in mid.children if c.name.startswith(limb[1] + "_Twist") and not is_control(c.name))
+    if not names:
+        return []
+    if len(names) == len(TWIST_SHARES):
+        return list(zip(names, TWIST_SHARES))
+    a, b = mid.head_local, bones[limb[1]].head_local
+    line = b - a
+    out = []
+    for n in names:
+        t = (bones[n].head_local - a).dot(line) / max(line.length_squared, 1e-12)
+        out.append((n, min(1.0, max(0.0, t))))
+    return out
+
+
 def chain_bones(armature):
-    """The bones the controls move, parents first."""
+    """The bones the controls move, parents first (twist bones after their limb)."""
     out = []
     for limb in limbs_of(armature):
         out.extend(limb[2])
         out.append(limb[1])
+        out.extend(n for n, _s in twist_bones(armature, limb))
     return out
+
+
+def _twist(armature, limb):
+    """Each twist bone of the limb turns by its share of the end bone's twist about the
+    limb's long axis (only the twist, not the bend), on top of its own keys."""
+    pb = armature.pose.bones
+    made = []
+    for name, share in twist_bones(armature, limb):
+        pbone = pb[name]
+        for c in [c for c in pbone.constraints if c.name == CONSTRAINT_TWIST]:
+            pbone.constraints.remove(c)
+        c = pbone.constraints.new('TRANSFORM')
+        c.name = CONSTRAINT_TWIST
+        c.target, c.subtarget = armature, limb[1]
+        # the end bone's own turn, seen along the twist bone's axes (its X is the forearm's axis)
+        c.target_space = 'LOCAL_OWNER_ORIENT'
+        c.owner_space = 'LOCAL'
+        c.map_from = 'ROTATION'
+        c.from_rotation_mode = 'SWING_TWIST_X'
+        c.from_min_x_rot, c.from_max_x_rot = -math.pi, math.pi
+        c.map_to = 'ROTATION'
+        c.map_to_x_from, c.map_to_y_from, c.map_to_z_from = 'X', 'Y', 'Z'
+        c.to_min_x_rot, c.to_max_x_rot = -math.pi * share, math.pi * share
+        c.to_euler_order = 'XYZ'
+        c.mix_mode_rot = 'AFTER'
+        made.append(name)
+    return made
+
+
+def _local_now(armature, name):
+    pbone = armature.pose.bones[name]
+    rest = pbone.bone.matrix_local
+    if pbone.parent is None:
+        return rest.inverted() @ pbone.matrix
+    rest_rel = pbone.parent.bone.matrix_local.inverted() @ rest
+    return rest_rel.inverted() @ pbone.parent.matrix.inverted() @ pbone.matrix
+
+
+def _fit_twists(context, armature, limbs, want, key_frame=None):
+    """Set the twist bones' own values so that, with their share of the hand's twist added,
+    each sits exactly where `want` (pose matrices) has it. Keyed on key_frame if given."""
+    pb = armature.pose.bones
+    names = [n for limb in limbs for n, _s in twist_bones(armature, limb)]
+    if not names:
+        return
+    _update(context)
+    for n in names:
+        pbone = pb[n]
+        rest_rel = (pbone.parent.bone.matrix_local.inverted() @ pbone.bone.matrix_local)
+        desired = rest_rel.inverted() @ pbone.parent.matrix.inverted() @ want[n]
+        for _round in range(2):
+            got = _local_now(armature, n)
+            # mix 'AFTER': shown = own @ added, so own = desired @ added^-1 = desired @ got^-1 @ own
+            _set_basis(pbone, desired @ got.inverted() @ pbone.matrix_basis, pbone.rotation_quaternion.copy())
+            _update(context)
+        if key_frame is not None:
+            pbone.keyframe_insert("location", frame=key_frame, group=n)
+            pbone.keyframe_insert("rotation_quaternion", frame=key_frame, group=n)
 
 
 def visual_locals(context, armature, names):
@@ -748,6 +841,77 @@ def upgrade_poles(context, armature):
         _put_pole(context, armature, limb, now[limb])
     now_worst = _deviation(armature, now_pose, names)
     return {"limbs": [l[4] for l in limbs], "actions": [a.name for a in actions],
+            "keyed_move_m": worst[0], "keyed_turn_deg": worst[1],
+            "now_move_m": now_worst[0], "now_turn_deg": now_worst[1]}
+
+
+def missing_twists(armature):
+    """The limbs whose twist bones have no twist constraint yet (IK added before 2.5.24)."""
+    if not has_controls(armature):
+        return []
+    pb = armature.pose.bones
+    out = []
+    for limb in limbs_of(armature):
+        tw = twist_bones(armature, limb)
+        if tw and not all(any(c.name == CONSTRAINT_TWIST for c in pb[n].constraints) for n, _s in tw):
+            out.append(limb)
+    return out
+
+
+def upgrade_twists(context, armature):
+    """Give IK made before 2.5.24 its twist bones, keeping every keyed pose of every action that
+    keys the handles (the twist bones get matching keys there). Report dict, or None."""
+    limbs = missing_twists(armature)
+    if not limbs:
+        return None
+    scene = context.scene
+    cur = scene.frame_current
+    if armature.animation_data is None:
+        armature.animation_data_create()
+    ad = armature.animation_data
+    keep_action = ad.action
+    pb = armature.pose.bones
+    tw = [n for limb in limbs for n, _s in twist_bones(armature, limb)]
+    names = [p.name for p in pb if not is_control(p.name)]
+    handles = {f'pose.bones["{target_name(l)}"]' for l in limbs_of(armature)}
+    others = {o.animation_data.action for o in bpy.data.objects
+              if o != armature and o.animation_data is not None and o.animation_data.action is not None}
+    actions = [a for a in bpy.data.actions if a not in others
+               and any(fc.data_path.rsplit(".", 1)[0] in handles for fc in a.fcurves)]
+    _update(context)
+    now = {n: pb[n].matrix.copy() for n in names}
+    basis = {p.name: p.matrix_basis.copy() for p in pb}
+    plan = []
+    for action in actions:
+        ad.action = action
+        looks = {}
+        for f in keyed_frames(action):
+            scene.frame_set(f)
+            looks[f] = {n: pb[n].matrix.copy() for n in names}
+        plan.append((action, looks))
+    ad.action = keep_action
+    scene.frame_set(cur)
+    for n in tw:
+        pb[n].rotation_mode = 'QUATERNION'
+    for limb in limbs:
+        _twist(armature, limb)
+    worst = (0.0, 0.0)
+    for action, looks in plan:
+        ad.action = action
+        for f, want in sorted(looks.items()):
+            scene.frame_set(f)
+            _fit_twists(context, armature, limbs, want, key_frame=f)
+        for f, want in sorted(looks.items()):
+            scene.frame_set(f)
+            worst = _most(worst, _deviation(armature, want, names))
+    ad.action = keep_action
+    scene.frame_set(cur)
+    for n, m in basis.items():
+        pb[n].matrix_basis = m
+    _update(context)
+    _fit_twists(context, armature, limbs, now)
+    now_worst = _deviation(armature, now, names)
+    return {"limbs": [l[4] for l in limbs], "bones": tw, "actions": [a.name for a in actions],
             "keyed_move_m": worst[0], "keyed_turn_deg": worst[1],
             "now_move_m": now_worst[0], "now_turn_deg": now_worst[1]}
 

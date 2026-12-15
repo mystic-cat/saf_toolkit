@@ -137,18 +137,25 @@ def upgrade_all(context):
     kept); a line for the panel is stored on each rig."""
     done = []
     for obj in list(context.view_layer.objects):
-        if obj.type != 'ARMATURE' or not ikrig.old_poles(obj):
+        if obj.type != 'ARMATURE' or not (ikrig.old_poles(obj) or ikrig.missing_twists(obj)):
             continue
+        what = []
+        worst = 0.0
         try:
-            rep = ikrig.upgrade_poles(context, obj)
+            for fix, label in ((ikrig.upgrade_poles, "knee and elbow handles"),
+                               (ikrig.upgrade_twists, "forearm twist")):
+                rep = fix(context, obj)
+                if rep:
+                    what.append(label)
+                    worst = max(worst, rep["keyed_move_m"])
+                    done.append((obj.name, rep))
+                    print(f"Scene Forge: IK {label} of {obj.name} updated: {rep}")
         except Exception as err:  # never break opening a file
-            obj[NOTE_KEY] = f"Could not update the knee and elbow handles ({err}); use Remove, then Add."
+            obj[NOTE_KEY] = f"Could not update IK Legs and Arms ({err}); use Remove, then Add."
             continue
-        if rep:
-            obj[NOTE_KEY] = (f"Knee and elbow handles updated, keyed poses kept ({rep['keyed_move_m'] * 1000:.2f} mm). "
+        if what:
+            obj[NOTE_KEY] = (f"IK updated ({' and '.join(what)}), keyed poses kept ({worst * 1000:.2f} mm). "
                              "Save to keep it.")
-            done.append((obj.name, rep))
-            print(f"Scene Forge: IK handles of {obj.name} updated: {rep}")
     return done
 
 
@@ -186,7 +193,7 @@ def draw_ik(layout, context):
         layout.label(text="Turn a hand or foot: pick its handle, press R. The arm or leg stays.", icon='INFO')
         note = armature.get(NOTE_KEY)
         if note:
-            layout.label(text=note, icon='CHECKMARK' if note.startswith("Knee") else 'ERROR')
+            layout.label(text=note, icon='CHECKMARK' if note.startswith("IK updated") else 'ERROR')
     else:
         layout.operator("scene_forge.ik_add", text="Add IK Legs and Arms", icon='CON_KINEMATIC')
 
