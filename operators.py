@@ -287,6 +287,8 @@ class SSF_OT_ExportClip(bpy.types.Operator):
     bl_options = {'REGISTER', 'UNDO'}
 
     def execute(self, context):
+        from . import playset
+        playset.stop(context)  # export the animation that was on before Play Set
         scene = context.scene
         target_name = scene.ssf_export_target
         if target_name == "NONE" or target_name not in scene.objects:

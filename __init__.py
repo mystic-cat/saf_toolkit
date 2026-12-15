@@ -1,7 +1,7 @@
 bl_info = {
     "name": "Stellar Scene Forge",
     "author": "Mystic_Cat",
-    "version": (2, 5, 25),
+    "version": (2, 5, 26),
     "blender": (3, 6, 0),
     "location": "View3D > Sidebar > Scene Forge",
     "description": "Author Starfield animations for OSF Animation: race rigs and VCO bodies, OSF-ready glTF clips.",
@@ -17,7 +17,7 @@ from bpy.app.handlers import persistent
 # Load (or, after a reinstall in the same Blender session, reload) every part in
 # dependency order. Without the reload Blender keeps the previous version's parts in
 # memory and a reinstall fails until Blender is restarted.
-_PARTS = ("folders", "clipfix", "contact", "rigswitch", "ba2", "rigbuild", "gamepose", "takeloop", "vco", "utils", "cues", "cues_bl", "scenepack", "clipcat", "clipsets", "scene_bl", "vco_import", "ikrig", "bodyrig", "ik_bl", "sets_bl", "gamepose_bl", "poselib", "poselib_bl", "operators", "ui")
+_PARTS = ("folders", "clipfix", "contact", "rigswitch", "ba2", "rigbuild", "gamepose", "takeloop", "vco", "utils", "cues", "cues_bl", "scenepack", "clipcat", "clipsets", "scene_bl", "vco_import", "ikrig", "bodyrig", "ik_bl", "sets_bl", "playset", "gamepose_bl", "poselib", "poselib_bl", "operators", "ui")
 for _part in _PARTS:
     _full = f"{__name__}.{_part}"
     if _full in sys.modules:
@@ -45,6 +45,7 @@ from . import ik_bl  # noqa: E402
 from . import poselib_bl  # noqa: E402
 from . import clipsets  # noqa: E402,F401
 from . import sets_bl  # noqa: E402
+from . import playset  # noqa: E402
 from . import gamepose_bl  # noqa: E402
 from . import operators  # noqa: E402
 from . import ui  # noqa: E402
@@ -123,7 +124,7 @@ classes = (
     operators.SSF_OT_PickPath,
     operators.SSF_OT_ExportClip,
     operators.SSF_OT_OpenExportFolder,
-) + ik_bl.classes + poselib_bl.classes + sets_bl.classes + cues_bl.classes + scene_bl.classes
+) + ik_bl.classes + poselib_bl.classes + sets_bl.classes + playset.classes + cues_bl.classes + scene_bl.classes
 # The 3D view sidebar's tabs, in this order (Blender lists tabs in the order their first panel
 # is registered): SF Model, SF Cues, SF Scene, SF Poses, SF Export. The Scene Builder is a
 # Properties editor page (Scene tab), opened in its own window from SF Scene.
@@ -250,6 +251,7 @@ def register():
     scene_bl.register_props()
     gamepose_bl.register_props()
     sets_bl.register_props()
+    playset.register_props()
     ik_bl.register_handlers()
     poselib_bl.register_props()
     if _on_load not in bpy.app.handlers.load_post:
@@ -274,6 +276,7 @@ def unregister():
     cues_bl.unregister_props()
     scene_bl.unregister_props()
     gamepose_bl.unregister_props()
+    playset.unregister_props()
     sets_bl.unregister_props()
     ik_bl.unregister_handlers()
     poselib_bl.unregister_props()

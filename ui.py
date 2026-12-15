@@ -3,6 +3,7 @@ import bpy
 from . import gamepose_bl
 from . import ik_bl
 from . import poselib_bl
+from . import playset
 from . import sets_bl
 from . import utils
 
@@ -90,6 +91,7 @@ class SSF_PT_Export(bpy.types.Panel):
         row.operator("scene_forge.pick_path", text="", icon='FILEBROWSER').kind = 'clips'
         sets_bl.draw_naming(box2, context)
         sets_bl.draw_buttons(box2, context)
+        playset.draw_play(layout, context)
 
 
 class SSF_PT_ExportContact(bpy.types.Panel):

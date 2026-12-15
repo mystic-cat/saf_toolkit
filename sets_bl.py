@@ -204,6 +204,8 @@ class SSF_OT_SaveExportSet(bpy.types.Operator):
 
     def execute(self, context):
         from . import operators
+        from . import playset
+        playset.stop(context)  # write the set as it was before Play Set
         scene = context.scene
         key, number, _part = current_set(scene)
         if not key:
@@ -233,8 +235,11 @@ class SSF_OT_SaveExportSet(bpy.types.Operator):
         written, notes = [], []
         for top, rig, action, part, actor, vco in plan:
             current = _action(rig)
+            made = rig.animation_data is None   # an actor with no animation yet
             stem = clipsets.compose(key, number, part, actor, vco)
             try:
+                if made:
+                    rig.animation_data_create()
                 rig.animation_data.action = action
                 with cue_markers_of(scene, action, current):
                     path, note = operators.write_clip(context, top, export_dir, stem)
@@ -244,7 +249,10 @@ class SSF_OT_SaveExportSet(bpy.types.Operator):
             except operators.ClipNotReady as err:
                 problems.append(f"{stem}: {err}")
             finally:
-                rig.animation_data.action = current
+                if made:
+                    rig.animation_data_clear()
+                else:
+                    rig.animation_data.action = current
         scene.frame_set(keep_frame)
         folders.remember("clips", export_dir)
         pack = pack_of(scene)

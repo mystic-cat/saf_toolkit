@@ -953,6 +953,8 @@ class SSF_PT_SceneSummary(bpy.types.Panel):
         row = layout.row(align=True)
         row.operator("scene_forge.scene_preview", icon='TEXT')
         row.operator("scene_forge.scene_write", icon='FILE_TICK')
+        from . import playset
+        playset.draw_play(layout, context)
 
 
 class SSF_PT_SceneData(bpy.types.Panel):

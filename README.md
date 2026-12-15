@@ -193,6 +193,26 @@ The model stays as it is. Save the .blend yourself to keep the work; every actio
 
 The existing FFA clips group into sets without renaming: `heatleech_birth_f_1` and `heatleech_birth_x_1` form "Heatleech Birth 1", and `xenogrub_birth_f_1_vco` is that set's VCO body.
 
+
+### Play Set: Start, Loop and End together
+
+**Play Set** (SF Export, under Save/Export Set; also on SF Scene) plays the set back to back in the viewport, at the scene's frame rate: Start once, then Loop as many times as **Loops** says (3 unless you change it), then End. Every actor in the file that has an animation of the set plays its own at the same time. The set is the one Save/Export Set writes (the Set and Number fields, or the Target's animation name).
+
+1. Make sure the animations are named by the set rule (New Animation does this: `seed_drain_1_start`, `seed_drain_1_loop`, `seed_drain_1_end`, with `_x`, `_f` and so on per actor).
+2. On SF Export, check Set and Number (or leave Set blank with an animation of the set on the Target).
+3. Set **Loops**, then click **Play Set**.
+4. The 3D view's header and the panel say what is playing, e.g. "Playing seed_drain_1: Loop 2 of 3, frame 14".
+5. Click **Stop** to end early. It also stops by itself after End.
+
+When it stops, everything is as it was:
+- each rig's animation and its pose (a pose you changed without keying it too);
+- the frame range and the current frame.
+Play Set does not put any animation on a rig or move the timeline: it reads each part's keys and shows them as the pose. So no NLA strip, action or key is added or changed (the test compares the whole file before and after).
+
+Other points:
+- A part the file has no animation for is skipped, with a line saying so. An actor without one part shows its own animation then, or holds still.
+- It works with IK on or off: with IK on, each part looks as it does when that animation is on the rig.
+- Saving, Save/Export Set and Export OSF Clip stop it first, so they save and write what was there before you pressed Play.
 ### IK Legs and Arms (pose by pulling)
 
 **Add IK Legs and Arms** (under New Animation) lets you pose a VCO body by pulling instead of turning every bone. It adds orange handles: one at each foot and hand, one in front of each knee and one behind each elbow, and picks **COM** (the hips) for you.
