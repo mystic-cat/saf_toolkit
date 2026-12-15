@@ -1,7 +1,7 @@
 bl_info = {
     "name": "Stellar Scene Forge",
     "author": "Mystic_Cat",
-    "version": (2, 5, 22),
+    "version": (2, 5, 23),
     "blender": (3, 6, 0),
     "location": "View3D > Sidebar > Scene Forge",
     "description": "Author Starfield animations for OSF Animation: race rigs and VCO bodies, OSF-ready glTF clips.",
@@ -17,7 +17,7 @@ from bpy.app.handlers import persistent
 # Load (or, after a reinstall in the same Blender session, reload) every part in
 # dependency order. Without the reload Blender keeps the previous version's parts in
 # memory and a reinstall fails until Blender is restarted.
-_PARTS = ("folders", "clipfix", "contact", "rigswitch", "ba2", "rigbuild", "gamepose", "takeloop", "vco", "utils", "cues", "cues_bl", "scenepack", "clipcat", "clipsets", "scene_bl", "vco_import", "ikrig", "ik_bl", "sets_bl", "gamepose_bl", "operators", "ui")
+_PARTS = ("folders", "clipfix", "contact", "rigswitch", "ba2", "rigbuild", "gamepose", "takeloop", "vco", "utils", "cues", "cues_bl", "scenepack", "clipcat", "clipsets", "scene_bl", "vco_import", "ikrig", "ik_bl", "sets_bl", "gamepose_bl", "poselib", "poselib_bl", "operators", "ui")
 for _part in _PARTS:
     _full = f"{__name__}.{_part}"
     if _full in sys.modules:
@@ -42,6 +42,7 @@ from . import scene_bl  # noqa: E402
 from . import vco_import  # noqa: E402
 from . import ikrig  # noqa: E402,F401
 from . import ik_bl  # noqa: E402
+from . import poselib_bl  # noqa: E402
 from . import clipsets  # noqa: E402,F401
 from . import sets_bl  # noqa: E402
 from . import gamepose_bl  # noqa: E402
@@ -90,6 +91,10 @@ class SSF_AddonPreferences(bpy.types.AddonPreferences):
         name="Set sources (one .blend per set)", subtype='DIR_PATH', default="",
         description="Where Save/Export Set keeps each set's .blend (<set>_<n>.blend)",
         update=folders.prefs_updater("sources", "sources_folder"))
+    library_folder: bpy.props.StringProperty(
+        name="Pose library (saved poses)", subtype='DIR_PATH', default="",
+        description="Where Save Pose keeps poses; every .blend file lists them (blank: the work folder's Poses, if it exists)",
+        update=folders.prefs_updater("library", "library_folder"))
 
     def draw(self, context):
         layout = self.layout
@@ -118,7 +123,7 @@ classes = (
     operators.SSF_OT_PickPath,
     operators.SSF_OT_ExportClip,
     operators.SSF_OT_OpenExportFolder,
-) + ik_bl.classes + sets_bl.classes + cues_bl.classes + scene_bl.classes
+) + ik_bl.classes + poselib_bl.classes + sets_bl.classes + cues_bl.classes + scene_bl.classes
 # The 3D view sidebar's tabs, in this order (Blender lists tabs in the order their first panel
 # is registered): SF Model, SF Cues, SF Scene, SF Poses, SF Export. The Scene Builder is a
 # Properties editor page (Scene tab), opened in its own window from SF Scene.
@@ -246,6 +251,7 @@ def register():
     gamepose_bl.register_props()
     sets_bl.register_props()
     ik_bl.register_handlers()
+    poselib_bl.register_props()
     if _on_load not in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.append(_on_load)
     bpy.app.timers.register(_fill_folder_prefs, first_interval=0.1)
@@ -270,6 +276,7 @@ def unregister():
     gamepose_bl.unregister_props()
     sets_bl.unregister_props()
     ik_bl.unregister_handlers()
+    poselib_bl.unregister_props()
     del bpy.types.Scene.ssf_custom_export_path
     for prop in ("ssf_size_stage", "ssf_actor_size", "ssf_contact_pivot", "ssf_contact_bone", "ssf_contact_hold", "ssf_contact_frame",
                  "ssf_partner", "ssf_partner_bone"):

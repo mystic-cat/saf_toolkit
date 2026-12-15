@@ -112,7 +112,8 @@ class SSF_OT_PickPath(bpy.types.Operator):
     kind: bpy.props.EnumProperty(
         items=(('pack', "Pack file", "The pack's .osf.json"),
                ('clips', "Export folder", "The folder clips are exported to"),
-               ('sources', "Source folder", "The folder each set's .blend is kept in")),
+               ('sources', "Source folder", "The folder each set's .blend is kept in"),
+               ('library', "Pose library", "The folder saved poses are kept in (every .blend file lists them)")),
         options={'HIDDEN'})
     filepath: bpy.props.StringProperty(subtype='FILE_PATH', options={'SKIP_SAVE'})
     directory: bpy.props.StringProperty(subtype='DIR_PATH', options={'SKIP_SAVE'})
@@ -128,6 +129,11 @@ class SSF_OT_PickPath(bpy.types.Operator):
         else:
             self.filter_glob = ""
             self.filepath = folders.start_path(self.kind)
+            if self.kind == 'library' and not folders.folder_for("library"):
+                from . import poselib
+                folder = poselib.default_folder()
+                os.makedirs(folder, exist_ok=True)
+                self.filepath = folder + os.sep
         context.window_manager.fileselect_add(self)
         return {'RUNNING_MODAL'}
 
@@ -145,6 +151,8 @@ class SSF_OT_PickPath(bpy.types.Operator):
                 return {'CANCELLED'}
             if self.kind == 'sources':
                 context.scene.ssf_source_folder = path
+            elif self.kind == 'library':
+                pass   # remembered below; the pose list reads it from there
             else:
                 context.scene.ssf_custom_export_path = path
         folders.remember(self.kind, path)

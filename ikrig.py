@@ -495,6 +495,32 @@ def add_controls(context, armature):
             "defaulted": defaulted, "pole_angles": angles}
 
 
+def match_pose(context, armature, basis, key_frame=None):
+    """With the controls on: show `basis` ({game bone: matrix_basis}, the plain local pose) by
+    placing the handles, helper chain and riders so every game bone sits where that plain
+    pose puts it. Keyed on key_frame if given (only that frame is touched). Returns the
+    largest (move m, turn deg) left over the game bones."""
+    pb = armature.pose.bones
+    limbs = limbs_of(armature)
+    names = [p.name for p in pb if not is_control(p.name)]
+    rest_dirs = rest_directions(armature)
+    mute(armature, True)
+    for n, m in basis.items():
+        if n in pb and not is_control(n):
+            pb[n].matrix_basis = m
+    _update(context)
+    want = {n: pb[n].matrix.copy() for n in names}
+    side_local = {}
+    for limb in limbs:
+        side, _default = _bend_side(armature, limb, rest_dirs)
+        side_local[limb] = pb[limb[2][0]].matrix.to_3x3().inverted() @ side
+    _place(context, armature, limbs, side_local, rest_dirs, key_frame=key_frame)
+    mute(armature, False)
+    _update(context)
+    _fit_riders(context, armature, limbs, want, key_frame=key_frame)
+    return _deviation(armature, want, names)
+
+
 def mute(armature, muted):
     """Mute (or unmute) the game bones' copies; muted, the rig shows its plain keys."""
     for p in armature.pose.bones:

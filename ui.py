@@ -2,6 +2,7 @@ import bpy
 
 from . import gamepose_bl
 from . import ik_bl
+from . import poselib_bl
 from . import sets_bl
 from . import utils
 
@@ -44,7 +45,10 @@ class SSF_PT_Poses(bpy.types.Panel):
 
     def draw(self, context):
         layout = self.layout
-        row = layout.row(align=True)
+        poselib_bl.draw_library(layout, context)
+        box = layout.box()
+        box.label(text="Whole rig, fresh start (IK off):", icon='ARMATURE_DATA')
+        row = box.row(align=True)
         row.operator("scene_forge.load_game_pose", text="Load Game Pose...", icon='POSE_HLT')
         row.operator("scene_forge.game_pose_pick", text="", icon='DOWNARROW_HLT')
         gamepose_bl.draw_take_loop(layout, context)

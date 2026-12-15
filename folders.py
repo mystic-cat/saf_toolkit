@@ -19,6 +19,7 @@ KINDS = {
     "poses": ("Game poses (PoseCapture)", "poses_folder"),
     "blend": ("Saved .blend files", "blend_folder"),
     "sources": ("Set sources (one .blend per set)", "sources_folder"),
+    "library": ("Pose library (saved poses)", "library_folder"),
 }
 RECENT_KEY = "recent_packs"
 RECENT_MAX = 8

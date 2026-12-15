@@ -40,7 +40,7 @@ The sidebar has one tab per job, in this order:
   - **Animate**: **New Animation...** and **Add IK Legs and Arms**.
 - **SF Cues**: the cue markers of the clip you are working on.
 - **SF Scene**: a short summary of the scene being built (pack, scene, shape, how many clips each part has), **Preview Scene**, **Write Scene to Pack**, and **Open Scene Builder**.
-- **SF Poses**: **Load Game Pose...** with its dropdown, and the Take box.
+- **SF Poses**: the **Pose Library** (Save Pose, your saved poses, the game poses; each goes on the current frame), then **Load Game Pose...** for a whole-rig fresh start, and the Take box.
 - **SF Export**: Target, Size, Export Path, the set name fields, **Export OSF Clip** and **Save/Export Set**. **Pivot at Contact Point** is folded under it; tick it in its header, and open it with the arrow.
 
 The sidebar keeps the tab you clicked last; a button cannot switch tabs (Blender 3.6 has no way to do it from a script). Drag the sidebar's left edge to widen it. The width is saved with the .blend.
@@ -100,6 +100,30 @@ What it does:
 4. Click **Export OSF Clip**.
 
 For a two-actor scene, export each actor as its own clip (one clip per role).
+
+### Save Pose and the pose list (SF Poses)
+
+Poses you save are kept outside the .blend, so every file you open lists them. The folder is set with the folder button beside **Pose Library**, or in the add-on preferences under **Pose library (saved poses)**. At first it is `D:\Dev\Starfield\work\animation\Poses`, or `%LOCALAPPDATA%\StellarSceneForge\poses` when the work folder does not exist. Each pose is one small file, `<rig>__<name>.sfpose.json`.
+
+A pose belongs to the kind of rig it was saved from: VCO Female, VCO Male, a grub (LarvaA), a heatleech (ParasiteA) and so on. The list shows only the poses for the Target's kind.
+
+**Save a pose:**
+1. Pose the Target as you want it, with or without IK Legs and Arms.
+2. In SF Poses, click **Save Pose...**.
+3. Type a name and click OK.
+What is saved is the pose as it looks in the viewport, handles included.
+
+**Put a saved pose on a frame:**
+1. Go to the frame, in the animation you are working on.
+2. Click the pose's name in the list.
+- With IK Legs and Arms on, the handles are placed so the body matches the saved pose.
+- With it off, the bones get the saved values.
+- With **Key it** ticked (the default), that frame is keyed. No other frame is touched.
+- Untick **Key it** to try a pose without keying. It goes away when you change frame.
+- Tick **Selected bones only** to change only the bones you have picked. A picked foot or hand handle counts as its whole leg or arm.
+- The X beside a pose deletes its file after asking.
+
+**Game poses:** the captures in the game pose folder are listed under **Game Poses**. Click one to put it on the current frame the same way, with the IK on or off; a recorded take gives its first frame. **Load Game Pose...** below is unchanged: it poses the whole rig from scratch with the IK off, and loads takes as animations.
 
 ### Trim a recorded take to one loop
 Record the take a little longer than one cycle (PoseCapture), then:
