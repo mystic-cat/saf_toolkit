@@ -324,14 +324,33 @@ def write_clip(context, top_root, export_dir, stem):
         raise ClipNotReady(f"{top_root.name} is not evenly scaled; use Set Size.")
     export_path = os.path.join(export_dir, f"{stem}.gltf")
     armature = utils.find_armature_in_hierarchy(top_root)
-    with ikrig.baked_for_export(context, armature, TMP_PREFIX) as baked:
-        result = export_actor_gltf(context, top_root, export_path)
-    if result:
-        raise ClipNotReady(result)
+    # A clip that fails the fix or the check is never left in the folder: the clip there
+    # before (if any) is put back, so a bad file cannot reach a pack unnoticed.
+    kept = export_path + ".ssf_prev"
+    had = os.path.exists(export_path)
+    if had:
+        os.replace(export_path, kept)
+    done = False
     try:
-        note = finish_clip(context, top_root, export_path)
-    except ClipNotReady as err:
-        raise ClipNotReady(f"Exported, but {os.path.basename(export_path)} is not OSF-ready: {err}")
+        with ikrig.baked_for_export(context, armature, TMP_PREFIX) as baked:
+            result = export_actor_gltf(context, top_root, export_path)
+        if result:
+            raise ClipNotReady(result)
+        try:
+            note = finish_clip(context, top_root, export_path)
+        except ClipNotReady as err:
+            raise ClipNotReady(f"{os.path.basename(export_path)} failed the clip check and was not written "
+                               f"({'the clip from before is kept' if had else 'no file left'}): {err}")
+        done = True
+    finally:
+        if done:
+            if had:
+                os.remove(kept)
+        else:
+            if os.path.exists(export_path):
+                os.remove(export_path)
+            if had:
+                os.replace(kept, export_path)
     return export_path, note + baked.note
 
 
@@ -551,7 +570,9 @@ def export_actor_gltf(context, top_root, export_path):
 
     try:
         # Move every other name out of the way so the target can take its clean names.
-        for obj in bpy.data.objects:
+        # list(): Blender keeps names sorted, so renaming while walking the live collection meets
+        # the same ID again and stacks the prefix (SSF_TMP_SSF_TMP_..., seen in 2.5.26 clips).
+        for obj in list(bpy.data.objects):
             if obj not in hierarchy_objs:
                 try:
                     renamed_others.append((obj, obj.name))
@@ -570,7 +591,7 @@ def export_actor_gltf(context, top_root, export_path):
             if obj.animation_data and obj.animation_data.action:
                 hierarchy_actions.add(obj.animation_data.action)
 
-        for act in bpy.data.actions:
+        for act in list(bpy.data.actions):
             if act not in hierarchy_actions:
                 try:
                     renamed_others.append((act, act.name))

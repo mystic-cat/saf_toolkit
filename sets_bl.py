@@ -232,7 +232,7 @@ class SSF_OT_SaveExportSet(bpy.types.Operator):
         if context.active_object is not None and context.active_object.mode != 'OBJECT':
             bpy.ops.object.mode_set(mode='OBJECT')
         keep_frame = scene.frame_current
-        written, notes = [], []
+        written, notes, failed = [], [], []
         for top, rig, action, part, actor, vco in plan:
             current = _action(rig)
             made = rig.animation_data is None   # an actor with no animation yet
@@ -247,7 +247,7 @@ class SSF_OT_SaveExportSet(bpy.types.Operator):
                 if note.strip():
                     notes.append(f"{stem}:{note}")
             except operators.ClipNotReady as err:
-                problems.append(f"{stem}: {err}")
+                failed.append(str(err))
             finally:
                 if made:
                     rig.animation_data_clear()
@@ -263,6 +263,19 @@ class SSF_OT_SaveExportSet(bpy.types.Operator):
             _sidecar_cache.clear()
         os.makedirs(folder, exist_ok=True)
         folders.remember("sources", folder)
+        names = ", ".join(os.path.basename(p) for p in written)
+        msg = ""
+        if failed:
+            msg = (f"{len(failed)} OF {len(plan)} CLIP(S) FAILED the clip check and were not written: "
+                   + "; ".join(failed) + ". ")
+        msg += (f"{clipsets.title(key, number)}: {len(written)} clip(s) written ({names})"
+                + (", each passed the clip check" if written else "") + f"; source saved: {why}.")
+        if not refs and written:
+            msg += " (No pack loaded in the Scene panel, or the clips are outside it: the source link is by name only.)"
+        if problems:
+            msg += " Problems: " + "; ".join(problems)
+        text = bpy.data.texts.get("Scene Forge sets") or bpy.data.texts.new("Scene Forge sets")
+        text.write(msg + "\n" + "\n".join(notes) + "\n\n")
         open_file = bpy.data.filepath
         if how == 'SAVE':
             bpy.ops.wm.save_mainfile()
@@ -271,15 +284,7 @@ class SSF_OT_SaveExportSet(bpy.types.Operator):
         else:
             bpy.ops.wm.save_as_mainfile(filepath=source, copy=True)
             clipsets.note_copy(folder, source, open_file)
-        names = ", ".join(os.path.basename(p) for p in written)
-        msg = (f"{clipsets.title(key, number)}: {len(written)} clip(s) written ({names}); source saved: {why}.")
-        if not refs and written:
-            msg += " (No pack loaded in the Scene panel, or the clips are outside it: the source link is by name only.)"
-        if problems:
-            msg += " Problems: " + "; ".join(problems)
-        self.report({'WARNING'} if problems else {'INFO'}, msg)
-        text = bpy.data.texts.get("Scene Forge sets") or bpy.data.texts.new("Scene Forge sets")
-        text.write(msg + "\n" + "\n".join(notes) + "\n\n")
+        self.report({'ERROR'} if failed else {'WARNING'} if problems else {'INFO'}, msg)
         return {'FINISHED'} if written else {'CANCELLED'}
 
 

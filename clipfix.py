@@ -49,6 +49,7 @@ def fix_gltf_data(gltf, prefer=None, drop_prefix=None, strip_scale=False):
         dropped_anims = [a.get("name", "") for a in anims if a not in kept]
         anims[:] = kept
     roots = _root_node_indices(gltf)
+    static_dropped = _drop_static_root_channels(gltf, anims, roots)
     stripped = []
     scales = []
     for index in roots:
@@ -70,8 +71,9 @@ def fix_gltf_data(gltf, prefer=None, drop_prefix=None, strip_scale=False):
             for channel in anim.get("channels", []):
                 target = channel.get("target", {})
                 if target.get("node") == index and target.get("path") == "rotation":
-                    raise ClipError("an animation rotates the root node '%s'; key the rig "
-                                    "under it instead" % node.get("name", index))
+                    raise ClipError("the rig object itself is keyed to turn (the export root '%s'); "
+                                    "key the bones under it instead, or delete the rig object's own keys "
+                                    "(group 'Object Transforms' in the Graph Editor)" % node.get("name", index))
         del node["rotation"]
         stripped.append(node.get("name", str(index)))
     named = [i for i, a in enumerate(anims) if prefer and a.get("name") == prefer]
@@ -79,7 +81,10 @@ def fix_gltf_data(gltf, prefer=None, drop_prefix=None, strip_scale=False):
     moved = body != 0
     if moved:
         anims.insert(0, anims.pop(body))
+    if dropped_anims or static_dropped:
+        _compact(gltf)
     return {
+        "static_root_channels_dropped": static_dropped,
         "roots_fixed": stripped,
         "root_scale": scales[0] if scales else 1.0,
         "first_animation": anims[0].get("name", ""),
@@ -88,6 +93,73 @@ def fix_gltf_data(gltf, prefer=None, drop_prefix=None, strip_scale=False):
         "other_animations": [a.get("name", "") for a in anims[1:]],
         "dropped_animations": dropped_anims,
     }
+
+
+_REST = {"rotation": (0.0, 0.0, 0.0, 1.0), "translation": (0.0, 0.0, 0.0), "scale": (1.0, 1.0, 1.0)}
+
+
+def _contact():
+    try:
+        from . import contact
+    except ImportError:
+        import contact
+    return contact
+
+
+def _embedded(gltf):
+    buffers = gltf.get("buffers") or []
+    return len(buffers) == 1 and buffers[0].get("uri", "").startswith("data:")
+
+
+def _same(path, value, rest, tol=1e-5):
+    if path == "rotation" and sum(a * b for a, b in zip(value, rest)) < 0:
+        value = tuple(-v for v in value)   # q and -q are the same turn
+    return all(abs(a - b) <= tol for a, b in zip(value, rest))
+
+
+def _drop_static_root_channels(gltf, anims, roots):
+    """Remove root channels that only hold the root's own rest value on every key.
+
+    Keys on the rig object itself (Blender's 'Object Transforms', e.g. Insert Keyframe in
+    Object Mode) make the exporter write the root's static up-axis turn as a channel; it
+    then cannot be stripped like a static rotation. A channel that never moves the root
+    off its rest says nothing, so it goes. Returns ['<animation>: <path>', ...]."""
+    if not roots or not _embedded(gltf):
+        return []
+    contact = _contact()
+    cache, dropped = {}, []
+    for anim in anims:
+        keep = []
+        for channel in anim.get("channels", []):
+            target = channel.get("target", {})
+            path = target.get("path")
+            if target.get("node") in roots and path in _REST:
+                node = gltf["nodes"][target["node"]]
+                rest = tuple(node.get(path, _REST[path]))
+                sampler = anim["samplers"][channel["sampler"]]
+                try:
+                    values = contact.read_accessor(gltf, sampler["output"], cache)
+                except (contact.ContactError, KeyError, IndexError):
+                    values = None
+                if values and all(_same(path, v, rest) for v in values):
+                    dropped.append("%s: %s" % (anim.get("name", ""), path))
+                    continue
+            keep.append(channel)
+        if len(keep) != len(anim.get("channels", [])):
+            anim["channels"] = keep
+            contact._drop_unused_samplers(anim)
+    return dropped
+
+
+def _compact(gltf):
+    """Rebuild the buffer with only the data the kept animations use (dropped animations'
+    keys otherwise stay in the file: 6.8 MB clips in 2.5.26)."""
+    if not _embedded(gltf):
+        return
+    contact = _contact()
+    cache = {}
+    contact.compact(gltf, cache)
+    contact._flush(gltf, cache)
 
 
 # Bones a clip leaves alone unless the author keyed them: VCO's TFPhysics springs, and

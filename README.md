@@ -194,6 +194,17 @@ The model stays as it is. Save the .blend yourself to keep the work; every actio
 The existing FFA clips group into sets without renaming: `heatleech_birth_f_1` and `heatleech_birth_x_1` form "Heatleech Birth 1", and `xenogrub_birth_f_1_vco` is that set's VCO body.
 
 
+### Every clip is checked before it is kept
+
+Export OSF Clip and Save/Export Set run the same check as `tools/check_clips.py` on every clip they write. The check fails a clip when:
+- the export root has a rotation, scale or matrix;
+- the body animation is not first;
+- an IK bone is in the clip.
+
+A clip that fails is not left in the folder. The clip that was there before stays, and the message starts with "N OF M CLIP(S) FAILED", names the clip and says why. It shows as an error, not a passing note.
+
+Keys on the rig object itself are fine when they only hold its rest, as Insert Keyframe in Object Mode makes them (the "Object Transforms" group in the Graph Editor). They are left out of the clip. If the rig object really moves or turns in an animation, that clip is refused: key the bones under it instead, or delete the rig object's own keys.
+
 ### Play Set: Start, Loop and End together
 
 **Play Set** (SF Export, under Save/Export Set; also on SF Scene) plays the set back to back in the viewport, at the scene's frame rate: Start once, then Loop as many times as **Loops** says (3 unless you change it), then End. Every actor in the file that has an animation of the set plays its own at the same time. The set is the one Save/Export Set writes (the Set and Number fields, or the Target's animation name).

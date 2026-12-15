@@ -279,3 +279,62 @@ class DropControlNodesTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def keyed_root_gltf(root_rotations, other=True):
+    """His seed_drain_1 clips (2.5.26): the rig object itself keyed with its own rest turn,
+    so the root has a rotation channel; plus another actor's animation with its own data."""
+    import contact
+    g = {"nodes": [{"name": "Root", "rotation": [-0.70710688829422, 0, 0, 0.7071066498756409], "children": [1]},
+                   {"name": "COM"}],
+         "buffers": [{"uri": contact.DATA_PREFIX, "byteLength": 0}], "bufferViews": [], "accessors": []}
+    cache = {"buf": bytearray()}
+    times = contact.append_accessor(g, [0.0, 0.5, 1.0], "SCALAR", cache)
+    rot = contact.append_accessor(g, root_rotations, "VEC4", cache)
+    zero = contact.append_accessor(g, [(0.0, 0.0, 0.0)] * 3, "VEC3", cache)
+    com = contact.append_accessor(g, [(0.0, 0.1 * i, 0.0) for i in range(3)], "VEC3", cache)
+    g["animations"] = [{"name": "seed_drain_1_start", "samplers": [
+        {"input": times, "output": rot}, {"input": times, "output": zero}, {"input": times, "output": com}],
+        "channels": [{"sampler": 0, "target": {"node": 0, "path": "rotation"}},
+                     {"sampler": 1, "target": {"node": 0, "path": "translation"}},
+                     {"sampler": 2, "target": {"node": 1, "path": "translation"}}]}]
+    if other:
+        big = contact.append_accessor(g, [(1.0, 2.0, 3.0)] * 500, "VEC3", cache)
+        g["animations"].append({"name": "SSF_TMP_SSF_TMP_seed_drain_1_end", "samplers": [
+            {"input": times, "output": big}, {"input": times, "output": rot}],
+            "channels": [{"sampler": 0, "target": {"node": 1, "path": "translation"}},
+                         {"sampler": 1, "target": {"node": 0, "path": "rotation"}},
+                         {"sampler": 1, "target": {"node": 0, "path": "scale"}}]})
+    contact._flush(g, cache)
+    return g
+
+
+class KeyedRootTests(unittest.TestCase):
+    REST = [(-0.70710688829422, 0.0, 0.0, 0.7071066498756409)] * 3
+
+    def test_rest_held_root_keys_dropped_and_clip_passes(self):
+        g = keyed_root_gltf(self.REST)
+        size = len(json.dumps(g))
+        self.assertTrue(clipfix.check_gltf(g)[0])          # fails as written by 2.5.26
+        report = clipfix.fix_gltf_data(g, prefer="seed_drain_1_start", drop_prefix=clipfix.TMP_PREFIXES)
+        self.assertEqual(report["static_root_channels_dropped"],
+                         ["seed_drain_1_start: rotation", "seed_drain_1_start: translation"])
+        self.assertEqual(report["roots_fixed"], ["Root"])
+        self.assertEqual([a["name"] for a in g["animations"]], ["seed_drain_1_start"])
+        self.assertEqual(clipfix.check_gltf(g), ([], []))
+        self.assertLess(len(json.dumps(g)), size / 2)      # the other animation's data went too
+        import contact
+        anim = g["animations"][0]
+        self.assertEqual(len(anim["samplers"]), 1)
+        self.assertAlmostEqual(contact.read_accessor(g, anim["samplers"][0]["output"], {})[2][1], 0.2, places=6)
+
+    def test_negated_quaternion_counts_as_the_same_turn(self):
+        g = keyed_root_gltf([tuple(-v for v in self.REST[0])] * 3, other=False)
+        clipfix.fix_gltf_data(g)
+        self.assertEqual(clipfix.check_gltf(g), ([], []))
+
+    def test_root_that_really_turns_is_still_refused(self):
+        turning = [self.REST[0], (-0.6, 0.0, 0.0, 0.8), self.REST[0]]
+        with self.assertRaises(clipfix.ClipError) as err:
+            clipfix.fix_gltf_data(keyed_root_gltf(turning, other=False))
+        self.assertIn("Object Transforms", str(err.exception))
