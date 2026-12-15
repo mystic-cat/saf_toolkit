@@ -32,6 +32,7 @@ class SSF_PT_Panel(bpy.types.Panel):
         box.operator("scene_forge.switch_rig_to_vco", text="Switch Rig to VCO...", icon='ARMATURE_DATA')
         box = layout.box()
         box.label(text="Animate", icon='ACTION')
+        utils.draw_target(box, context)
         box.operator("scene_forge.new_animation", text="New Animation...", icon='ACTION_TWEAK')
         ik_bl.draw_ik(box, context)
 
@@ -46,6 +47,7 @@ class SSF_PT_Poses(bpy.types.Panel):
 
     def draw(self, context):
         layout = self.layout
+        utils.draw_target(layout, context)
         poselib_bl.draw_library(layout, context)
         box = layout.box()
         box.label(text="Whole rig, fresh start (IK off):", icon='ARMATURE_DATA')
@@ -70,7 +72,7 @@ class SSF_PT_Export(bpy.types.Panel):
         layout = self.layout
         scene = context.scene
         box2 = layout.box()
-        box2.prop(scene, "ssf_export_target", text="Target")
+        utils.draw_target(box2, context)
         target = scene.objects.get(scene.ssf_export_target)
         race = utils.get_race_stamp(target)
         if race:

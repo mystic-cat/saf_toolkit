@@ -40,13 +40,43 @@ def get_race_stamp(obj):
     return ""
 
 
+def draw_target(layout, context):
+    """The Target field (scene.ssf_export_target, the one on SF Export): the actor New
+    Animation, the IK, the pose tools, the cues and the export work on."""
+    layout.prop(context.scene, "ssf_export_target", text="Target", icon='OUTLINER_OB_ARMATURE')
+
+
+MODEL_KEY = "ssf_model"
+
+
+def actor_kind(obj):
+    """What an actor is, for the eye: the VCO body, the imported model, else the race."""
+    if obj is None:
+        return ""
+    for key in ("ssf_body", MODEL_KEY):
+        if obj.get(key):
+            return str(obj[key])
+    race = get_race_stamp(obj)
+    return race[:-4] if race.endswith("Race") else race
+
+
+def actor_label(obj):
+    """'Root.001 (Heatleech)': the name with what it is, when the import left a stamp."""
+    kind = actor_kind(obj)
+    return f"{obj.name} ({kind})" if kind and kind != obj.name else obj.name
+
+
+_target_items = []   # Blender needs the enum strings kept alive
+
+
 def get_scene_root_objects(self, context):
     items = []
     for obj in context.scene.objects:
         if obj.parent is None:
-            items.append((obj.name, obj.name, f"Select {obj.name} as the export target"))
+            items.append((obj.name, actor_label(obj), f"Work on {obj.name}: New Animation, IK, poses, cues, export"))
     if not items:
         items.append(("NONE", "No Roots Found", "There are no objects in the scene"))
+    _target_items[:] = items
     return items
 
 

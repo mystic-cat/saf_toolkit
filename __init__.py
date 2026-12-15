@@ -1,7 +1,7 @@
 bl_info = {
     "name": "Stellar Scene Forge",
     "author": "Mystic_Cat",
-    "version": (2, 5, 28),
+    "version": (2, 5, 29),
     "blender": (3, 6, 0),
     "location": "View3D > Sidebar > Scene Forge",
     "description": "Author Starfield animations for OSF Animation: race rigs and VCO bodies, OSF-ready glTF clips.",
@@ -188,7 +188,8 @@ def register():
     )
     bpy.types.Scene.ssf_export_target = bpy.props.EnumProperty(
         name="Target Actor",
-        description="The top-level object of the actor to export (an object with no parent)",
+        description="The actor the tools work on: New Animation, IK, poses, cues and the export "
+                    "(the same Target on SF Model, SF Poses, SF Cues and SF Export)",
         items=utils.get_scene_root_objects
     )
     bpy.types.Scene.ssf_custom_export_path = bpy.props.StringProperty(

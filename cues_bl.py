@@ -169,6 +169,7 @@ class SSF_PT_Cues(bpy.types.Panel):
     def draw(self, context):
         layout = self.layout
         scene = context.scene
+        utils.draw_target(layout, context)
         box = layout.box()
         box.prop(scene, "ssf_cue_beat", text="Beat")
         if scene.ssf_cue_beat == 'OTHER':

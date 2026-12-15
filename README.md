@@ -224,6 +224,10 @@ Other points:
 - A part the file has no animation for is skipped, with a line saying so. An actor without one part shows its own animation then, or holds still.
 - It works with IK on or off: with IK on, each part looks as it does when that animation is on the rig.
 - Saving, Save/Export Set and Export OSF Clip stop it first, so they save and write what was there before you pressed Play.
+### The Target: which actor the tools work on
+
+New Animation, the IK, the pose tools, the cues and the export all work on one actor: the **Target**. The same Target field is on SF Model (top of the Animate box), SF Poses, SF Cues and SF Export. Change it on any tab and every tab follows. Each actor is listed with what it is, e.g. "Root (Grub)", "Root.001 (Heatleech)", "VCOFemale (VCO Female 3.1.3)". The IK box names the actor it works on, e.g. "IK Body Curve: Root.001 (Heatleech)". Models imported before 2.5.29 show their race instead (LarvaA, ParasiteA).
+
 ### IK Legs and Arms (pose by pulling)
 
 **Add IK Legs and Arms** (under New Animation) lets you pose a VCO body by pulling instead of turning every bone. It adds orange handles: one at each foot and hand, one in front of each knee and one behind each elbow, and picks **COM** (the hips) for you.

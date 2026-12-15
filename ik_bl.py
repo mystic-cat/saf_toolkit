@@ -287,6 +287,18 @@ def unregister_handlers():
 
 def draw_ik(layout, context):
     armature = ik_rig(context)
+    if armature is None:
+        layout.label(text="IK: pick a Target with a rig", icon='ERROR')
+        row = layout.row()
+        row.enabled = False
+        row.operator("scene_forge.ik_add", text="Add IK Legs and Arms", icon='CON_KINEMATIC')
+        return
+    top = armature
+    while top.parent is not None:
+        top = top.parent
+    who = utils.actor_label(top)
+    layout.label(text=f"{'IK Body Curve' if is_creature(armature) else 'IK Legs and Arms'}: {who}",
+                 icon='CON_SPLINEIK' if is_creature(armature) else 'CON_KINEMATIC')
     if is_creature(armature):
         if bodyrig.is_body(armature):
             row = layout.row(align=True)

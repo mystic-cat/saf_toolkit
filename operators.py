@@ -62,6 +62,7 @@ class SSF_OT_ImportModel(bpy.types.Operator):
         for obj in context.selected_objects:
             if obj.parent is None:
                 obj[utils.RACE_KEY] = f"{race}Race"
+                obj[utils.MODEL_KEY] = os.path.splitext(os.path.basename(filename))[0]
             if obj.type == 'ARMATURE':
                 obj.data.display_type = 'OCTAHEDRAL'
                 obj.show_in_front = True
