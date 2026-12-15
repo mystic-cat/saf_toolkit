@@ -236,10 +236,10 @@ def main():
     her_name = her.name if her is not None else ""
     her0 = her_state()
     check("the Terrormorph is known: hind legs, arms and spider legs",
-          ik.rig_set(tm) and ik.rig_set(tm)[0] == "terrormorph" and len(ik.limbs_of(tm)) == 6,
+          ik.rig_set(tm) and ik.rig_set(tm)[0] == "terrormorph" and len([l for l in ik.limbs_of(tm) if l[0] != "C"]) == 6,
           [l[4] for l in ik.limbs_of(tm)])
     check("Quadruped A (Sirens) is known: front and back legs",
-          ik.rig_set(qa) and ik.rig_set(qa)[0] == "quadruped" and len(ik.limbs_of(qa)) == 4,
+          ik.rig_set(qa) and ik.rig_set(qa)[0] == "quadruped" and len([l for l in ik.limbs_of(qa) if l[0] != "C"]) == 4,
           [l[4] for l in ik.limbs_of(qa)])
     acts = {"tm": pose_and_key(tm_top, tm, "terror_takedown_1_start_x", 0),
             "qa": pose_and_key(qa_top, qa, "anky_nurse_1_loop_x", 1)}
@@ -284,7 +284,7 @@ def main():
     for key, (top, rig, label) in rigs.items():
         target(top, rig)
         pb = rig.pose.bones
-        legs = ik.limbs_of(rig)
+        legs = [l for l in ik.limbs_of(rig) if l[0] != "C"]  # the legs (the head rides on the chest)
         scene.frame_set(30)
         tips = {l[1]: pb[l[1]].head.copy() for l in legs}
         lengths = {n: (pb[n].tail - pb[n].head).length for l in legs for n in l[2]}

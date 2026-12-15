@@ -70,6 +70,14 @@ QUADRUPED = (
     ("L", "L_BackAnkle", ("L_BackFemur", "L_BackTibia"), 0, "left back leg", "BackFoot", "BackKnee"),
     ("R", "R_BackAnkle", ("R_BackFemur", "R_BackTibia"), 0, "right back leg", "BackFoot", "BackKnee"),
 )
+# Head and neck (2.5.33): the neck bends like a leg towards a Head handle (on the head) with a
+# neck-bend handle (in front of the neck), both riding on the chest, so bending the spine carries
+# the head; R on the Head handle turns only the head. Side "C" marks it.
+NECKS = {
+    "human": (("C", "C_Head", ("C_Neck", "C_Neck1"), 0, "neck and head", "Head", "Neck"),),
+    "terrormorph": (("C", "C_Head", ("C_Neck1", "C_Neck2", "C_Neck3"), 0, "neck and head", "Head", "Neck"),),
+    "quadruped": (("C", "C_Head1", ("C_Neck1", "C_Neck2"), 0, "neck and head", "Head", "Neck"),),
+}
 # kind, plain name, limbs, the hips bone (G on it moves the body over the planted feet), the
 # handles that ride on the hips (VCO's hands), the other body bone to pick with the hips.
 RIG_SETS = (
@@ -137,13 +145,31 @@ def hips_of(armature):
     return entry[3] if entry else HIPS
 
 
-def limbs_of(armature):
-    """The limbs this rig has every bone of."""
+def wanted_limbs(armature):
+    """Every limb (and the neck) IK puts handles on for this rig."""
     entry = rig_set(armature)
-    if entry is not None:
-        return list(entry[2])
     names = armature.data.bones
-    return [l for l in LIMBS if _has(names, l)]
+    if entry is None:
+        return [l for l in LIMBS if _has(names, l)]
+    return list(entry[2]) + [l for l in NECKS.get(entry[0], ()) if _has(names, l)]
+
+
+def limbs_of(armature):
+    """The limbs the IK works on: with the IK on, those that have their handles (IK added before
+    2.5.33 has no head and neck handles); without it, every one it would add."""
+    wanted = wanted_limbs(armature)
+    if not has_controls(armature):
+        return wanted
+    bones = armature.data.bones
+    return [l for l in wanted if target_name(l) in bones]
+
+
+def missing_limbs(armature):
+    """With the IK on: the limbs (the neck, on IK from before 2.5.33) that have no handles yet."""
+    if not has_controls(armature):
+        return []
+    bones = armature.data.bones
+    return [l for l in wanted_limbs(armature) if target_name(l) not in bones]
 
 
 def knee_of(limb):
@@ -203,7 +229,7 @@ def rest_directions(armature):
     """The rig's forward and up in pose space at rest (from the toes and COM)."""
     b = armature.data.bones
     if is_legged_creature(armature):
-        tips = [b[l[1]].head_local for l in limbs_of(armature)]
+        tips = [b[l[1]].head_local for l in limbs_of(armature) if l[0] != "C"]
         up = b[hips_of(armature)].head_local - sum(tips, Vector()) / len(tips)
         up.normalize()
         front = next((x for x in ("C_Neck1", "C_spine5", "C_spine2") if x in b), None)
@@ -287,7 +313,9 @@ def _make_bones(context, armature, limbs):
             t = eb.new(target_name(limb))
             t.head, t.tail, t.roll = tip.head.copy(), tip.tail.copy(), tip.roll
             t.length = max(0.12, size * 0.18)
-            if limb[5] in ride:
+            if limb[0] == "C":
+                t.parent = games[0].parent  # the head rides with the chest
+            elif limb[5] in ride:
                 t.parent = eb[hips]  # the hands ride with the body; the feet stay on the floor
             p = eb.new(pole_name(limb))
             _pole_rest(p, t, eb[knee_of(limb)])
@@ -546,6 +574,8 @@ def _add_controls(context, armature):
         report["others"] = key_missing(context, armature)
         return report
     if has_controls(armature):
+        if missing_limbs(armature):
+            return _add_missing(context, armature)
         raise IkProblem(f"{armature.name} already has IK Legs and Arms.")
     scene = context.scene
     limbs = limbs_of(armature)
@@ -620,7 +650,68 @@ def _add_controls(context, armature):
             "defaulted": defaulted, "pole_angles": angles}
 
 
-def match_pose(context, armature, basis, key_frame=None):
+def _add_missing(context, armature):
+    """IK made before 2.5.33 gets its head and neck handles: placed and keyed on every keyed frame
+    of every animation of the rig that keys the handles, from that frame's own neck and head
+    (the limbs' handles are not touched), so nothing moves on any keyed frame."""
+    scene = context.scene
+    limbs = missing_limbs(armature)
+    cur = scene.frame_current
+    action = _action(armature)
+    pb = armature.pose.bones
+    names = [n for l in limbs for n in (*l[2], l[1])]
+    rest_dirs = rest_directions(armature)
+    _update(context)
+    edited = action is not None and bool(keyed_frames(action)) and unkeyed_edits(armature, action, cur)
+    want_now = {n: pb[n].matrix.copy() for n in names}
+    basis = {p.name: p.matrix_basis.copy() for p in pb}
+    _make_bones(context, armature, limbs)
+    for n, m in basis.items():
+        pb[n].matrix_basis = m
+    _update(context)
+    side_local = {}
+    for limb in limbs:
+        side, _d = _bend_side(armature, limb, rest_dirs)
+        side_local[limb] = pb[limb[2][0]].matrix.to_3x3().inverted() @ side
+    _place(context, armature, limbs, side_local, rest_dirs)
+    for limb in limbs:
+        ik = _constrain(armature, limb)
+        _fit_pole_angle(context, armature, limb, ik, want_now)
+    add_scale_drivers(armature)
+    _fit_riders(context, armature, limbs, want_now)
+    actions = ([action] if action is not None else []) + [
+        a for a in own_actions(context, armature) if a is not action and has_handle_keys(a)]
+    keep_frame = (scene.frame_current, scene.frame_subframe)
+    worst, others = (0.0, 0.0), []
+    for act in actions:
+        armature.animation_data.action = act
+        frames = keyed_frames(act)
+        for f in frames:
+            scene.frame_set(f)
+            mute(armature, True)
+            _update(context)
+            plain = {p.name: p.matrix_basis.copy() for p in pb if not is_control(p.name)}
+            mute(armature, False)
+            worst = _most(worst, match_pose(context, armature, plain, key_frame=f, only=limbs))
+        if act is not action:
+            others.append((act.name, len(frames), worst))
+    if action is not None:
+        armature.animation_data.action = action
+    scene.frame_set(keep_frame[0], subframe=keep_frame[1])
+    for n, m in basis.items():   # the pose as he left it, unkeyed moves of the limb handles too
+        pb[n].matrix_basis = m
+    _update(context)
+    if edited:  # posed, not keyed: the neck and head as he sees them, every handle keyed there
+        match_pose(context, armature, {n: m for n, m in basis.items() if not is_control(n)}, only=limbs)
+        key_controls_now(armature, cur)
+    _update(context)
+    now = _deviation(armature, want_now, names)
+    return {"added": [l[4] for l in limbs], "limbs": [l[4] for l in limbs], "keyed": len(keyed_frames(action)) if action else 0,
+            "keyed_current": edited, "move_m": max(worst[0], now[0]), "turn_deg": max(worst[1], now[1]),
+            "between": None, "defaulted": [], "pole_angles": {}, "others": others}
+
+
+def match_pose(context, armature, basis, key_frame=None, only=None):
     """With the controls on: show `basis` ({game bone: matrix_basis}, the plain local pose) by
     placing the handles, helper chain and riders so every game bone sits where that plain
     pose puts it. Keyed on key_frame if given (only that frame is touched). Returns the
@@ -629,8 +720,10 @@ def match_pose(context, armature, basis, key_frame=None):
     if bodyrig.is_body(armature):
         return bodyrig.match_pose(context, armature, basis, key_frame=key_frame)
     pb = armature.pose.bones
-    limbs = limbs_of(armature)
+    limbs = list(only) if only else limbs_of(armature)
     names = [p.name for p in pb if not is_control(p.name)]
+    if only:
+        names = [n for l in limbs for n in (*l[2], l[1])]
     rest_dirs = rest_directions(armature)
     mute(armature, True)
     for n, m in basis.items():

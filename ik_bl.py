@@ -99,14 +99,27 @@ class SSF_OT_IkAdd(bpy.types.Operator):
             self.report({'WARNING'}, str(err))
             return {'CANCELLED'}
         grab_hips(context, armature)
+        if "added" in report:
+            notes = [f"orange Head handle (on the head) and Neck handle (in front of the neck) on {armature.name}; "
+                     "G on Head moves the head and the neck bends to follow, R on Head turns the head"]
+            if report["keyed"] or report["others"]:
+                notes.append(f"keyed on every keyed frame of '{ikrig._action(armature).name if ikrig._action(armature) else ''}'"
+                             + (f" and of {len(report['others'])} other animation(s) of this rig "
+                                f"({', '.join(n for n, _k, _w in report['others'])})" if report["others"] else ""))
+            notes.append(f"largest change {report['move_m'] * 1000:.3f} mm, {report['turn_deg']:.3f} degrees; "
+                         "the legs and arms are not touched")
+            self.report({'INFO'}, "Head and neck IK on: " + "; ".join(notes))
+            return {'FINISHED'}
         if "segments" in report:
             return self._creature(context, armature, report)
         if ikrig.is_legged_creature(armature):
-            legs = ikrig.limbs_of(armature)
-            notes = [f"handles on the {len(legs)} feet of {armature.name} ({', '.join(l[4] for l in legs)}); "
+            legs = [l for l in ikrig.limbs_of(armature) if l[0] != "C"]
+            head = ", and the head" if any(l[0] == "C" for l in ikrig.limbs_of(armature)) else ""
+            notes = [f"handles on the {len(legs)} feet of {armature.name} ({', '.join(l[4] for l in legs)}{head}); "
                      f"{hips_label(armature)} are picked: press G to move the body, the feet stay put"]
         else:
-            notes = [f"handles on both feet and hands of {armature.name}; COM (the hips) is picked: press G to move it"]
+            head = " and the head" if any(l[0] == "C" for l in ikrig.limbs_of(armature)) else ""
+            notes = [f"handles on both feet and hands{head} of {armature.name}; COM (the hips) is picked: press G to move it"]
         if armature.pose.use_auto_ik:
             armature.pose.use_auto_ik = False  # it would turn the handles' parents while you drag
             notes.append("Auto IK switched off (the handles do its job)")
@@ -381,12 +394,16 @@ def draw_ik(layout, context):
         row.operator("scene_forge.ik_remove", text="Remove IK Legs and Arms", icon='X')
         layout.prop(context.scene, "ssf_ik_keep_between")
         unkeyed_line(layout, armature)
+        if ikrig.missing_limbs(armature):
+            layout.operator("scene_forge.ik_add", text="Add Head and Neck IK", icon='CON_KINEMATIC')
         if legged:
             layout.label(text="Pick Hips, G down: the legs bend, the feet stay. C_hips alone: the rear.", icon='INFO')
             layout.label(text="Orange handles: each foot and its knee. R on a foot turns only the foot.", icon='INFO')
         else:
             layout.label(text="Pull COM down: knees bend. Orange handles: feet, hands, knees, elbows.", icon='INFO')
             layout.label(text="Turn a hand or foot: pick its handle, press R. The arm or leg stays.", icon='INFO')
+        if any(l[0] == "C" for l in ikrig.limbs_of(armature)):
+            layout.label(text="Head handle: G moves the head (the neck follows), R turns it.", icon='INFO')
         note = armature.get(NOTE_KEY)
         if note:
             layout.label(text=note, icon='CHECKMARK' if note.startswith("IK updated") else 'ERROR')

@@ -294,6 +294,15 @@ With the IK on, the pose you see lives in the handles. 2.5.30 makes sure the han
 - If any keyed frame of the animation on the rig has a handle without a key, the IK box says **"IK handles are not keyed: your pose is not saved"** and lists the frames. **Key the IK Handles as Shown** keys them on every keyed frame, as the 3D view shows each one now.
 - Remove IK on one rig only takes that rig's handle keys out of that rig's animations. Up to 2.5.29, Remove on one rig, e.g. the grub, deleted every rig's handle keys in the whole file.
 
+#### Head and neck (2.5.33)
+
+Add IK Legs and Arms also puts two orange handles on the head and neck: **Head** sits on the head and **Neck** in front of the neck. Both ride on the chest, so bending the spine or moving COM carries the head along.
+- **G on Head** moves the head. The neck bones (C_Neck and C_Neck1) bend together to follow, and C_Neck_Twist rides on C_Neck.
+- **R on Head** turns only the head.
+- **G on Neck** chooses which way the neck bends.
+- **IK added before 2.5.33:** the IK box shows **Add Head and Neck IK**. It adds the two handles and keys them on every keyed frame of every animation of the rig, from that frame's own neck and head. Nothing moves, and the leg and arm handle keys are not touched.
+- The Terrormorph (C_Neck1 to C_Neck3, then C_Head) and Quadruped A and C (C_Neck1 and C_Neck2, then C_Head1) get the same two handles. The jaw and tail are posed directly, as before.
+
 ### IK Legs on the Terrormorph and Quadruped A (2.5.32)
 
 **Add IK Legs and Arms** works on these creatures too. Every leg gets an orange foot handle and a knee handle, and every handle stays where it is when the body moves, so all the feet stay planted.
