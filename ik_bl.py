@@ -83,6 +83,10 @@ def _others_note(report):
             f"({worst * 1000:.2f} mm): switch animations freely with the IK on"]
 
 
+FINGER_NOTE = ("orange handles on the tips of the face fingers and one Face Fingers handle in front of the "
+               "face: Pick Face Fingers, G and R move and turn all of them, S spreads or closes them")
+
+
 class SSF_OT_IkAdd(bpy.types.Operator):
     """Let you pose by pulling: grab COM (the hips) and move it down and the knees bend while the feet stay put; grab a foot or hand handle (orange) and the leg or arm follows. On a Xenogrub or the Heatleech: orange Body, Head and Tail handles bend the body along a curve. Nothing moves when you add it; the clip export still writes plain game keys"""
     bl_idname = "scene_forge.ik_add"
@@ -101,9 +105,13 @@ class SSF_OT_IkAdd(bpy.types.Operator):
         grab_hips(context, armature)
         if "added" in report:
             notes = []
-            if any(a != "whole body" for a in report["added"]):
+            words = {l[4]: l for l in ikrig.wanted_limbs(armature)}
+            added = [words[a] for a in report["added"] if a in words]
+            if any(l[0] == "C" for l in added):
                 notes.append(f"orange Head handle (on the head) and Neck handle (in front of the neck) on {armature.name}; "
                              "G on Head moves the head and the neck bends to follow, R on Head turns the head")
+            if any(ikrig.is_face(l) for l in added):
+                notes.append(f"{FINGER_NOTE} on {armature.name}")
             if "whole body" in report["added"]:
                 notes.append(f"orange Body handle on the ground under the hips of {armature.name}: Pick Body, G moves "
                              "the whole actor, R turns it in place")
@@ -118,8 +126,10 @@ class SSF_OT_IkAdd(bpy.types.Operator):
         if "segments" in report:
             return self._creature(context, armature, report)
         if ikrig.is_legged_creature(armature):
-            legs = [l for l in ikrig.limbs_of(armature) if l[0] != "C"]
+            legs = [l for l in ikrig.limbs_of(armature) if ikrig.is_leg(l)]
             head = ", and the head" if any(l[0] == "C" for l in ikrig.limbs_of(armature)) else ""
+            fingers = sum(1 for l in ikrig.limbs_of(armature) if ikrig.is_face(l))
+            head += f", and the tips of the {fingers} face fingers" if fingers else ""
             notes = [f"handles on the {len(legs)} feet of {armature.name} ({', '.join(l[4] for l in legs)}{head}); "
                      f"{hips_label(armature)} are picked: press G to move the body, the feet stay put"]
         else:
@@ -271,20 +281,28 @@ class SSF_OT_IkGrabHips(bpy.types.Operator):
     bl_options = {'REGISTER', 'UNDO'}
     body: bpy.props.BoolProperty(default=False, options={'SKIP_SAVE'},
                                  description="Pick the Body handle (the whole actor) instead of the hips")
+    fingers: bpy.props.BoolProperty(default=False, options={'SKIP_SAVE'},
+                                    description="Pick the Face Fingers handle (every face finger) instead of the hips")
 
     def execute(self, context):
         armature = ik_rig(context)
         if armature is None:
             self.report({'WARNING'}, "Pick an actor with a rig as the Target first.")
             return {'CANCELLED'}
+        pick = None
         if self.body and ikrig.has_limb_body(armature):
+            pick = (ikrig.BODY, f"Body picked on {armature.name}: G moves all of it, R turns it in place.")
+        elif self.fingers and ikrig.has_fingers(armature):
+            pick = (ikrig.FINGERS, f"Face Fingers picked on {armature.name}: G and R move and turn every face "
+                                   "finger, S spreads or closes them.")
+        if pick:
             grab_hips(context, armature)
             for bone in armature.data.bones:
                 bone.select = bone.select_head = bone.select_tail = False
-            b = armature.data.bones[ikrig.BODY]
+            b = armature.data.bones[pick[0]]
             b.select = True
             armature.data.bones.active = b
-            self.report({'INFO'}, f"Body picked on {armature.name}: G moves all of it, R turns it in place.")
+            self.report({'INFO'}, pick[1])
             return {'FINISHED'}
         grab_hips(context, armature)
         what = hips_label(armature)
@@ -409,10 +427,14 @@ def draw_ik(layout, context):
         row.operator("scene_forge.ik_grab_hips", text="Pick Hips" if legged else "Pick Hips (COM)", icon='BONE_DATA')
         if ikrig.has_limb_body(armature):
             row.operator("scene_forge.ik_grab_hips", text="Pick Body", icon='OBJECT_ORIGIN').body = True
+        if ikrig.has_fingers(armature):
+            layout.operator("scene_forge.ik_grab_hips", text="Pick Face Fingers", icon='HAND').fingers = True
         layout.operator("scene_forge.ik_remove", text="Remove IK Legs and Arms", icon='X')
         layout.prop(context.scene, "ssf_ik_keep_between")
         unkeyed_line(layout, armature)
-        missing = (["Head and Neck IK"] if ikrig.missing_limbs(armature) else []) + (
+        gone = ikrig.missing_limbs(armature)
+        missing = (["Head and Neck IK"] if any(l[0] == "C" for l in gone) else []) + (
+            ["Face Finger IK"] if any(ikrig.is_face(l) for l in gone) else []) + (
             ["Body Handle"] if ikrig.missing_body(armature) else [])
         if missing:
             layout.operator("scene_forge.ik_add", text="Add " + " and ".join(missing), icon='CON_KINEMATIC')
@@ -426,6 +448,8 @@ def draw_ik(layout, context):
             layout.label(text="Turn a hand or foot: pick its handle, press R. The arm or leg stays.", icon='INFO')
         if any(l[0] == "C" for l in ikrig.limbs_of(armature)):
             layout.label(text="Head handle: G moves the head (the neck follows), R turns it.", icon='INFO')
+        if ikrig.has_fingers(armature):
+            layout.label(text="Face Fingers: G, R move all; S spreads. A tip handle bends its finger.", icon='INFO')
         note = armature.get(NOTE_KEY)
         if note:
             layout.label(text=note, icon='CHECKMARK' if note.startswith("IK updated") else 'ERROR')

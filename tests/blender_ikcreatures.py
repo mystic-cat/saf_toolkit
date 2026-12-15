@@ -236,10 +236,10 @@ def main():
     her_name = her.name if her is not None else ""
     her0 = her_state()
     check("the Terrormorph is known: hind legs, arms and spider legs",
-          ik.rig_set(tm) and ik.rig_set(tm)[0] == "terrormorph" and len([l for l in ik.limbs_of(tm) if l[0] != "C"]) == 6,
+          ik.rig_set(tm) and ik.rig_set(tm)[0] == "terrormorph" and len([l for l in ik.limbs_of(tm) if ik.is_leg(l)]) == 6,
           [l[4] for l in ik.limbs_of(tm)])
     check("Quadruped A (Sirens) is known: front and back legs",
-          ik.rig_set(qa) and ik.rig_set(qa)[0] == "quadruped" and len([l for l in ik.limbs_of(qa) if l[0] != "C"]) == 4,
+          ik.rig_set(qa) and ik.rig_set(qa)[0] == "quadruped" and len([l for l in ik.limbs_of(qa) if ik.is_leg(l)]) == 4,
           [l[4] for l in ik.limbs_of(qa)])
     acts = {"tm": pose_and_key(tm_top, tm, "terror_takedown_1_start_x", 0),
             "qa": pose_and_key(qa_top, qa, "anky_nurse_1_loop_x", 1)}
@@ -263,8 +263,9 @@ def main():
         legs = ik.limbs_of(rig)
         handles = ik.handle_names(rig)
         check(f"{label}: Add IK Legs and Arms runs, a foot and a knee handle per leg",
-              r == {'FINISHED'} and len([h for h in handles if h != ik.BODY]) == 2 * len(legs) and ik.BODY in handles
-              and all(ik.target_name(l) in handles and ik.pole_name(l) in handles for l in legs), sorted(handles))
+              r == {'FINISHED'} and ik.BODY in handles
+              and len([h for h in handles if h not in (ik.BODY, ik.FINGERS)]) == 2 * len(legs) - sum(ik.is_face(l) for l in legs)
+              and all(ik.target_name(l) in handles and (ik.is_face(l) or ik.pole_name(l) in handles) for l in legs), sorted(handles))
         worst = (0.0, 0.0)
         for f in (1, 20):
             scene.frame_set(f)
@@ -284,7 +285,7 @@ def main():
     for key, (top, rig, label) in rigs.items():
         target(top, rig)
         pb = rig.pose.bones
-        legs = [l for l in ik.limbs_of(rig) if l[0] != "C"]  # the legs (the head rides on the chest)
+        legs = [l for l in ik.limbs_of(rig) if ik.is_leg(l)]  # the legs (the head rides on the chest)
         scene.frame_set(30)
         tips = {l[1]: pb[l[1]].head.copy() for l in legs}
         lengths = {n: (pb[n].tail - pb[n].head).length for l in legs for n in l[2]}

@@ -86,6 +86,23 @@ NECKS = {
     "terrormorph": (("C", "C_Head", ("C_Neck1", "C_Neck2", "C_Neck3"), 0, "neck and head", "Head", "Neck"),),
     "quadruped": (("C", "C_Head1", ("C_Neck1", "C_Neck2"), 0, "neck and head", "Head", "Neck"),),
 }
+# The Terrormorph's face fingers (2.5.37): seven fingers on the head (A, B, C right; A, B left on
+# C_Head; D left and right on the jaw, each on its DBase bone), four bones each. Each finger's first
+# three bones bend towards a handle on its tip, like a leg (its bend handle is hidden: the face
+# would be full of handles); R on a tip handle turns the tip. Every tip handle hangs on one Face
+# Fingers handle in front of the face: G and R on it move and turn all seven, S spreads or closes
+# them. The jaw fingers' handles hang on a hidden twin of it that rides the jaw, so they open with
+# the mouth. Side L or R; the target word starts "FaceFinger".
+FACE_PREFIX = "FaceFinger"
+FINGERS = CONTROL_PREFIX + "FaceFingers"
+FINGERS_JAW = CONTROL_PREFIX + "jaw_FaceFingers"
+CONSTRAINT_FINGERS = "SSF IK fingers"
+FACE_FINGERS = {
+    "terrormorph": ("C_Head", "C_Jaw", tuple(
+        (side, f"{side}_faceFinger{f}4", tuple(f"{side}_faceFinger{f}{i}" for i in (1, 2, 3)), 0,
+         f"{'left' if side == 'L' else 'right'} face finger {f}", f"{FACE_PREFIX}{f}", f"{FACE_PREFIX}{f}Bend")
+        for side in ("R", "L") for f in "ABCD")),
+}
 # kind, plain name, limbs, the hips bone (G on it moves the body over the planted feet), the
 # handles that ride on the hips (VCO's hands), the other body bone to pick with the hips.
 RIG_SETS = (
@@ -153,13 +170,40 @@ def hips_of(armature):
     return entry[3] if entry else HIPS
 
 
+def is_face(limb):
+    """A face finger (2.5.37), not a leg, arm or the neck."""
+    return limb[5].startswith(FACE_PREFIX)
+
+
+def is_leg(limb):
+    """A leg or arm (not the neck and head, not a face finger)."""
+    return limb[0] != "C" and not is_face(limb)
+
+
+def face_fingers(armature):
+    """(head bone, jaw bone, the face fingers this rig has) or None."""
+    entry = rig_set(armature)
+    spec = FACE_FINGERS.get(entry[0]) if entry else None
+    if spec is None:
+        return None
+    names = armature.data.bones
+    fingers = tuple(l for l in spec[2] if _has(names, l))
+    return (spec[0], spec[1], fingers) if fingers and spec[0] in names else None
+
+
+def has_fingers(armature):
+    return armature is not None and armature.type == 'ARMATURE' and FINGERS in armature.data.bones
+
+
 def wanted_limbs(armature):
-    """Every limb (and the neck) IK puts handles on for this rig."""
+    """Every limb (the neck, the face fingers) IK puts handles on for this rig."""
     entry = rig_set(armature)
     names = armature.data.bones
     if entry is None:
         return [l for l in LIMBS if _has(names, l)]
-    return list(entry[2]) + [l for l in NECKS.get(entry[0], ()) if _has(names, l)]
+    face = face_fingers(armature)
+    return (list(entry[2]) + [l for l in NECKS.get(entry[0], ()) if _has(names, l)]
+            + (list(face[2]) if face else []))
 
 
 def limbs_of(armature):
@@ -258,7 +302,7 @@ def rest_directions(armature):
     """The rig's forward and up in pose space at rest (from the toes and COM)."""
     b = armature.data.bones
     if is_legged_creature(armature):
-        tips = [b[l[1]].head_local for l in limbs_of(armature) if l[0] != "C"]
+        tips = [b[l[1]].head_local for l in limbs_of(armature) if is_leg(l)]
         up = b[hips_of(armature)].head_local - sum(tips, Vector()) / len(tips)
         up.normalize()
         front = next((x for x in ("C_Neck1", "C_spine5", "C_spine2") if x in b), None)
@@ -335,6 +379,26 @@ def _make_bones(context, armature, limbs):
         entry = rig_set(armature)
         ride = entry[4] if entry else ("Hand",)
         hips = hips_of(armature)
+        face = face_fingers(armature)
+        on_jaw = set()
+        if face and any(is_face(l) for l in limbs):
+            head_bone, jaw_bone, fingers = face
+            for l in fingers:
+                if jaw_bone in eb and any(a.name == jaw_bone for a in eb[l[2][0]].parent_recursive):
+                    on_jaw.add(l)
+            if FINGERS not in eb:
+                tips = [eb[l[1]].head for l in fingers]
+                centre = sum(tips, Vector()) / len(tips)
+                out = centre - eb[head_bone].head
+                if out.length < 1e-6:
+                    out = Vector((0.0, 0.0, 1.0))
+                size = max(0.05, 0.5 * sum(_limb_length(armature, l) for l in fingers) / len(fingers))
+                for name, parent in ((FINGERS, head_bone), (FINGERS_JAW, jaw_bone if jaw_bone in eb else head_bone)):
+                    g = eb.new(name)
+                    g.head, g.tail = centre.copy(), centre + out.normalized() * size
+                    g.parent = eb[parent]
+                    g.use_deform = False
+                    g.layers = layers
         for limb in limbs:
             games = [eb[n] for n in limb[2]]
             tip = eb[limb[1]]
@@ -342,7 +406,10 @@ def _make_bones(context, armature, limbs):
             t = eb.new(target_name(limb))
             t.head, t.tail, t.roll = tip.head.copy(), tip.tail.copy(), tip.roll
             t.length = max(0.12, size * 0.18)
-            if limb[0] == "C":
+            if is_face(limb):
+                t.length = max(0.03, size * 0.2)
+                t.parent = eb[FINGERS_JAW if limb in on_jaw else FINGERS]  # all seven move with Face Fingers
+            elif limb[0] == "C":
                 t.parent = games[0].parent  # the head rides with the chest
             elif limb[5] in ride:
                 t.parent = eb[hips]  # the hands ride with the body; the feet stay on the floor
@@ -383,6 +450,22 @@ def _make_bones(context, armature, limbs):
             pbone.bone_group = group
             pbone.rotation_mode = 'QUATERNION'
             pbone.bone.show_wire = True
+        if is_face(limb):
+            armature.data.bones[pole_name(limb)].hide = True   # the bend handles stay out of the face
+    if any(is_face(l) for l in limbs):
+        pb = armature.pose.bones
+        for name in (FINGERS, FINGERS_JAW):
+            pb[name].rotation_mode = 'QUATERNION'
+        pb[FINGERS].bone_group = group
+        pb[FINGERS].bone.show_wire = True
+        jaw = pb[FINGERS_JAW]
+        jaw.bone.hide = True
+        if not any(c.name == CONSTRAINT_FINGERS for c in jaw.constraints):
+            c = jaw.constraints.new('COPY_TRANSFORMS')   # the jaw twin does what Face Fingers does
+            c.name = CONSTRAINT_FINGERS
+            c.target, c.subtarget = armature, FINGERS
+            c.target_space = c.owner_space = 'LOCAL'
+
 
 
 def _pole_rest(pole, target, mid):
@@ -470,6 +553,7 @@ def _place(context, armature, limbs, side_local, rest_dirs, key_frame=None):
                 pb[name].keyframe_insert("rotation_quaternion", frame=key_frame, group=name)
             pb[chain_name(limb, 0)].keyframe_insert("location", frame=key_frame, group=chain_name(limb, 0))
         key_body(armature, key_frame)
+        key_fingers(armature, key_frame)
 
 
 def key_body(armature, frame):
@@ -480,6 +564,14 @@ def key_body(armature, frame):
         p.keyframe_insert("rotation_quaternion", frame=frame, group=BODY)
 
 
+def key_fingers(armature, frame):
+    """Key the Face Fingers handle where it stands (it is his, like Body)."""
+    if has_fingers(armature):
+        p = armature.pose.bones[FINGERS]
+        for prop in ("location", "rotation_quaternion", "scale"):
+            p.keyframe_insert(prop, frame=frame, group=FINGERS)
+
+
 def _body_rest(armature):
     """Where the Body handle goes (armature space): on the ground under the hips, standing up."""
     mw = armature.matrix_world
@@ -487,7 +579,7 @@ def _body_rest(armature):
     bones = armature.data.bones
     hips = mw @ bones[hips_of(armature)].head_local
     feet = [mw @ bones[l[1]].head_local for l in limbs_of(armature)
-            if l[0] != "C" and l[5] not in (rig_set(armature) or (0, 0, 0, 0, ("Hand",)))[4]]
+            if is_leg(l) and l[5] not in (rig_set(armature) or (0, 0, 0, 0, ("Hand",)))[4]]
     ground = min((f.z for f in feet), default=hips.z - 0.9)
     base = Vector((hips.x, hips.y, ground))
     size = max((hips.z - ground) * 0.35, 0.1)
@@ -1518,6 +1610,8 @@ def _key_action(context, armature, action):
     armature.animation_data.action = action
     if has_limb_body(armature) and not any(fc.data_path.startswith(f'pose.bones["{BODY}"]') for fc in action.fcurves):
         pb[BODY].matrix_basis = Matrix()   # an animation that never keyed Body: Body at rest
+    if has_fingers(armature) and not any(fc.data_path.startswith(f'pose.bones["{FINGERS}"]') for fc in action.fcurves):
+        pb[FINGERS].matrix_basis = Matrix()
     try:
         for f in frames:
             scene.frame_set(f)

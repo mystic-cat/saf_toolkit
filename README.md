@@ -294,6 +294,17 @@ With the IK on, the pose you see lives in the handles. 2.5.30 makes sure the han
 - If any keyed frame of the animation on the rig has a handle without a key, the IK box says **"IK handles are not keyed: your pose is not saved"** and lists the frames. **Key the IK Handles as Shown** keys them on every keyed frame, as the 3D view shows each one now.
 - Remove IK on one rig only takes that rig's handle keys out of that rig's animations. Up to 2.5.29, Remove on one rig, e.g. the grub, deleted every rig's handle keys in the whole file.
 
+#### Terrormorph face fingers (2.5.37)
+
+Add IK Legs and Arms on a Terrormorph (Base, Anomaly and Plated) also puts IK on its seven face fingers:
+- **The fingers:** right A, B and C and left A and B on C_Head; left and right D on the jaw. Each has four bones.
+- **Tip handles:** each finger tip gets an orange handle. G on a tip handle bends its finger to it, and R turns the tip. The bend handles are hidden to keep the face readable.
+- **Face Fingers handle:** **Pick Face Fingers** picks one Face Fingers handle in front of the face. G and R move and turn all seven tip handles, and S spreads or closes them.
+- **What carries them:** the head carries all seven; the jaw carries its two (they open with the mouth); the Body handle carries everything.
+- The two jaw fingers take the Face Fingers move as the jaw sees it. With the mouth open, their move follows the jaw's angle.
+- Keyed with the body, covered by the not-keyed warning, baked into plain keys on export, and taken off by Remove, like the other handles.
+- **IK added before 2.5.37:** the IK box shows **Add Face Finger IK**. It keys the finger handles on every keyed frame of every animation of the rig, and nothing moves.
+
 #### Whole-body handle (2.5.36)
 
 Add IK Legs and Arms puts an orange **Body** handle on the ground under the hips. It works on her, the Terrormorph, Quadruped A and C (Sirens), and every rig that gets IK Legs.
