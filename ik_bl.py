@@ -100,15 +100,20 @@ class SSF_OT_IkAdd(bpy.types.Operator):
             return {'CANCELLED'}
         grab_hips(context, armature)
         if "added" in report:
-            notes = [f"orange Head handle (on the head) and Neck handle (in front of the neck) on {armature.name}; "
-                     "G on Head moves the head and the neck bends to follow, R on Head turns the head"]
+            notes = []
+            if any(a != "whole body" for a in report["added"]):
+                notes.append(f"orange Head handle (on the head) and Neck handle (in front of the neck) on {armature.name}; "
+                             "G on Head moves the head and the neck bends to follow, R on Head turns the head")
+            if "whole body" in report["added"]:
+                notes.append(f"orange Body handle on the ground under the hips of {armature.name}: Pick Body, G moves "
+                             "the whole actor, R turns it in place")
             if report["keyed"] or report["others"]:
                 notes.append(f"keyed on every keyed frame of '{ikrig._action(armature).name if ikrig._action(armature) else ''}'"
                              + (f" and of {len(report['others'])} other animation(s) of this rig "
                                 f"({', '.join(n for n, _k, _w in report['others'])})" if report["others"] else ""))
             notes.append(f"largest change {report['move_m'] * 1000:.3f} mm, {report['turn_deg']:.3f} degrees; "
                          "the legs and arms are not touched")
-            self.report({'INFO'}, "Head and neck IK on: " + "; ".join(notes))
+            self.report({'INFO'}, "Added: " + "; ".join(notes))
             return {'FINISHED'}
         if "segments" in report:
             return self._creature(context, armature, report)
@@ -264,12 +269,23 @@ class SSF_OT_IkGrabHips(bpy.types.Operator):
     bl_idname = "scene_forge.ik_grab_hips"
     bl_label = "Pick the Hips"
     bl_options = {'REGISTER', 'UNDO'}
+    body: bpy.props.BoolProperty(default=False, options={'SKIP_SAVE'},
+                                 description="Pick the Body handle (the whole actor) instead of the hips")
 
     def execute(self, context):
         armature = ik_rig(context)
         if armature is None:
             self.report({'WARNING'}, "Pick an actor with a rig as the Target first.")
             return {'CANCELLED'}
+        if self.body and ikrig.has_limb_body(armature):
+            grab_hips(context, armature)
+            for bone in armature.data.bones:
+                bone.select = bone.select_head = bone.select_tail = False
+            b = armature.data.bones[ikrig.BODY]
+            b.select = True
+            armature.data.bones.active = b
+            self.report({'INFO'}, f"Body picked on {armature.name}: G moves all of it, R turns it in place.")
+            return {'FINISHED'}
         grab_hips(context, armature)
         what = hips_label(armature)
         self.report({'INFO'}, f"{what} picked on {armature.name}: press G, move the mouse, click to drop.")
@@ -391,11 +407,17 @@ def draw_ik(layout, context):
     if ikrig.has_controls(armature):
         row = layout.row(align=True)
         row.operator("scene_forge.ik_grab_hips", text="Pick Hips" if legged else "Pick Hips (COM)", icon='BONE_DATA')
-        row.operator("scene_forge.ik_remove", text="Remove IK Legs and Arms", icon='X')
+        if ikrig.has_limb_body(armature):
+            row.operator("scene_forge.ik_grab_hips", text="Pick Body", icon='OBJECT_ORIGIN').body = True
+        layout.operator("scene_forge.ik_remove", text="Remove IK Legs and Arms", icon='X')
         layout.prop(context.scene, "ssf_ik_keep_between")
         unkeyed_line(layout, armature)
-        if ikrig.missing_limbs(armature):
-            layout.operator("scene_forge.ik_add", text="Add Head and Neck IK", icon='CON_KINEMATIC')
+        missing = (["Head and Neck IK"] if ikrig.missing_limbs(armature) else []) + (
+            ["Body Handle"] if ikrig.missing_body(armature) else [])
+        if missing:
+            layout.operator("scene_forge.ik_add", text="Add " + " and ".join(missing), icon='CON_KINEMATIC')
+        if ikrig.has_limb_body(armature):
+            layout.label(text="Body handle (on the ground): G moves the whole actor, R turns it in place.", icon='INFO')
         if legged:
             layout.label(text="Pick Hips, G down: the legs bend, the feet stay. C_hips alone: the rear.", icon='INFO')
             layout.label(text="Orange handles: each foot and its knee. R on a foot turns only the foot.", icon='INFO')

@@ -294,6 +294,17 @@ With the IK on, the pose you see lives in the handles. 2.5.30 makes sure the han
 - If any keyed frame of the animation on the rig has a handle without a key, the IK box says **"IK handles are not keyed: your pose is not saved"** and lists the frames. **Key the IK Handles as Shown** keys them on every keyed frame, as the 3D view shows each one now.
 - Remove IK on one rig only takes that rig's handle keys out of that rig's animations. Up to 2.5.29, Remove on one rig, e.g. the grub, deleted every rig's handle keys in the whole file.
 
+#### Whole-body handle (2.5.36)
+
+Add IK Legs and Arms puts an orange **Body** handle on the ground under the hips. It works on her, the Terrormorph, Quadruped A and C (Sirens), and every rig that gets IK Legs.
+- **Pick Body** (next to Pick Hips) picks it. **G** moves the whole actor. **R** turns it in place about the handle.
+- Feet, knees, hands, elbows, head and neck handles and the hips all go with it, and nothing stretches. The foot and knee handles hang on Body; COM (on a creature, its root bones C_spine and C_hips) follows Body.
+- It is keyed with the body and covered by the not-keyed warning, like the other handles.
+- **Export OSF Clip and Remove** bake the move into COM's (the root bones') own keys. The clip's Root node gets no rotation and no scale, and the clip passes check_clips.
+- **IK added before 2.5.36:** the IK box shows **Add Body Handle**. It puts Body on at rest and keys it on every keyed frame of every animation of the rig, so nothing moves.
+- **Not carried:** her Root-level helper bones (cameras, AnimObjects). Clips never animate them.
+- The grub's and Heatleech's IK Body Curve keep their own Body handle, as before.
+
 #### Actor names from the race or species (2.5.35)
 
 Import Selected Model and the VCO import name the actor from what it is:

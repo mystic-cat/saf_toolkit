@@ -31,7 +31,15 @@ CONSTRAINT_FOLLOW = "SSF IK follow"
 CONSTRAINT_TWIST = "SSF IK twist"
 # On a body curve's end bone: its scale from its rider (driven), 2.5.31.
 CONSTRAINT_SCALE = "SSF IK scale"
-CONSTRAINT_NAMES = (CONSTRAINT, CONSTRAINT_TURN, CONSTRAINT_FOLLOW, CONSTRAINT_TWIST, CONSTRAINT_SCALE)
+# On COM (2.5.36): it follows the Body handle (Child Of), so G and R on Body move and turn the
+# whole actor. Not muted with the IK's copies (the plain pose is the pose with Body applied);
+# muted for the export bake and taken off by Remove, which bake the move into COM's own keys.
+CONSTRAINT_BODY = "SSF IK body"
+CONSTRAINT_NAMES = (CONSTRAINT, CONSTRAINT_TURN, CONSTRAINT_FOLLOW, CONSTRAINT_TWIST, CONSTRAINT_SCALE,
+                    CONSTRAINT_BODY)
+# The whole-body handle of a legged rig: the same bone name as the body curve's Body.
+BODY = CONTROL_PREFIX + "Body"
+BODY_MARK = "ssf_limb_body"   # on the legged rig's Body bone: it is not a body curve
 # The share of the hand's twist (about the forearm's long axis) each forearm twist bone takes,
 # elbow to wrist. Measured from the game's own PoseCapture poses on the VCO rig: the game turns
 # Wrist_Twist, Wrist_Twist1 and Wrist_Twist2 by about 0.28, 0.46 and 0.84 of the hand's twist
@@ -162,6 +170,27 @@ def limbs_of(armature):
         return wanted
     bones = armature.data.bones
     return [l for l in wanted if target_name(l) in bones]
+
+
+def has_limb_body(armature):
+    """The legged rig's whole-body handle is on (2.5.36)."""
+    bones = armature.data.bones if armature is not None and armature.type == 'ARMATURE' else ()
+    return BODY in bones and bool(bones[BODY].get(BODY_MARK))
+
+
+def body_followers(armature):
+    """The game bones that follow the Body handle: COM on a human (every body bone hangs under
+    it; its parent Root is the export root and must not move), else every root bone (the
+    Terrormorph's and Quadruped A's C_spine and C_hips)."""
+    bones = armature.data.bones
+    if "COM" in bones:
+        return ["COM"]
+    return [b.name for b in bones if b.parent is None and not is_control(b.name)]
+
+
+def missing_body(armature):
+    """With IK Legs on (made before 2.5.36): no Body handle yet."""
+    return has_controls(armature) and rig_set(armature) is not None and not has_limb_body(armature)
 
 
 def missing_limbs(armature):
@@ -440,6 +469,82 @@ def _place(context, armature, limbs, side_local, rest_dirs, key_frame=None):
                 pb[name].keyframe_insert("location", frame=key_frame, group=name)
                 pb[name].keyframe_insert("rotation_quaternion", frame=key_frame, group=name)
             pb[chain_name(limb, 0)].keyframe_insert("location", frame=key_frame, group=chain_name(limb, 0))
+        key_body(armature, key_frame)
+
+
+def key_body(armature, frame):
+    """Key the Body handle where it stands (it is not placed from the pose: it is his)."""
+    if has_limb_body(armature):
+        p = armature.pose.bones[BODY]
+        p.keyframe_insert("location", frame=frame, group=BODY)
+        p.keyframe_insert("rotation_quaternion", frame=frame, group=BODY)
+
+
+def _body_rest(armature):
+    """Where the Body handle goes (armature space): on the ground under the hips, standing up."""
+    mw = armature.matrix_world
+    inv = mw.inverted()
+    bones = armature.data.bones
+    hips = mw @ bones[hips_of(armature)].head_local
+    feet = [mw @ bones[l[1]].head_local for l in limbs_of(armature)
+            if l[0] != "C" and l[5] not in (rig_set(armature) or (0, 0, 0, 0, ("Hand",)))[4]]
+    ground = min((f.z for f in feet), default=hips.z - 0.9)
+    base = Vector((hips.x, hips.y, ground))
+    size = max((hips.z - ground) * 0.35, 0.1)
+    return inv @ base, inv @ (base + Vector((0, 0, size)))
+
+
+def _ensure_body(context, armature):
+    """Add the Body handle (edit mode) and hang every control bone that has no parent (the foot
+    handles and their knee handles) on it. With Body at rest nothing moves: a child's pose is
+    its parent's pose times its own rest and keys. Returns True when it was added."""
+    if rig_set(armature) is None or has_limb_body(armature):
+        return False
+    head, tail = _body_rest(armature)
+    view = context.view_layer
+    keep_active = view.objects.active
+    keep_mode = armature.mode
+    pb = armature.pose.bones
+    basis = {p.name: p.matrix_basis.copy() for p in pb}
+    view.objects.active = armature
+    bpy.ops.object.mode_set(mode='EDIT')
+    try:
+        eb = armature.data.edit_bones
+        layer = [i for i, on in enumerate(armature.data.layers) if on][:1] or [0]
+        body = eb.new(BODY)
+        body.head, body.tail = head, tail
+        body.use_deform = False
+        body.layers = [i == layer[0] for i in range(32)]
+        for b in eb:
+            if b is not body and is_control(b.name) and b.parent is None:
+                b.parent = body
+                b.use_connect = False
+    finally:
+        bpy.ops.object.mode_set(mode='POSE' if keep_mode == 'POSE' else 'OBJECT')
+        view.objects.active = keep_active
+    for n, m in basis.items():
+        pb[n].matrix_basis = m
+    armature.data.bones[BODY][BODY_MARK] = True
+    p = pb[BODY]
+    p.rotation_mode = 'QUATERNION'
+    p.lock_scale = (True, True, True)
+    group = armature.pose.bone_groups.get(GROUP) or armature.pose.bone_groups.new(name=GROUP)
+    group.color_set = 'THEME02'
+    p.bone_group = group
+    p.matrix_basis = Matrix()
+    for name in body_followers(armature):
+        c = pb[name].constraints.new('CHILD_OF')
+        c.name = CONSTRAINT_BODY
+        c.target = armature
+        c.subtarget = BODY
+        c.use_scale_x = c.use_scale_y = c.use_scale_z = False
+        # A bone's Child Of works in the armature's space (Blender folds the object matrix in), so
+        # the inverse that leaves COM in place with Body at rest is Body's rest matrix inverted.
+        # Set here, not left to set_inverse_pending (which Blender resolves at a later evaluation).
+        c.set_inverse_pending = False
+        c.inverse_matrix = armature.data.bones[BODY].matrix_local.inverted()
+    _update(context)
+    return True
 
 
 def _constrain(armature, limb):
@@ -574,8 +679,16 @@ def _add_controls(context, armature):
         report["others"] = key_missing(context, armature)
         return report
     if has_controls(armature):
-        if missing_limbs(armature):
-            return _add_missing(context, armature)
+        if missing_limbs(armature) or missing_body(armature):
+            report = _add_missing(context, armature) if missing_limbs(armature) else None
+            if missing_body(armature):
+                body = _add_body(context, armature)
+                if report is None:
+                    report = body
+                else:
+                    report["added"] = report["added"] + body["added"]
+                    report["others"] = report["others"] or body["others"]
+            return report
         raise IkProblem(f"{armature.name} already has IK Legs and Arms.")
     scene = context.scene
     limbs = limbs_of(armature)
@@ -600,6 +713,7 @@ def _add_controls(context, armature):
     _make_bones(context, armature, limbs)
     for n, m in basis.items():
         pb[n].matrix_basis = m
+    _ensure_body(context, armature)
     _update(context)
     if key_frames and cur not in key_frames:
         del want[cur]
@@ -709,6 +823,38 @@ def _add_missing(context, armature):
     return {"added": [l[4] for l in limbs], "limbs": [l[4] for l in limbs], "keyed": len(keyed_frames(action)) if action else 0,
             "keyed_current": edited, "move_m": max(worst[0], now[0]), "turn_deg": max(worst[1], now[1]),
             "between": None, "defaulted": [], "pole_angles": {}, "others": others}
+
+
+def _add_body(context, armature):
+    """IK Legs made before 2.5.36 gets its Body handle: at rest (nothing moves), keyed at rest on
+    every keyed frame of every animation of the rig that keys the handles."""
+    scene = context.scene
+    action = _action(armature)
+    pb = armature.pose.bones
+    names = [p.name for p in pb if not is_control(p.name)]
+    _update(context)
+    before = {n: pb[n].matrix.copy() for n in names}
+    _ensure_body(context, armature)
+    pb[BODY].matrix_basis = Matrix()
+    _update(context)
+    actions = ([action] if action is not None else []) + [
+        a for a in own_actions(context, armature) if a is not action and has_handle_keys(a)]
+    others = []
+    with quiet():
+        for act in actions:
+            armature.animation_data.action = act
+            frames = keyed_frames(act)
+            for f in frames:
+                key_body(armature, f)
+            if act is not action:
+                others.append((act.name, len(frames), (0.0, 0.0)))
+        if action is not None:
+            armature.animation_data.action = action
+    _update(context)
+    move, turn = _deviation(armature, before, names)
+    return {"added": ["whole body"], "limbs": [], "keyed": len(keyed_frames(action)) if action else 0,
+            "keyed_current": False, "move_m": move, "turn_deg": turn, "between": None, "defaulted": [],
+            "pole_angles": {}, "others": others}
 
 
 def match_pose(context, armature, basis, key_frame=None, only=None):
@@ -845,13 +991,14 @@ def _scaled_bones(action, names, baked, own):
     return out
 
 
-def mute(armature, muted):
-    """Mute (or unmute) the game bones' copies; muted, the rig shows its plain keys."""
+def mute(armature, muted, body=False):
+    """Mute (or unmute) the game bones' copies; muted, the rig shows its plain keys. The Body
+    handle's hold on COM stays on (it is part of the plain pose) unless body (the export bake)."""
     for p in armature.pose.bones:
         if is_control(p.name):
             continue
         for c in p.constraints:
-            if c.name in CONSTRAINT_NAMES:
+            if c.name in CONSTRAINT_NAMES and (body or c.name != CONSTRAINT_BODY):
                 c.mute = muted
 
 
@@ -881,7 +1028,7 @@ def chain_bones(armature):
     from . import bodyrig
     if bodyrig.is_body(armature):
         return bodyrig.game_bones(armature)
-    out = []
+    out = list(body_followers(armature)) if has_limb_body(armature) else []
     for limb in limbs_of(armature):
         out.extend(limb[2])
         out.append(limb[1])
@@ -947,8 +1094,11 @@ def _fit_twists(context, armature, limbs, want, key_frame=None):
             pbone.keyframe_insert("rotation_quaternion", frame=key_frame, group=n)
 
 
-def visual_locals(context, armature, names):
-    """matrix_basis per name that gives the pose the viewport shows now, constraints included."""
+def visual_locals(context, armature, names, keep_body=False):
+    """matrix_basis per name that gives the pose the viewport shows now, constraints included.
+    keep_body: the bone the Body handle carries (COM) gets the basis it has under Body (its own
+    keys), for writing back with Body still on; else the basis that shows it without Body (a
+    bake)."""
     pb = armature.pose.bones
     visual = {}
     for n in names:
@@ -956,7 +1106,15 @@ def visual_locals(context, armature, names):
         parent = pb[n].parent
         if parent is not None and parent.name not in visual:
             visual[parent.name] = parent.matrix.copy()
-    return {n: _local(armature, n, visual) for n in names}
+    out = {n: _local(armature, n, visual) for n in names}
+    if has_limb_body(armature):
+        body = pb[BODY].matrix_basis
+        at_rest = all(abs(body[i][j] - (1.0 if i == j else 0.0)) < 1e-9 for i in range(4) for j in range(4))
+        if keep_body or at_rest:   # Body at rest: COM's own keys exactly (no float noise from Child Of)
+            for f in body_followers(armature):
+                if f in out:
+                    out[f] = pb[f].matrix_basis.copy()
+    return out
 
 
 def _set_basis(pbone, m, prev=None):
@@ -1358,6 +1516,8 @@ def _key_action(context, armature, action):
     if made:
         armature.animation_data_create()
     armature.animation_data.action = action
+    if has_limb_body(armature) and not any(fc.data_path.startswith(f'pose.bones["{BODY}"]') for fc in action.fcurves):
+        pb[BODY].matrix_basis = Matrix()   # an animation that never keyed Body: Body at rest
     try:
         for f in frames:
             scene.frame_set(f)
@@ -1598,7 +1758,7 @@ class baked_for_export:
             self.modes.setdefault(n, pbone.rotation_mode)
             pbone.rotation_mode = 'QUATERNION'
         self.copy = copy
-        mute(armature, True)
+        mute(armature, True, body=True)
         armature.animation_data.action = copy
         scene.frame_set(self.cur[0], subframe=self.cur[1])
         from . import bodyrig
@@ -1615,6 +1775,6 @@ class baked_for_export:
         self.action.name = self.name
         for name, mode in self.modes.items():
             armature.pose.bones[name].rotation_mode = mode
-        mute(armature, False)
+        mute(armature, False, body=True)
         self.context.scene.frame_set(self.cur[0], subframe=self.cur[1])
         return False

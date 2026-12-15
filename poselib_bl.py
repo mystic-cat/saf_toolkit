@@ -37,7 +37,7 @@ def current_look(context, armature):
     names = game_bones(armature)
     context.view_layer.update()
     if ikrig.has_controls(armature):
-        return ikrig.visual_locals(context, armature, names)
+        return ikrig.visual_locals(context, armature, names, keep_body=True)
     return {n: armature.pose.bones[n].matrix_basis.copy() for n in names}
 
 

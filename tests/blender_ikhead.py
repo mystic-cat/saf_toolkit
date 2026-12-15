@@ -214,8 +214,8 @@ def main():
     r = bpy.ops.scene_forge.ik_add()
     mode_object()
     handles = ik.handle_names(her)
-    check("Add IK Legs and Arms puts a Head and a Neck handle on her (10 handles)",
-          r == {'FINISHED'} and ik.target_name(neck) in handles and ik.pole_name(neck) in handles and len(handles) == 10,
+    check("Add IK Legs and Arms puts a Head and a Neck handle on her (11 handles with Body)",
+          r == {'FINISHED'} and ik.target_name(neck) in handles and ik.pole_name(neck) in handles and len(handles) == 11,
           sorted(handles))
     w = worst_vs(her, before)
     check("... and moves nothing on any keyed frame of either animation", w[0] < 0.0005 and w[1] < 0.05,

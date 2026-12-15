@@ -211,8 +211,8 @@ def main():
     check("controls do not deform", all(not arm.data.bones[n].use_deform for n in controls), len(controls))
     shown = sorted(n for n in controls if not arm.data.bones[n].hide)
     handled = list(ik.LIMBS) + list(ik.NECKS["human"])   # 2.5.33: Head and Neck too
-    check("only the ten handles are shown (feet, knees, hands, elbows, Head, Neck)", shown == sorted(
-        [ik.target_name(l) for l in handled] + [ik.pole_name(l) for l in handled]), shown)
+    check("only the eleven handles are shown (feet, knees, hands, elbows, Head, Neck, Body)", shown == sorted(
+        [ik.target_name(l) for l in handled] + [ik.pole_name(l) for l in handled] + [ik.BODY]), shown)
 
     dirs = ik.rest_directions(arm)
     feet = {n: pb[n].head.copy() for n in ("L_Foot", "R_Foot")}

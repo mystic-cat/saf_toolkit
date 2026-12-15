@@ -31,7 +31,8 @@ LONG_SIDE = 3          # a side chain this long is a leg: not a body-curve creat
 
 def is_body(armature):
     """True when the rig has the body-curve controls."""
-    return armature is not None and armature.type == 'ARMATURE' and BODY in armature.data.bones
+    return (armature is not None and armature.type == 'ARMATURE' and BODY in armature.data.bones
+            and not armature.data.bones[BODY].get(ikrig.BODY_MARK))   # a legged rig's Body (2.5.36)
 
 
 # ---- finding the body on a creature rig (names and tree, no table per model) ----
