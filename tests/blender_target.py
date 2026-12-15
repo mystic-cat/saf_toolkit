@@ -67,7 +67,7 @@ def main():
     who = {k: addon.utils.actor_label(t) for k, t in tops.items()}
     items = [i[1] for i in addon.utils.get_scene_root_objects(None, ctx)]
     check("the Target list says which actor is which", sorted(items) == sorted(who.values())
-          and who == {"LarvaA": f"{grub.name} (Grub)", "ParasiteA": f"{leech.name} (Heatleech)"}, items)
+          and who == {"LarvaA": "Grub", "ParasiteA": "Heatleech"}, items)   # 2.5.35: named from the model
     print("WHO", who)
     panels = {"SF Model": ui.SSF_PT_Panel, "SF Poses": ui.SSF_PT_Poses, "SF Cues": cues_bl.SSF_PT_Cues,
               "SF Export": ui.SSF_PT_Export}

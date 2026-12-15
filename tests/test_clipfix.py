@@ -71,13 +71,17 @@ class PhysicsTests(unittest.TestCase):
     def test_check_fails_a_clip_animating_physics_bones(self):
         g = physics_gltf()
         problems, _w = clipfix.check_gltf(g)
-        self.assertTrue(any("TF_ physics bones are animated" in p for p in problems), problems)
+        self.assertTrue(any("TF_ physics bones are in the clip" in p for p in problems), problems)
         problems, warnings = clipfix.check_gltf(g, allow_physics=True)
         self.assertFalse(any("TF_" in p for p in problems))
-        self.assertTrue(any("TF_ physics bones are animated" in w for w in warnings))
+        self.assertTrue(any("TF_ physics bones are in the clip" in w for w in warnings))
         clipfix.drop_channels(g, {"TF_Belly", "TF_Butt_L"})
         problems, _w = clipfix.check_gltf(g)
+        self.assertTrue(any("TF_ physics bones are in the clip" in p for p in problems), problems)  # nodes still there
+        clipfix.drop_nodes(g, ("TF_",))
+        problems, _w = clipfix.check_gltf(g)
         self.assertFalse(any("TF_" in p for p in problems), problems)
+        self.assertEqual([n["name"] for n in g["nodes"]], ["Root", "C_Spine", "faceBone_Jaw"])
 
 
 class FixTests(unittest.TestCase):

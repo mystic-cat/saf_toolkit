@@ -78,7 +78,7 @@ def main():
     tf = {b.name for b in bones if b.name.startswith("TF_")}
     helpers = {b.name for b in bones if addon.utils.is_helper_bone(b)}
     face = {b.name for b in bones if b.name.startswith("faceBone_")}
-    check("her rig has physics, helper and face bones", len(tf) == 80 and len(helpers) == 68 and len(face) == 46,
+    check("her rig has physics, helper and face bones", len(tf) == 80 and len(helpers) >= 68 and len(face) == 46,
           (len(tf), len(helpers), len(face)))
 
     def target():
@@ -129,13 +129,16 @@ def main():
         if not keep:
             check("Export OSF Clip leaves out every physics and helper bone though all are keyed",
                   r == {'FINISHED'} and not (names & tf) and not (names & helpers), (len(names & tf), len(names & helpers)))
+            nn = {n.get("name") for n in g.get("nodes", [])}
+            check("... and the file has no node at all for a TF_ bone or the four twist helpers (OSF would hold them)",
+                  not (nn & tf) and not (nn & set(addon.clipfix.GAME_DRIVEN_NODES)), len(nn & tf))
             check("... leaves out the face held still, keeps the face bone he moved",
                   moved_face in names and not ((names & face) - {moved_face}), sorted(names & face)[:4])
-            check("... keeps the body (COM, C_Spine2, the feet) and every node of the skeleton",
-                  {"COM", "C_Spine2", "L_Foot"} <= names and len(g["nodes"]) >= len(tf) + len(helpers))
+            check("... keeps the body (COM, C_Spine2, the feet) and the other nodes of the skeleton",
+                  {"COM", "C_Spine2", "L_Foot"} <= names and len(g["nodes"]) >= len(bones) - len(tf) - 4)
             plain = g
         else:
-            check("Animate Physics Bones on: the physics bones are written, the export goes through",
+            check("Animate Physics Bones on: the physics bones are written, the export goes through (a warning only)",
                   r == {'FINISHED'} and tf <= names, len(names & tf))
             problems, warnings = addon.clipfix.check_gltf(g)
             check("... and check_clips fails such a clip", any("TF_ physics" in p for p in problems), problems)

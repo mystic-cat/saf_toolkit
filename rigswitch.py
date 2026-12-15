@@ -14,6 +14,8 @@ The old actor is kept, hidden, in its own collection; its action is renamed
 import bpy
 import mathutils
 
+from . import utils
+
 OLD_COLLECTION = "SFF Body (before VCO)"
 OLD_SUFFIX = " SFF"
 LAST_SUMMARY = {}
@@ -372,7 +374,10 @@ def switch(context, old_top, old_rig, new_top, new_rig, actions):
 
     old_name = old_top.name
     old_top.name = old_name + OLD_SUFFIX
-    new_top.name = old_name
+    # The VCO body takes the actor's name (sets and the Target follow it), unless that was only
+    # an import's generic name (Root, Root.001): then it keeps its species name.
+    if utils._clean(old_name) not in utils.GENERIC_TOP_NAMES:
+        new_top.name = old_name
 
     old_objs = set(_hierarchy(old_top))
     new_objs = {utils_clean(o.name): o for o in _hierarchy(new_top)}

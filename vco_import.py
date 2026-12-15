@@ -212,6 +212,7 @@ def import_vco_body(context, body_key, vco_folder="", cache_root="", game_data="
     top[utils.RACE_KEY] = "HumanRace"
     top["ssf_body"] = f"{label} {version}".strip()
     top.name = label.replace(" ", "").replace("(", "_").replace(")", "")
+    utils.name_actor(top)   # HumanFemale VCO; the export still writes the top as Root
 
     info = {
         "label": label, "version": version, "folder": folder, "cache": cache_dir,
@@ -230,7 +231,7 @@ def _write_report(name, info, bone_names):
              f"Bones: {info['bones']} ({info['physics_bones']} TF_ physics bones on hidden bone layer 2, "
              f"{info['face_bones']} faceBone_ bones on hidden bone layer 3)",
              f"{info['helper_bones']} helper bones nothing deforms under (cameras, weapon points, tail stubs) on hidden bone layer 4.",
-             "Head: the game's own head mesh (VCO ships none). Clips never animate the physics and helper bones (the game drives them); face bones only when the face moves in the animation.", ""]
+             "Head: the game's own head mesh (VCO ships none). Clips leave out the physics bones and the four twist helpers entirely (the game drives them), never animate the other helper bones, and animate face bones only when the face moves.", ""]
     if info["unknown_groups"]:
         lines.append("Vertex groups with no matching bone: " + ", ".join(info["unknown_groups"]))
         lines.append("")

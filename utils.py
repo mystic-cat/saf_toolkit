@@ -40,10 +40,118 @@ def get_race_stamp(obj):
     return ""
 
 
-def draw_target(layout, context):
+def draw_target(layout, context, offer_name=False):
     """The Target field (scene.ssf_export_target, the one on SF Export): the actor New
-    Animation, the IK, the pose tools, the cues and the export work on."""
+    Animation, the IK, the pose tools, the cues and the export work on. offer_name: show
+    Name from Race when the Target still has an import's generic name (Root, COM, VCOFemale)."""
     layout.prop(context.scene, "ssf_export_target", text="Target", icon='OUTLINER_OB_ARMATURE')
+    if offer_name:
+        scene = context.scene
+        top = scene.objects.get(getattr(scene, "ssf_export_target", "") or "")
+        if top is not None and unnamed(top):
+            layout.operator("scene_forge.name_from_race", text=f"Name from Race: {species_name(top)}",
+                            icon='SORTALPHA')
+
+
+# ---- actor names (2.5.35) ----
+# An import names its actor from the race or species: the top object "Xenogrub", its armature
+# "Xenogrub Rig"; a second one "Xenogrub 2". The names the import gave before (Root, COM,
+# VCOFemale) are kept on each renamed object under EXPORT_NAME_KEY, and the clip export writes
+# those, so a clip is the same whatever the actor is called in Blender.
+EXPORT_NAME_KEY = "ssf_export_name"
+# Template file names that are not what the game and the FF pack call the creature. The FF's
+# Xenogrub is the LarvaA "Maggot" model (FF_MasterCycleScript: "a Xenogrub (Maggot, Starfield
+# 1A338F)"; his grub's mesh is LarvaA_Maggot:0).
+SPECIES_ALIASES = {"Maggot": "Xenogrub"}
+GENERIC_TOP_NAMES = ("Root", "VCOFemale", "VCOMale", "VCOMale_erect")
+
+
+def _clean(name):
+    import re
+    return re.sub(r"\.\d+", "", name)
+
+
+def species_name(top):
+    """The name an actor gets from what it is: Xenogrub, Heatleech, Terrormorph, Terrormorph
+    Plated, Sirens, HumanFemale (the SFF Body), HumanFemale VCO, HumanMale VCO, HumanMale VCO
+    Erect. '' when the import left no stamp."""
+    if top is None:
+        return ""
+    body = str(top.get("ssf_body", "") or "")
+    if body.startswith("VCO"):
+        low = body.lower()
+        sex = "Male" if "male" in low.replace("female", "") else "Female"
+        return f"Human{sex} VCO" + (" Erect" if "erect" in low else "")
+    race = get_race_stamp(top)
+    race = race[:-4] if race.endswith("Race") else race
+    model = str(top.get(MODEL_KEY, "") or "") or _model_from_meshes(top, race)
+    if race == "Human":
+        return "HumanFemale" if model in ("", "SFF Body") else "Human" + model.replace(" ", "")
+    if not model:
+        return race
+    if race == "Terrormorph":
+        return "Terrormorph" if model == "Base" else f"Terrormorph {model}"
+    return SPECIES_ALIASES.get(model, model)
+
+
+def _model_from_meshes(top, race):
+    """The template a model came from, for imports older than the model stamp: its meshes are
+    named '<Race>_<Model>[_part]:N' (LarvaA_Grub:0, ParasiteA_HeatLeech_body:0). '' if unsure."""
+    folder = os.path.join(get_templates_dir(), race)
+    if not race or not os.path.isdir(folder):
+        return ""
+    models = {}
+    for _dirpath, _dirs, files in os.walk(folder):
+        for f in files:
+            if f.lower().endswith(".gltf"):
+                stem = os.path.splitext(f)[0]
+                models[stem.replace(" ", "").lower()] = stem
+    stack = list(top.children)
+    while stack:
+        obj = stack.pop()
+        stack.extend(obj.children)
+        if obj.type != 'MESH' or not obj.name.startswith(race + "_"):
+            continue
+        parts = obj.name[len(race) + 1:].split(":")[0].split("_")
+        for n in range(len(parts), 0, -1):
+            found = models.get("".join(parts[:n]).lower())
+            if found:
+                return found
+    return ""
+
+
+def unique_name(base, mine=()):
+    """base if no other object has it, else 'base 2', 'base 3' ..."""
+    taken = {o.name for o in bpy.data.objects if o not in mine}
+    if base not in taken:
+        return base
+    n = 2
+    while f"{base} {n}" in taken:
+        n += 1
+    return f"{base} {n}"
+
+
+def unnamed(top):
+    """Whether the actor still has an import's generic name and a species name is known."""
+    return bool(species_name(top)) and _clean(top.name) in GENERIC_TOP_NAMES
+
+
+def name_actor(top):
+    """Name the actor's top object (and its armature, when that is another object) from its
+    species. Each renamed object keeps the name the clip export used before. Returns the new
+    top name, or '' when no species is known."""
+    base = species_name(top)
+    if not base:
+        return ""
+    rig = find_armature_in_hierarchy(top)
+    objs = [top] + ([rig] if rig is not None and rig is not top else [])
+    for obj in objs:
+        if EXPORT_NAME_KEY not in obj:
+            obj[EXPORT_NAME_KEY] = _clean(obj.name)
+    top.name = unique_name(base, mine=objs)
+    if len(objs) > 1:
+        rig.name = unique_name(top.name + " Rig", mine=objs)
+    return top.name
 
 
 MODEL_KEY = "ssf_model"

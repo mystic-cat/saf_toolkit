@@ -294,9 +294,19 @@ With the IK on, the pose you see lives in the handles. 2.5.30 makes sure the han
 - If any keyed frame of the animation on the rig has a handle without a key, the IK box says **"IK handles are not keyed: your pose is not saved"** and lists the frames. **Key the IK Handles as Shown** keys them on every keyed frame, as the 3D view shows each one now.
 - Remove IK on one rig only takes that rig's handle keys out of that rig's animations. Up to 2.5.29, Remove on one rig, e.g. the grub, deleted every rig's handle keys in the whole file.
 
+#### Actor names from the race or species (2.5.35)
+
+Import Selected Model and the VCO import name the actor from what it is:
+- **Names:** Xenogrub (the LarvaA Maggot model, which the FF calls the Xenogrub), Heatleech, Terrormorph, Terrormorph Plated, Sirens, HumanFemale (the SFF Body), HumanFemale VCO and HumanMale VCO. Any other template takes its file name (Grub, Bladed Back, ...).
+- **The armature:** a template's armature is "<name> Rig". A VCO body is one object, so it has only the one name.
+- **A second import of the same kind** gets "Xenogrub 2" instead of ".001".
+- **Switch Rig to VCO:** the VCO body takes the actor's name, as before. When that name was only an import's generic "Root", it keeps "HumanFemale VCO" instead.
+- **Clips do not change.** Each renamed object remembers the name its import gave (Root, COM, VCOFemale), and Export OSF Clip writes that name, so a clip is byte for byte the same.
+- **Files from before** keep their names when opened. The Animate box on SF Model shows **Name from Race: Xenogrub** under the Target while the Target still has an import's generic name. One click renames it and its armature, and the Target follows. Imports older than the model stamp are recognised by their mesh names (LarvaA_Maggot:0).
+
 #### Physics, helper and face bones in clips (2.5.34)
 
-A clip never animates VCO's `TF_*` physics bones, whatever is keyed in the file, so the game's physics moves the breasts, butt and belly. Scene Forge 2.5.33 and earlier keyed every bone on frame 1 of New Animation and whenever a saved or game pose was applied. Clips exported from those files held the physics bones still, and the body went stiff in game.
+A clip never contains VCO's `TF_*` physics bones, whatever is keyed in the file, so the game's physics moves the breasts, butt and belly. Since 2.5.35 the bones have no node in the file at all. OSF builds a clip's skeleton from every node in the file, keyed or not, and holds an unkeyed node at its rest pose every frame (OSF 1.4.0 GLTFImport.cpp and Graph.cpp). So 2.5.34's clips, which kept the nodes but not the keys, still pinned the physics. The four VCO twist helpers (`L/R_HipHalf`, `L/R_ShoulderHalf`) are left out the same way. The FF pack's working clips have none of these nodes, and every other node of ours they have too. Scene Forge 2.5.33 and earlier keyed every bone on frame 1 of New Animation and whenever a saved or game pose was applied. Clips exported from those files held the physics bones still, and the body went stiff in game.
 
 - **Export OSF Clip and Export Set leave out:**
   - every `TF_*` bone;
@@ -306,7 +316,7 @@ A clip never animates VCO's `TF_*` physics bones, whatever is keyed in the file,
   This matches the FF pack's working clips. A face bone he moves stays in the clip. The export message says how many bones were left out.
 - **New Animation and Apply Pose** no longer key physics or helper bones.
 - **Animate Physics Bones** (on the Export tab, off by default) writes the `TF_*` keys on purpose. The clip then holds them still in game.
-- **check_clips** fails a clip that animates `TF_*` bones.
+- **check_clips** fails a clip that has any `TF_*` node, keyed or not.
 - **Files from before 2.5.34** are fixed by exporting again. No re-animating is needed: the body bones' keys come out the same.
 
 #### Head and neck (2.5.33)

@@ -195,6 +195,12 @@ def drop_unkeyed_physics(gltf, keyed_names):
 
 
 PHYSICS_PREFIX = "TF_"
+# OSF builds a clip's skeleton from every node in the file, keyed or not, and writes an unkeyed
+# joint's rest transform onto the actor's bone of that name every frame (OSF 1.4.0
+# GLTFImport.cpp 274-316, 470-483; Graph.cpp 204-238). So a clip must not even contain a node for
+# a bone the game moves. The FF pack's working VCO clips (xenogrub_birth_f_1_vco, mate, nurse) have
+# no TF_ node and none of these four VCO twist helpers; every other node of ours they have too.
+GAME_DRIVEN_NODES = ("L_HipHalf", "R_HipHalf", "L_ShoulderHalf", "R_ShoulderHalf")
 
 
 def drop_channels(gltf, names):
@@ -223,17 +229,10 @@ def drop_channels(gltf, names):
     return removed
 
 
-def physics_channels(gltf):
-    """Names of the TF_ physics bones the first animation drives (the game's physics cannot move
-    a bone a clip animates)."""
-    nodes = gltf.get("nodes") or []
-    anims = gltf.get("animations") or []
-    out = set()
-    for channel in (anims[0].get("channels", []) if anims else []):
-        index = channel.get("target", {}).get("node")
-        if index is not None and index < len(nodes) and nodes[index].get("name", "").startswith(PHYSICS_PREFIX):
-            out.add(nodes[index]["name"])
-    return sorted(out)
+def physics_nodes(gltf):
+    """Names of the TF_ physics bones in the file, keyed or not: OSF holds every one at its
+    clip pose or rest pose, so the game's physics cannot move it."""
+    return sorted(n.get("name", "") for n in gltf.get("nodes") or [] if n.get("name", "").startswith(PHYSICS_PREFIX))
 
 
 def drop_nodes(gltf, prefixes):
@@ -339,10 +338,11 @@ def check_gltf(gltf, temp_prefixes=TMP_PREFIXES, allow_physics=False):
     controls = [n.get("name", "") for n in nodes if n.get("name", "").startswith(CONTROL_PREFIXES)]
     if controls:
         problems.append("IK control bones are in the clip (%s)" % ", ".join(controls[:4]))
-    physics = physics_channels(gltf)
+    physics = physics_nodes(gltf)
     if physics:
-        text = ("%d TF_ physics bones are animated (%s...): the game's physics cannot move them, the body goes "
-                "stiff; re-export with Scene Forge 2.5.34 or later" % (len(physics), ", ".join(physics[:3])))
+        text = ("%d TF_ physics bones are in the clip (%s...): OSF holds every bone the clip names, keyed or "
+                "not, so the game's physics cannot move them and the body goes stiff; re-export with Scene Forge "
+                "2.5.35 or later" % (len(physics), ", ".join(physics[:3])))
         (warnings if allow_physics else problems).append(text)
     temps = [a.get("name", "") for a in anims if a.get("name", "").startswith(temp_prefixes)]
     # A temp-named first animation passes only when no other animation could be the body

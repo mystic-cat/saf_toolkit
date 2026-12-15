@@ -59,15 +59,18 @@ class SSF_OT_ImportModel(bpy.types.Operator):
             bone_heuristic='BLENDER'
         )
 
+        tops = []
         for obj in context.selected_objects:
             if obj.parent is None:
                 obj[utils.RACE_KEY] = f"{race}Race"
                 obj[utils.MODEL_KEY] = os.path.splitext(os.path.basename(filename))[0]
+                tops.append(obj)
             if obj.type == 'ARMATURE':
                 obj.data.display_type = 'OCTAHEDRAL'
                 obj.show_in_front = True
+        names = [utils.name_actor(top) or top.name for top in tops]
 
-        self.report({'INFO'}, f"Imported {filename} successfully.")
+        self.report({'INFO'}, f"Imported {filename} as {', '.join(names)}.")
         return {'FINISHED'}
 
 
@@ -79,6 +82,28 @@ class SSF_OT_ImportVcoBody(bpy.types.Operator):
 
     def execute(self, context):
         return import_vco(self, context, context.scene.ssf_vco_body)
+
+
+class SSF_OT_NameFromRace(bpy.types.Operator):
+    """Name the Target from its race or species (Xenogrub, Heatleech, HumanFemale VCO; a second one 'Xenogrub 2'), and its armature '<name> Rig'. Clips are the same as before: the export still writes the names the import gave"""
+    bl_idname = "scene_forge.name_from_race"
+    bl_label = "Name from Race"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    def execute(self, context):
+        scene = context.scene
+        top = scene.objects.get(scene.ssf_export_target or "")
+        if top is None:
+            self.report({'WARNING'}, "Pick the actor as the Target first.")
+            return {'CANCELLED'}
+        old = top.name
+        new = utils.name_actor(top)
+        if not new:
+            self.report({'WARNING'}, f"{old} has no race stamp from an import; rename it by hand.")
+            return {'CANCELLED'}
+        scene.ssf_export_target = new   # the Target list is built from names
+        self.report({'INFO'}, f"{old} is now {new}; its clips export as before.")
+        return {'FINISHED'}
 
 
 def import_vco(op, context, body_key):
@@ -374,7 +399,8 @@ def finish_clip(context, top_root, export_path):
     try:
         report = clipfix.fix_gltf_file(export_path, keyed_names=keyed_bone_names(top_root),
                                        prefer=own_action_name(top_root), drop_prefix=clipfix.TMP_PREFIXES,
-                                       strip_scale=sized, drop_node_prefixes=clipfix.CONTROL_PREFIXES,
+                                       strip_scale=sized, drop_node_prefixes=clipfix.CONTROL_PREFIXES + (
+                                           () if keep_physics else (clipfix.PHYSICS_PREFIX,) + clipfix.GAME_DRIVEN_NODES),
                                        leave_out=set().union(*out.values()))
     except clipfix.ClipError as err:
         raise ClipNotReady(str(err))
@@ -387,10 +413,13 @@ def finish_clip(context, top_root, export_path):
     problems, warnings = clipfix.check_file(export_path, allow_physics=keep_physics)
     if problems:
         raise ClipNotReady("; ".join(problems))
+    gone = [n for n in report.get("dropped_nodes", []) if not n.startswith(clipfix.CONTROL_PREFIXES)]
+    if gone:
+        note += f" ({len(gone)} physics and twist bones left out of the clip so the game moves them)"
     if report.get("left_out_channels"):
-        parts = [f"{len(out[k])} {label}" for k, label in (("physics", "TF_ physics"), ("helper", "helper"),
-                                                            ("face", "still face")) if out[k]]
-        note += f" (left unanimated so the game drives them: {', '.join(parts)} bones)"
+        parts = [f"{len(out[k])} {label}" for k, label in (("helper", "helper"), ("face", "still face")) if out[k]]
+        if parts:
+            note += f" (left unanimated: {', '.join(parts)} bones)"
     if sized:
         note += f" (posed at size {size:.2f}: it lines up when the game shows this actor at {size:.2f})"
     if report.get("physics_channels_dropped"):
@@ -643,7 +672,9 @@ def export_actor_gltf(context, top_root, export_path):
         def apply_clean(item, force_root=False):
             if item and hasattr(item, 'name'):
                 old_name = item.name
-                new_name = "Root" if force_root else clean_name(old_name)
+                # An actor named from its species writes the name its import gave (COM, ...).
+                kept = item.get(utils.EXPORT_NAME_KEY) if isinstance(item, bpy.types.Object) else None
+                new_name = "Root" if force_root else (str(kept) if kept else clean_name(old_name))
                 if old_name != new_name:
                     hierarchy_renamed.append((item, old_name))
                     try:

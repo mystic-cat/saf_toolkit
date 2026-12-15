@@ -409,9 +409,13 @@ def main():
         check("the clip's animation is his action", gltf["animations"][0].get("name") == "ik_clip"
               and len(gltf["animations"]) == 1, [a.get("name") for a in gltf["animations"]])
         frames = len(next(iter(pos.values())))
-        shared = [n for n in names if n in pos]
-        check("the clip has every frame, every deform bone", frames == 20 and len(shared) == len(names),
-              (frames, len(shared), len(names)))
+        # 2.5.35: no TF_ physics bone and none of the four twist helpers in the file (OSF holds every node)
+        in_clip = [n for n in names if not n.startswith("TF_") and n not in addon.clipfix.GAME_DRIVEN_NODES]
+        check("... and no node for a TF_ bone or a twist helper",
+              not any(n.startswith("TF_") or n in addon.clipfix.GAME_DRIVEN_NODES for n in node_names))
+        shared = [n for n in in_clip if n in pos]
+        check("the clip has every frame, every deform bone the game does not move",
+              frames == 20 and len(shared) == len(in_clip), (frames, len(shared), len(in_clip)))
         a = [tuple(viewport[f][n]) for f in range(1, 21) for n in shared]
         b = [tuple(pos[n][f - 1]) for f in range(1, 21) for n in shared]
         err = rigid_fit(a, b)
