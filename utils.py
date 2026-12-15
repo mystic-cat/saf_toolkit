@@ -171,6 +171,20 @@ def race_has_subfolders(race):
     return bool(subfolder_names(race))
 
 
+HELPER_LAYER = 3   # vco_import puts the bones nothing deforms under here (hidden bone layer 4)
+
+
+def is_helper_bone(bone):
+    """A VCO helper bone (camera, weapon point, tail stub, ...): on the hidden helper layer."""
+    return (bone.layers[HELPER_LAYER] and not bone.layers[0]
+            and not bone.name.startswith(("TF_", "faceBone_", "SSF_")))
+
+
+def is_game_driven(bone):
+    """Bones the game moves itself, which the add-on never keys: TF_ physics and helpers."""
+    return bone.name.startswith("TF_") or is_helper_bone(bone)
+
+
 def find_armature_in_hierarchy(obj):
     if obj.type == 'ARMATURE':
         return obj

@@ -160,7 +160,11 @@ def write_action(action, armature, keyed):
 
 
 def key_current(armature, bones, frame):
+    """Key the bones' location, rotation and scale on frame; never the TF_ physics or helper
+    bones (the game moves them; a key would hold them still in the clip)."""
     for name in bones:
+        if name in armature.data.bones and utils.is_game_driven(armature.data.bones[name]):
+            continue
         pb = armature.pose.bones[name]
         path, _ = _rotation_path(pb)
         for p in ("location", path, "scale"):
@@ -188,7 +192,8 @@ def write_take(context, top, armature, cap, action, bones, unit, travel, plan):
     for pose_frame, at in plan:
         b, _m, _u = solve(context, top, armature, cap, at, unit, travel, first,
                           None if pose_frame == at else pose_frame)
-        keyed.append((start + (times[at] - t0) * fps, {n: b[n] for n in bones}))
+        keyed.append((start + (times[at] - t0) * fps, {n: b[n] for n in bones
+                                                       if not utils.is_game_driven(armature.data.bones[n])}))
     for fc in list(action.fcurves):
         action.fcurves.remove(fc)
     write_action(action, armature, keyed)

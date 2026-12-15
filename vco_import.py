@@ -29,7 +29,7 @@ PHYSICS_PREFIX = "TF_"
 FACE_PREFIX = "faceBone_"
 FACE_LAYER = 2
 PHYSICS_LAYER = 1
-HELPER_LAYER = 3
+HELPER_LAYER = utils.HELPER_LAYER
 # Non-deforming bones draw at this length (m). The glTF importer gives leaf and helper
 # bones lengths up to 1.7 m, which bury the body. Length is display only: a bone's head
 # and orientation, the only things a clip uses, are kept.
@@ -230,7 +230,7 @@ def _write_report(name, info, bone_names):
              f"Bones: {info['bones']} ({info['physics_bones']} TF_ physics bones on hidden bone layer 2, "
              f"{info['face_bones']} faceBone_ bones on hidden bone layer 3)",
              f"{info['helper_bones']} helper bones nothing deforms under (cameras, weapon points, tail stubs) on hidden bone layer 4.",
-             "Head: the game's own head mesh (VCO ships none). Face and physics bones get no clip channels unless keyed.", ""]
+             "Head: the game's own head mesh (VCO ships none). Clips never animate the physics and helper bones (the game drives them); face bones only when the face moves in the animation.", ""]
     if info["unknown_groups"]:
         lines.append("Vertex groups with no matching bone: " + ", ".join(info["unknown_groups"]))
         lines.append("")

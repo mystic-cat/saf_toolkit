@@ -1,7 +1,7 @@
 bl_info = {
     "name": "Stellar Scene Forge",
     "author": "Mystic_Cat",
-    "version": (2, 5, 33),
+    "version": (2, 5, 34),
     "blender": (3, 6, 0),
     "location": "View3D > Sidebar > Scene Forge",
     "description": "Author Starfield animations for OSF Animation: race rigs and VCO bodies, OSF-ready glTF clips.",
@@ -198,6 +198,12 @@ def register():
         default="",
         update=folders.path_updater("clips", "ssf_custom_export_path")
     )
+    bpy.types.Scene.ssf_clip_keep_physics = bpy.props.BoolProperty(
+        name="Animate Physics Bones",
+        description="Write the TF_ physics bones' keys into the clip. Off (the default): the clip leaves them out "
+                    "and the game's physics moves breasts, butt and belly; on, they are held to the keys and go stiff",
+        default=False
+    )
     bpy.types.Scene.ssf_contact_pivot = bpy.props.BoolProperty(
         name="Pivot at Contact Point",
         description="Re-root the clip so the Contact Bone sits at the actor's origin; the actor then scales about that point and the role's scene offset places it",
@@ -282,7 +288,7 @@ def unregister():
     ik_bl.unregister_handlers()
     poselib_bl.unregister_props()
     del bpy.types.Scene.ssf_custom_export_path
-    for prop in ("ssf_size_stage", "ssf_actor_size", "ssf_contact_pivot", "ssf_contact_bone", "ssf_contact_hold", "ssf_contact_frame",
+    for prop in ("ssf_size_stage", "ssf_actor_size", "ssf_clip_keep_physics", "ssf_contact_pivot", "ssf_contact_bone", "ssf_contact_hold", "ssf_contact_frame",
                  "ssf_partner", "ssf_partner_bone"):
         delattr(bpy.types.Scene, prop)
     del bpy.types.Scene.ssf_export_filename

@@ -369,10 +369,13 @@ def finish_clip(context, top_root, export_path):
     if size is None:
         raise ClipNotReady(f"{top_root.name} is not evenly scaled; use Set Size")
     sized = abs(size - 1.0) > 1e-4
+    keep_physics = bool(getattr(scene, "ssf_clip_keep_physics", False))
+    out = left_out_bones(top_root, keep_physics)
     try:
         report = clipfix.fix_gltf_file(export_path, keyed_names=keyed_bone_names(top_root),
                                        prefer=own_action_name(top_root), drop_prefix=clipfix.TMP_PREFIXES,
-                                       strip_scale=sized, drop_node_prefixes=clipfix.CONTROL_PREFIXES)
+                                       strip_scale=sized, drop_node_prefixes=clipfix.CONTROL_PREFIXES,
+                                       leave_out=set().union(*out.values()))
     except clipfix.ClipError as err:
         raise ClipNotReady(str(err))
     note = ""
@@ -381,9 +384,13 @@ def finish_clip(context, top_root, export_path):
             note += contact_pivot(context, top_root, export_path)
         except (contact.ContactError, ValueError) as err:
             raise ClipNotReady(f"the contact-point pivot failed: {err}")
-    problems, warnings = clipfix.check_file(export_path)
+    problems, warnings = clipfix.check_file(export_path, allow_physics=keep_physics)
     if problems:
         raise ClipNotReady("; ".join(problems))
+    if report.get("left_out_channels"):
+        parts = [f"{len(out[k])} {label}" for k, label in (("physics", "TF_ physics"), ("helper", "helper"),
+                                                            ("face", "still face")) if out[k]]
+        note += f" (left unanimated so the game drives them: {', '.join(parts)} bones)"
     if sized:
         note += f" (posed at size {size:.2f}: it lines up when the game shows this actor at {size:.2f})"
     if report.get("physics_channels_dropped"):
@@ -527,6 +534,39 @@ def own_action_name(top_root):
     if armature and armature.animation_data and armature.animation_data.action:
         return clean_name(armature.animation_data.action.name)
     return None
+
+
+def left_out_bones(top_root, keep_physics=False):
+    """{"physics", "helper", "face": set of clean bone names} a clip leaves unanimated, whatever
+    is keyed in the file: the TF_ physics springs (unless kept on purpose), the helper bones
+    nothing deforms under (hidden bone layer 4 on a VCO body: cameras, weapon points, tail
+    stubs), and the face bones when the face does not move in the animation (a face held as the
+    start pose left it; the game's own face runs). The FF pack's working clips carry no TF_ and
+    no helper bones, and the face held or not at all."""
+    out = {"physics": set(), "helper": set(), "face": set()}
+    armature = utils.find_armature_in_hierarchy(top_root)
+    if armature is None:
+        return out
+    for b in armature.data.bones:
+        name = clean_name(b.name)
+        if name.startswith(clipfix.PHYSICS_PREFIX):
+            if not keep_physics:
+                out["physics"].add(name)
+        elif utils.is_helper_bone(b):
+            out["helper"].add(name)
+    action = armature.animation_data.action if armature.animation_data else None
+    moving = set()
+    if action is not None:
+        for fc in action.fcurves:
+            path = fc.data_path
+            if not path.startswith('pose.bones["faceBone_'):
+                continue
+            values = [k.co[1] for k in fc.keyframe_points]
+            if values and max(values) - min(values) > 1e-4:
+                moving.add(clean_name(path.split('"')[1]))
+    out["face"] = {clean_name(b.name) for b in armature.data.bones
+                   if clean_name(b.name).startswith("faceBone_") and clean_name(b.name) not in moving}
+    return out
 
 
 def keyed_bone_names(top_root):

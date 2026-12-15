@@ -59,6 +59,27 @@ class PhysicsTests(unittest.TestCase):
         self.assertIn("faceBone_Jaw", names)
 
 
+    def test_drop_channels_leaves_the_named_bones_unanimated(self):
+        g = physics_gltf()
+        self.assertEqual(clipfix.drop_channels(g, {"TF_Belly", "TF_Butt_L"}), 2)
+        anim = g["animations"][0]
+        self.assertEqual([g["nodes"][c["target"]["node"]]["name"] for c in anim["channels"]],
+                         ["C_Spine", "C_Spine", "faceBone_Jaw"])
+        self.assertEqual([s["output"] for s in anim["samplers"]], [0, 3, 4])
+        self.assertEqual(len(g["nodes"]), 5)   # the skeleton stays whole
+
+    def test_check_fails_a_clip_animating_physics_bones(self):
+        g = physics_gltf()
+        problems, _w = clipfix.check_gltf(g)
+        self.assertTrue(any("TF_ physics bones are animated" in p for p in problems), problems)
+        problems, warnings = clipfix.check_gltf(g, allow_physics=True)
+        self.assertFalse(any("TF_" in p for p in problems))
+        self.assertTrue(any("TF_ physics bones are animated" in w for w in warnings))
+        clipfix.drop_channels(g, {"TF_Belly", "TF_Butt_L"})
+        problems, _w = clipfix.check_gltf(g)
+        self.assertFalse(any("TF_" in p for p in problems), problems)
+
+
 class FixTests(unittest.TestCase):
     def test_strips_root_rotation_and_moves_body_first(self):
         gltf = make_gltf()

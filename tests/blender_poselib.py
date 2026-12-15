@@ -193,7 +193,9 @@ def main():
         got = worst(arm, saved_look, names)
         check("IK off: applied on frame 10, the body matches the saved look", r == {'FINISHED'} and
               got < (0.00001, 0.001), fmt(got))
-        check("IK off: only frame 10 got keys (every bone of the pose)", keys_at(action, 10) >= len(names) * 10)
+        keyable = [n for n in names if not addon.utils.is_game_driven(arm.data.bones[n])]   # 2.5.34: never TF_ or helpers
+        check("IK off: only frame 10 got keys (every bone of the pose but physics and helpers)",
+              keys_at(action, 10) >= len(keyable) * 10)
         scene.frame_set(11)
         scene.frame_set(10)
         got = worst(arm, saved_look, names)

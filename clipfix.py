@@ -194,6 +194,48 @@ def drop_unkeyed_physics(gltf, keyed_names):
     return removed
 
 
+PHYSICS_PREFIX = "TF_"
+
+
+def drop_channels(gltf, names):
+    """Remove every channel driving a node named in `names` (the nodes stay: the skeleton is
+    whole, only those bones go unanimated). Returns the number of channels removed."""
+    names = set(names)
+    if not names:
+        return 0
+    nodes = gltf.get("nodes") or []
+    removed = 0
+    for anim in gltf.get("animations") or []:
+        keep = []
+        for channel in anim.get("channels", []):
+            index = channel.get("target", {}).get("node")
+            name = nodes[index].get("name", "") if index is not None and index < len(nodes) else ""
+            if name in names:
+                removed += 1
+                continue
+            keep.append(channel)
+        used = sorted({c["sampler"] for c in keep})
+        remap = {old: new for new, old in enumerate(used)}
+        anim["samplers"] = [anim["samplers"][i] for i in used]
+        for channel in keep:
+            channel["sampler"] = remap[channel["sampler"]]
+        anim["channels"] = keep
+    return removed
+
+
+def physics_channels(gltf):
+    """Names of the TF_ physics bones the first animation drives (the game's physics cannot move
+    a bone a clip animates)."""
+    nodes = gltf.get("nodes") or []
+    anims = gltf.get("animations") or []
+    out = set()
+    for channel in (anims[0].get("channels", []) if anims else []):
+        index = channel.get("target", {}).get("node")
+        if index is not None and index < len(nodes) and nodes[index].get("name", "").startswith(PHYSICS_PREFIX):
+            out.add(nodes[index]["name"])
+    return sorted(out)
+
+
 def drop_nodes(gltf, prefixes):
     """Remove the nodes whose name starts with one of prefixes, with everything under them
     and every channel that drives them (IK Legs and Arms' control bones live only in the
@@ -244,12 +286,14 @@ def drop_nodes(gltf, prefixes):
     return names
 
 
-def fix_gltf_file(path, keyed_names=None, prefer=None, drop_prefix=None, strip_scale=False, drop_node_prefixes=()):
+def fix_gltf_file(path, keyed_names=None, prefer=None, drop_prefix=None, strip_scale=False, drop_node_prefixes=(),
+                  leave_out=()):
     """Fix a .gltf file on disk in place. Returns the report dict.
 
     keyed_names: bone names the author keyed; when given, unkeyed physics bones lose
     their channels (drop_unkeyed_physics).
     drop_node_prefixes: nodes named so are removed first (drop_nodes).
+    leave_out: bone names whose channels are removed (physics, helper and still face bones).
     """
     if not path.lower().endswith(".gltf"):
         raise ClipError("only .gltf files are fixed: %s" % path)
@@ -259,17 +303,20 @@ def fix_gltf_file(path, keyed_names=None, prefer=None, drop_prefix=None, strip_s
     report = fix_gltf_data(gltf, prefer=prefer, drop_prefix=drop_prefix, strip_scale=strip_scale)
     report["dropped_nodes"] = dropped_nodes
     report["physics_channels_dropped"] = drop_unkeyed_physics(gltf, keyed_names) if keyed_names is not None else 0
+    report["left_out_channels"] = drop_channels(gltf, leave_out)
     with open(path, "w", encoding="utf-8") as fh:
         json.dump(gltf, fh, separators=(",", ":"))
     return report
 
 
-def check_gltf(gltf, temp_prefixes=TMP_PREFIXES):
+def check_gltf(gltf, temp_prefixes=TMP_PREFIXES, allow_physics=False):
     """Check a clip the way OSF will play it. Returns (problems, warnings), lists of text.
 
     Problems stop the clip playing right: the export root turned or scaled (the actor
     pitches or resizes), or the body animation not first (OSF plays only the first).
     Warnings do not: a leftover temp animation (OSF ignores it; it doubles the file).
+    Animated TF_ physics bones are a problem (the game's physics cannot move them: the body
+    goes stiff), a warning only with allow_physics (kept on purpose).
     """
     problems, warnings = [], []
     anims = gltf.get("animations") or []
@@ -292,6 +339,11 @@ def check_gltf(gltf, temp_prefixes=TMP_PREFIXES):
     controls = [n.get("name", "") for n in nodes if n.get("name", "").startswith(CONTROL_PREFIXES)]
     if controls:
         problems.append("IK control bones are in the clip (%s)" % ", ".join(controls[:4]))
+    physics = physics_channels(gltf)
+    if physics:
+        text = ("%d TF_ physics bones are animated (%s...): the game's physics cannot move them, the body goes "
+                "stiff; re-export with Scene Forge 2.5.34 or later" % (len(physics), ", ".join(physics[:3])))
+        (warnings if allow_physics else problems).append(text)
     temps = [a.get("name", "") for a in anims if a.get("name", "").startswith(temp_prefixes)]
     # A temp-named first animation passes only when no other animation could be the body
     # (an actor whose own action kept an old temp name).
@@ -309,12 +361,12 @@ def check_gltf(gltf, temp_prefixes=TMP_PREFIXES):
     return problems, warnings
 
 
-def check_file(path):
+def check_file(path, allow_physics=False):
     """check_gltf on a .gltf file on disk."""
     if not path.lower().endswith(".gltf"):
         return ["only .gltf clips are checked"], []
     with open(path, "r", encoding="utf-8") as fh:
-        return check_gltf(json.load(fh))
+        return check_gltf(json.load(fh), allow_physics=allow_physics)
 
 
 def _root_node_indices(gltf):

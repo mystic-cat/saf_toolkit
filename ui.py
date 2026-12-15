@@ -92,6 +92,9 @@ class SSF_PT_Export(bpy.types.Panel):
         row.prop(scene, "ssf_custom_export_path", text="Export Path")
         row.operator("scene_forge.pick_path", text="", icon='FILEBROWSER').kind = 'clips'
         sets_bl.draw_naming(box2, context)
+        box2.prop(scene, "ssf_clip_keep_physics")
+        if scene.ssf_clip_keep_physics:
+            box2.label(text="Physics bones keyed: the game's physics cannot move them", icon='ERROR')
         sets_bl.draw_buttons(box2, context)
         playset.draw_play(layout, context)
 
