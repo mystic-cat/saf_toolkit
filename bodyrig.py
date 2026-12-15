@@ -80,8 +80,9 @@ def find(armature):
         raise ikrig.IkProblem("Pick an actor with a rig as the Target first.")
     bones = armature.data.bones
     roots = [b for b in bones if b.parent is None and not ikrig.is_control(b.name)]
-    not_body = (f"{armature.name} is not a rig IK knows: IK Legs and Arms works on a VCO body, the body "
-                "curve on the Xenogrub and the Heatleech. Other creatures come in a later version.")
+    not_body = (f"{armature.name} is not a rig IK knows: IK Legs and Arms works on a VCO body, the "
+                "Terrormorph and the Quadruped A and C creatures, the body curve on the Xenogrub and the "
+                "Heatleech. Other creatures come in a later version.")
     if len(roots) != 2 or not all(r.name.startswith("C_") for r in roots):
         raise ikrig.IkProblem(not_body)
     lines = [_line(r, "C_") for r in roots]
@@ -109,8 +110,9 @@ def find(armature):
             continue
         if _depth(b, b.name[:2]) >= LONG_SIDE:
             raise ikrig.IkProblem(
-                f"{armature.name} has legs or arms ({b.name}); IK for creatures with legs comes in a later "
-                "version. The body curve works on the Xenogrub and the Heatleech.")
+                f"{armature.name} has legs or arms ({b.name}); IK Legs works on the Terrormorph and the "
+                "Quadruped A and C creatures, other creatures with legs come in a later version. The body "
+                "curve works on the Xenogrub and the Heatleech.")
     return segs
 
 

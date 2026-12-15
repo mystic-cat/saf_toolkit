@@ -48,6 +48,35 @@ LIMBS = (
     ("R", "R_Wrist", ("R_Biceps", "R_Forearm"), -1, "right arm", "Hand", "Elbow"),
 )
 HIPS = "COM"
+# Creatures with legs (2.5.32). The same handles as on VCO: a foot (hand) handle at the end
+# of each leg and a knee (elbow) handle; every handle stays where it is when the body moves
+# (all four or six feet stay planted). A bend of 0 takes the bend side from the rig's rest
+# shape. A leg may bend three bones (the Terrormorph's spider legs): the helper chain then
+# has three bones and the knee handle sits on the middle joint.
+TERRORMORPH = (
+    ("L", "L_Foot", ("L_Thigh", "L_Calf"), 0, "left hind leg", "Foot", "Knee"),
+    ("R", "R_Foot", ("R_Thigh", "R_Calf"), 0, "right hind leg", "Foot", "Knee"),
+    ("L", "L_Wrist", ("L_Bicep", "L_Elbow"), 0, "left arm", "Hand", "Elbow"),
+    ("R", "R_Wrist", ("R_Bicep", "R_Elbow"), 0, "right arm", "Hand", "Elbow"),
+    ("L", "L_SpiderToeBase", ("L_SpiderLegFont", "L_SpiderLeg2", "L_SpiderLeg3"), 0, "left spider leg",
+     "SpiderFoot", "SpiderKnee"),
+    ("R", "R_SpiderToeBase", ("R_SpiderLegFont", "R_SpiderLeg2", "R_SpiderLeg3"), 0, "right spider leg",
+     "SpiderFoot", "SpiderKnee"),
+)
+# Quadruped A (every model) and Quadruped C use the same leg bones.
+QUADRUPED = (
+    ("L", "L_Ankle", ("L_Thigh", "L_Calf"), 0, "left front leg", "FrontFoot", "FrontKnee"),
+    ("R", "R_Ankle", ("R_Thigh", "R_Calf"), 0, "right front leg", "FrontFoot", "FrontKnee"),
+    ("L", "L_BackAnkle", ("L_BackFemur", "L_BackTibia"), 0, "left back leg", "BackFoot", "BackKnee"),
+    ("R", "R_BackAnkle", ("R_BackFemur", "R_BackTibia"), 0, "right back leg", "BackFoot", "BackKnee"),
+)
+# kind, plain name, limbs, the hips bone (G on it moves the body over the planted feet), the
+# handles that ride on the hips (VCO's hands), the other body bone to pick with the hips.
+RIG_SETS = (
+    ("human", "VCO body", LIMBS, HIPS, ("Hand",), ()),
+    ("terrormorph", "Terrormorph", TERRORMORPH, "C_hips", (), ("C_spine",)),
+    ("quadruped", "Quadruped", QUADRUPED, "C_hips", (), ("C_spine",)),
+)
 # A knee or elbow bent less than this counts as straight: its bend side comes from the body.
 STRAIGHT_M = 0.015
 
@@ -83,15 +112,53 @@ def has_controls(armature):
         is_control(b.name) for b in armature.data.bones)
 
 
+def _has(names, limb):
+    return limb[1] in names and all(b in names for b in limb[2])
+
+
+def rig_set(armature):
+    """The RIG_SETS entry whose every leg (and arm) this rig has, else None (the body curve's)."""
+    if armature is None or armature.type != 'ARMATURE':
+        return None
+    names = armature.data.bones
+    for entry in RIG_SETS:
+        if all(_has(names, l) for l in entry[2]):
+            return entry
+    return None
+
+
+def is_legged_creature(armature):
+    entry = rig_set(armature)
+    return entry is not None and entry[0] != "human"
+
+
+def hips_of(armature):
+    entry = rig_set(armature)
+    return entry[3] if entry else HIPS
+
+
 def limbs_of(armature):
     """The limbs this rig has every bone of."""
+    entry = rig_set(armature)
+    if entry is not None:
+        return list(entry[2])
     names = armature.data.bones
-    return [l for l in LIMBS if l[1] in names and all(b in names for b in l[2])]
+    return [l for l in LIMBS if _has(names, l)]
+
+
+def knee_of(limb):
+    """The game bone whose head is the knee (elbow); a three-bone leg's middle joint."""
+    return limb[2][len(limb[2]) // 2]
 
 
 def check_rig(armature):
     if armature is None or armature.type != 'ARMATURE':
         raise IkProblem("Pick an actor with a rig as the Target first.")
+    entry = rig_set(armature)
+    if entry is not None and entry[0] != "human":
+        if entry[3] not in armature.data.bones:
+            raise IkProblem(f"{armature.name} has no {entry[3]} bone to pull the hips by.")
+        return
     if len(limbs_of(armature)) < len(LIMBS):  # a creature: the body curve, if it is one (else its message)
         from . import bodyrig
         bodyrig.find(armature)
@@ -135,6 +202,16 @@ def _local(armature, name, visual):
 def rest_directions(armature):
     """The rig's forward and up in pose space at rest (from the toes and COM)."""
     b = armature.data.bones
+    if is_legged_creature(armature):
+        tips = [b[l[1]].head_local for l in limbs_of(armature)]
+        up = b[hips_of(armature)].head_local - sum(tips, Vector()) / len(tips)
+        up.normalize()
+        front = next((x for x in ("C_Neck1", "C_spine5", "C_spine2") if x in b), None)
+        forward = (b[front].head_local - b[hips_of(armature)].head_local) if front else up.orthogonal()
+        forward = forward - up * forward.dot(up)
+        if forward.length < 1e-6:
+            forward = up.orthogonal()
+        return {"forward": forward.normalized(), "up": up}
     up = b[HIPS].head_local - (b["L_Foot"].head_local + b["R_Foot"].head_local) / 2
     up.normalize()
     forward = Vector((0.0, 0.0, 0.0))
@@ -149,8 +226,14 @@ def rest_directions(armature):
 
 def _limb_length(armature, limb):
     b = armature.data.bones
-    return (b[limb[2][1]].head_local - b[limb[2][0]].head_local).length + \
-        (b[limb[1]].head_local - b[limb[2][1]].head_local).length
+    joints = [b[n].head_local for n in limb[2]] + [b[limb[1]].head_local]
+    return sum((joints[i + 1] - joints[i]).length for i in range(len(joints) - 1))
+
+
+def _inner(heads):
+    """The mean of a leg's inner joints (the knee; a three-bone leg's two middle joints)."""
+    inner = heads[1:]
+    return sum(inner, Vector()) / len(inner)
 
 
 def _perp(v, line):
@@ -162,13 +245,19 @@ def _bend_side(armature, limb, rest_dirs):
     """Unit vector (pose space) the knee or elbow bends towards in the pose as it is, and
     whether the body's default was used (limb straight, or bent the wrong way a little)."""
     pb = armature.pose.bones
-    root, mid = limb[2]
-    a, m, c = pb[root].head, pb[mid].head, pb[limb[1]].head
+    root = limb[2][0]
+    a, m, c = pb[root].head, _inner([pb[n].head for n in limb[2]]), pb[limb[1]].head
     line = c - a
     off = _perp(m - a, line)
     parent = pb[root].parent
     turn = (parent.matrix @ parent.bone.matrix_local.inverted()).to_3x3() if parent else Matrix.Identity(3)
-    default = _perp(turn @ rest_dirs["forward"] * limb[3], line)
+    if limb[3] == 0:  # the bend the leg has at rest
+        b = armature.data.bones
+        ra, rc = b[root].head_local, b[limb[1]].head_local
+        rest_off = _perp(_inner([b[n].head_local for n in limb[2]]) - ra, rc - ra)
+        default = _perp(turn @ rest_off, line)
+    else:
+        default = _perp(turn @ rest_dirs["forward"] * limb[3], line)
     if default.length < 1e-6:
         default = turn @ rest_dirs["forward"]
     default.normalize()
@@ -188,38 +277,42 @@ def _make_bones(context, armature, limbs):
         eb = armature.data.edit_bones
         layer = [i for i, on in enumerate(armature.data.layers) if on][:1] or [0]
         layers = [i == layer[0] for i in range(32)]
+        entry = rig_set(armature)
+        ride = entry[4] if entry else ("Hand",)
+        hips = hips_of(armature)
         for limb in limbs:
-            root, mid = eb[limb[2][0]], eb[limb[2][1]]
+            games = [eb[n] for n in limb[2]]
             tip = eb[limb[1]]
             size = _limb_length(armature, limb)
             t = eb.new(target_name(limb))
             t.head, t.tail, t.roll = tip.head.copy(), tip.tail.copy(), tip.roll
             t.length = max(0.12, size * 0.18)
-            if limb[5] == "Hand":
-                t.parent = eb[HIPS]  # the hands ride with the body; the feet stay on the floor
+            if limb[5] in ride:
+                t.parent = eb[hips]  # the hands ride with the body; the feet stay on the floor
             p = eb.new(pole_name(limb))
-            _pole_rest(p, t, mid)
-            upper = eb.new(chain_name(limb, 0))
-            upper.head, upper.tail = root.head.copy(), mid.head.copy()
-            upper.parent = root.parent
-            lower = eb.new(chain_name(limb, 1))
-            lower.head, lower.tail = mid.head.copy(), tip.head.copy()
-            lower.parent = upper
-            lower.use_connect = True
+            _pole_rest(p, t, eb[knee_of(limb)])
+            chain = []
+            for i, game in enumerate(games):
+                c = eb.new(chain_name(limb, i))
+                c.head = game.head.copy()
+                c.tail = (games[i + 1] if i + 1 < len(games) else tip).head.copy()
+                c.parent = chain[-1] if chain else games[0].parent
+                c.use_connect = bool(chain)
+                chain.append(c)
             riders = []
-            for i, (game, carrier) in enumerate(((root, upper), (mid, lower))):
+            for i, (game, carrier) in enumerate(zip(games, chain)):
                 r = eb.new(rider_name(limb, i))
                 r.head, r.tail, r.roll = game.head.copy(), game.tail.copy(), game.roll
                 r.parent = carrier
                 riders.append(r)
-            for bone in (t, p, upper, lower, *riders):
+            for bone in (t, p, *chain, *riders):
                 bone.use_deform = False
                 bone.layers = layers
     finally:
         bpy.ops.object.mode_set(mode='POSE' if keep_mode == 'POSE' else 'OBJECT')
         view.objects.active = keep_active
     for limb in limbs:
-        for i in range(2):
+        for i in range(len(limb[2])):
             for name in (chain_name(limb, i), rider_name(limb, i)):
                 armature.data.bones[name].hide = True
                 armature.pose.bones[name].rotation_mode = 'QUATERNION'
@@ -298,14 +391,14 @@ def _place(context, armature, limbs, side_local, rest_dirs, key_frame=None):
         root = pb[limb[2][0]]
         tips[limb] = pb[limb[1]].matrix.copy()
         line = pb[limb[1]].head - root.head
-        bend = _perp(pb[limb[2][1]].head - root.head, line)
+        bend = _perp(_inner([pb[n].head for n in limb[2]]) - root.head, line)
         if bend.length >= STRAIGHT_M:
             side = bend  # bent: the pole goes in the limb's own plane
         else:
             side = _perp(root.matrix.to_3x3() @ side_local[limb], line)
             if side.length < 1e-6:
                 side = root.matrix.to_3x3() @ side_local[limb]
-        poles[limb] = pb[limb[2][1]].head + side.normalized() * _limb_length(armature, limb)
+        poles[limb] = pb[knee_of(limb)].head + side.normalized() * _limb_length(armature, limb)
         locs[limb] = _chain_loc(armature, limb)
     for limb in limbs:
         pb[target_name(limb)].matrix = tips[limb]
@@ -325,13 +418,14 @@ def _constrain(armature, limb):
     """The IK on the helper chain; the game bones copy their riders; the tip sits on the
     chain's end and turns with the target. Returns the IK constraint."""
     pb = armature.pose.bones
-    ik = pb[chain_name(limb, 1)].constraints.new('IK')
+    n = len(limb[2])
+    ik = pb[chain_name(limb, n - 1)].constraints.new('IK')
     ik.name = CONSTRAINT
     ik.target, ik.subtarget = armature, target_name(limb)
     ik.pole_target, ik.pole_subtarget = armature, pole_name(limb)
-    ik.chain_count = 2
+    ik.chain_count = n
     ik.use_stretch = False
-    for i in range(2):
+    for i in range(n):
         c = pb[limb[2][i]].constraints.new('COPY_TRANSFORMS')
         c.name = CONSTRAINT
         c.target, c.subtarget = armature, rider_name(limb, i)
@@ -339,7 +433,7 @@ def _constrain(armature, limb):
     tip = pb[limb[1]]
     c = tip.constraints.new('COPY_LOCATION')
     c.name = CONSTRAINT
-    c.target, c.subtarget = armature, chain_name(limb, 1)
+    c.target, c.subtarget = armature, chain_name(limb, n - 1)
     c.head_tail = 1.0
     c.target_space = c.owner_space = 'POSE'
     c = tip.constraints.new('COPY_ROTATION')
@@ -408,7 +502,7 @@ def _fit_riders(context, armature, limbs, want, key_frame=None):
     Keyed on key_frame if given."""
     pb = armature.pose.bones
     for limb in limbs:
-        for i in range(2):
+        for i in range(len(limb[2])):
             rider = pb[rider_name(limb, i)]
             chain = pb[chain_name(limb, i)]
             m = rider.bone.matrix_local.inverted() @ chain.bone.matrix_local @ chain.matrix.inverted() @ want[limb[2][i]]
@@ -446,7 +540,7 @@ def _add_controls(context, armature):
     Between keys the limbs then follow the handles, which can differ from the old
     in-betweens; the report gives the largest difference. Returns a report dict."""
     check_rig(armature)
-    if len(limbs_of(armature)) < len(LIMBS):
+    if rig_set(armature) is None:
         from . import bodyrig
         report = bodyrig.add_controls(context, armature)
         report["others"] = key_missing(context, armature)
@@ -568,7 +662,7 @@ def scale_pairs(armature):
     from . import bodyrig
     if bodyrig.is_body(armature):
         return bodyrig.scale_pairs(armature)
-    return [(limb[2][i], rider_name(limb, i), "", {}) for limb in limbs_of(armature) for i in range(2)]
+    return [(limb[2][i], rider_name(limb, i), "", {}) for limb in limbs_of(armature) for i in range(len(limb[2]))]
 
 
 def _transform_var(drv, name, armature, bone):
@@ -984,7 +1078,7 @@ def upgrade_poles(context, armature):
     try:
         eb = armature.data.edit_bones
         for limb in limbs:
-            _pole_rest(eb[pole_name(limb)], eb[target_name(limb)], eb[limb[2][1]])
+            _pole_rest(eb[pole_name(limb)], eb[target_name(limb)], eb[knee_of(limb)])
     finally:
         bpy.ops.object.mode_set(mode='POSE' if keep_mode == 'POSE' else 'OBJECT')
         view.objects.active = keep_active

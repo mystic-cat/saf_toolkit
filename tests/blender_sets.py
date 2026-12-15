@@ -161,6 +161,7 @@ def main():
         her, grub = bpy.data.objects[her.name], bpy.data.objects[grub.name]
         her_rig, grub_rig = rig_of(addon, her), rig_of(addon, grub)
         scene = bpy.context.scene
+        scene.ssf_set_save_mode = 'COPY'    # the way before 2.5.32, still a choice
         markers_before = sorted((m.name, m.frame) for m in scene.timeline_markers)
         on_rig = her_rig.animation_data.action.name
         r = bpy.ops.scene_forge.save_export_set()
@@ -239,6 +240,60 @@ def main():
         r = bpy.ops.scene_forge.link_source('EXEC_DEFAULT', ref=old, filepath=base)
         check("Link Source records it", r == {'FINISHED'}
               and cs.same_file(addon.sets_bl.source_for(bpy.context, old)[0], base))
+
+        # 7. One file (2.5.32, the default): his working file is saved and is the set's source.
+        bpy.ops.wm.open_mainfile(filepath=base)
+        scene = bpy.context.scene
+        check("the one-file way is the default", scene.bl_rna.properties["ssf_set_save_mode"].default == 'THIS')
+        scene.ssf_set_save_mode = 'THIS'
+        copy_stamp = os.path.getmtime(src)
+        r = bpy.ops.scene_forge.save_export_set()
+        side = cs.load_sidecar(pack)
+        log = bpy.data.texts["Scene Forge sets"].as_string()
+        check("Save/Export Set saves the open file itself, no copy", r == {'FINISHED'}
+              and cs.same_file(bpy.data.filepath, base) and os.path.getmtime(src) == copy_stamp
+              and sorted(f for f in os.listdir(sources) if f.endswith(".blend")) == ["seed_drain_1.blend", "solo_1.blend"],
+              sorted(os.listdir(sources)))
+        check("the sidecar and sceneforge-sources.json record his file as the set's source",
+              all(cs.same_file(side["sources"].get(f"OSF/FFA/clips/{f}"), base) for f in want)
+              and cs.same_file(cs.set_source(sources, "seed_drain", 1), base))
+        check("the message says the set's source was the copy and is now his file",
+              "it is now human_seed_drain_1.blend" in log and "seed_drain_1.blend is not changed" in log, log[-400:])
+        check("an old entry pointing at the copy still opens (Open Source by the sidecar)",
+              cs.source_of({"sources": {"OSF/FFA/clips/x.gltf": src}}, "OSF/FFA/clips/x.gltf", sources)[0] == src)
+        r = bpy.ops.scene_forge.save_export_set()
+        check("again from his file: a plain save, nothing refused", r == {'FINISHED'} and cs.same_file(bpy.data.filepath, base))
+        bpy.ops.wm.save_mainfile()
+        r = bpy.ops.scene_forge.open_source(ref="OSF/FFA/clips/seed_drain_1_end_f.gltf")
+        check("Open Source now opens his working file", r == {'FINISHED'} and cs.same_file(bpy.data.filepath, base),
+              bpy.data.filepath)
+        # 8. Warnings: one animation on two rigs; a name that nearly follows the rule.
+        scene = bpy.context.scene
+        scene.ssf_set_name = ""
+        actors = {a: (t, r) for t, r, a, _v in addon.sets_bl.scene_actors(scene)}
+        (her, her_rig), (grub, grub_rig) = actors["f"], actors["x"]
+        her_act = bpy.data.actions["seed_drain_1_start"]
+        her_rig.animation_data.action = her_act
+        keep_grub = grub_rig.animation_data.action
+        grub_rig.animation_data.action = her_act
+        warn = addon.sets_bl.rig_warnings(scene)
+        check("one animation on two rigs is named, and that it does not fit the grub",
+              any("is on 2 rigs" in w for w in warn) and any("does not have" in w for w in warn), warn)
+        grub_rig.animation_data.action = keep_grub
+        bad = bpy.data.actions["seed_drain_1_end_x"].copy()
+        bad.name = "seed_drain_ 1_x"
+        scene.ssf_export_target = her.name
+        holder = type("P", (), {})()
+        sys.path.insert(0, os.path.join(REPO, "tests"))
+        from ui_recorder import Recorder
+        holder = Recorder()
+        addon.sets_bl.draw_naming(holder, bpy.context)
+        shown = [e[1] for e in holder.log if e[0] == "label"]
+        check("the Export box warns about 'seed_drain_ 1_x' (a space, and no part in a three-part set)",
+              any("seed_drain_ 1_x" in t and "whole-scene" in t for t in shown), shown)
+        r = bpy.ops.scene_forge.save_export_set()
+        log = bpy.data.texts["Scene Forge sets"].as_string().rsplit("\n\n", 2)[-2]
+        check("... and Save/Export Set lists it", "seed_drain_ 1_x" in log, log[-300:])
         print("NOTE the unsaved-changes refusal of Open Source needs a screen: headless Blender keeps "
               "is_dirty on even right after a save (proved in 3.6.23), so it is skipped there")
     finally:

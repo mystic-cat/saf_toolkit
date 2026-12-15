@@ -149,6 +149,33 @@ def set_actions(scene, key, number):
     return plan, problems
 
 
+def rig_warnings(scene):
+    """Plain warnings about the animations on the scene's rigs (2.5.32): one animation on two
+    rigs (picked from the Action list on the wrong actor), or an animation on a rig it does not
+    fit (it keys bones that rig does not have)."""
+    on = {}
+    out = []
+    for top, rig, _actor, _vco in scene_actors(scene):
+        act = _action(rig)
+        if act is None:
+            continue
+        on.setdefault(act.name, []).append(top)
+        if not fits(act, rig) and _bones(act):
+            out.append(f"'{act.name}' is on {utils.actor_label(top)} but keys bones that rig does not have "
+                       "(picked from the Action list on the wrong actor?)")
+    for name, tops in sorted(on.items()):
+        if len(tops) > 1:
+            out.append(f"'{name}' is on {len(tops)} rigs ({', '.join(utils.actor_label(t) for t in tops)}): "
+                       "each actor needs its own animation (New Animation)")
+    return out
+
+
+def name_warnings(scene, key, number):
+    """Animation names that nearly follow the set rule but not quite (clipsets.near_misses)."""
+    names = [a.name for a in bpy.data.actions if not a.name.startswith(clipsets_tmp())]
+    return [text for _n, text in clipsets.near_misses(names, key, number)]
+
+
 def clipsets_tmp():
     from . import clipfix
     return clipfix.TMP_PREFIXES[0]
@@ -197,7 +224,7 @@ def pack_of(scene):
 
 
 class SSF_OT_SaveExportSet(bpy.types.Operator):
-    """Write every animation of the set in this file, for every actor (Start, Loop and End, named by the set rule), then save the set's .blend in the source folder"""
+    """Write every animation of the set in this file, for every actor (Start, Loop and End, named by the set rule), then save this file as the set's source (or, with 'Save a copy', a copy in the source folder)"""
     bl_idname = "scene_forge.save_export_set"
     bl_label = "Save/Export Set"
     bl_options = {'REGISTER'}
@@ -216,8 +243,16 @@ class SSF_OT_SaveExportSet(bpy.types.Operator):
             self.report({'WARNING'}, problem or "The export folder does not exist!")
             return {'CANCELLED'}
         folder = source_folder(scene)
-        source = clipsets.source_blend(folder, key, number)
-        how, why = clipsets.save_plan(bpy.data.filepath, source, clipsets.copied_from(folder, source))
+        rule = clipsets.source_blend(folder, key, number)
+        one_file = scene.ssf_set_save_mode == 'THIS'
+        if one_file:
+            how, why = clipsets.save_plan_this(bpy.data.filepath, rule)
+            source = bpy.data.filepath or rule
+            before = clipsets.previous_source(folder, key, number) if os.path.isdir(folder) else ""
+        else:
+            source = rule
+            how, why = clipsets.save_plan(bpy.data.filepath, source, clipsets.copied_from(folder, source))
+            before = ""
         if how == 'REFUSE':
             self.report({'WARNING'}, f"Nothing written: {why}.")
             return {'CANCELLED'}
@@ -225,6 +260,7 @@ class SSF_OT_SaveExportSet(bpy.types.Operator):
             self.report({'WARNING'}, f"The source folder {folder} does not exist (nor its parent).")
             return {'CANCELLED'}
         plan, problems = set_actions(scene, key, number)
+        problems = rig_warnings(scene) + name_warnings(scene, key, number) + problems
         if not plan:
             self.report({'WARNING'}, f"No animation of {clipsets.title(key, number)} in this file "
                                      f"(name them like {clipsets.action_stem(key, number, 'start')}).")
@@ -270,6 +306,9 @@ class SSF_OT_SaveExportSet(bpy.types.Operator):
                    + "; ".join(failed) + ". ")
         msg += (f"{clipsets.title(key, number)}: {len(written)} clip(s) written ({names})"
                 + (", each passed the clip check" if written else "") + f"; source saved: {why}.")
+        if before and not clipsets.same_file(before, source):
+            msg += (f" The set's source was {before}; it is now {os.path.basename(source)}. "
+                    f"{os.path.basename(before)} is not changed (delete it when you no longer need it).")
         if not refs and written:
             msg += " (No pack loaded in the Scene panel, or the clips are outside it: the source link is by name only.)"
         if problems:
@@ -284,6 +323,8 @@ class SSF_OT_SaveExportSet(bpy.types.Operator):
         else:
             bpy.ops.wm.save_as_mainfile(filepath=source, copy=True)
             clipsets.note_copy(folder, source, open_file)
+        if one_file:
+            clipsets.note_source(folder, key, number, bpy.data.filepath)
         self.report({'ERROR'} if failed else {'WARNING'} if problems else {'INFO'}, msg)
         return {'FINISHED'} if written else {'CANCELLED'}
 
@@ -343,9 +384,24 @@ def draw_naming(layout, context):
     if top is not None:
         stem, problem = export_stem(context, top)
         layout.label(text=(f"Writes {stem}.gltf" if stem else problem), icon='FILE' if stem else 'ERROR')
+    key, number, _part = current_set(scene, top)
+    warn = rig_warnings(scene) + (name_warnings(scene, key, number) if key else [])
+    if warn:
+        col = layout.column(align=True)
+        col.alert = True
+        for text in warn[:4]:
+            col.label(text=text, icon='ERROR')
+        if len(warn) > 4:
+            col.label(text=f"... and {len(warn) - 4} more (Save/Export Set lists them all)")
     row = layout.row(align=True)
     row.prop(scene, "ssf_source_folder", text="Sources")
     row.operator("scene_forge.pick_path", text="", icon='FILEBROWSER').kind = 'sources'
+    layout.row().prop(scene, "ssf_set_save_mode", expand=True)
+    if scene.ssf_set_save_mode == 'THIS':
+        name = os.path.basename(bpy.data.filepath) if bpy.data.filepath else ""
+        layout.label(text=(f"Save/Export Set saves {name}: one file per set" if name
+                           else "Never saved: Save/Export Set saves it in Sources by the set's name"),
+                     icon='FILE_BLEND')
 
 
 def draw_buttons(layout, _context):
@@ -548,6 +604,13 @@ def register_props():
         description="f or m for a human body (plus vco for a VCO body), x for a creature, a digit for a second one")
     S.ssf_actor_token = bpy.props.StringProperty(name="Actor", default="f",
                                                  description="The actor part of the file name: f, m, x, f2, x2, f_vco")
+    S.ssf_set_save_mode = bpy.props.EnumProperty(
+        name="Source",
+        items=[('THIS', "Save this file", "Save/Export Set saves the open file and records it as the set's "
+                "source: one file per set (a file never saved is saved in Sources as <set>_<n>.blend)"),
+               ('COPY', "Save a copy", "Save/Export Set saves a copy as <set>_<n>.blend in Sources and "
+                "leaves the open file as it is (the way before 2.5.32)")],
+        default='THIS')
     S.ssf_source_folder = bpy.props.StringProperty(
         name="Source Folder", subtype='DIR_PATH', default="",
         update=folders.path_updater("sources", "ssf_source_folder"),
@@ -559,7 +622,7 @@ def register_props():
 
 def unregister_props():
     for prop in ("ssf_clip_naming", "ssf_set_name", "ssf_set_number", "ssf_set_part", "ssf_actor_auto",
-                 "ssf_actor_token", "ssf_source_folder"):
+                 "ssf_actor_token", "ssf_source_folder", "ssf_set_save_mode"):
         delattr(bpy.types.Scene, prop)
     if _after_open in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.remove(_after_open)

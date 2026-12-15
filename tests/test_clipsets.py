@@ -148,5 +148,40 @@ class SourceTest(unittest.TestCase):
             self.assertEqual(clipsets.save_plan(base, src, clipsets.copied_from(d, src))[0], "COPY")
 
 
+    def test_one_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            rule = clipsets.source_blend(d, "xenogrub_release", 1)
+            work = os.path.join(d, "xenogrub_womb_release.blend")
+            self.assertEqual(clipsets.save_plan_this(work, rule)[0], "SAVE")
+            self.assertEqual(clipsets.save_plan_this("", rule)[0], "SAVE_AS")
+            open(rule, "wb").close()    # the 2.5.31 copy
+            self.assertEqual(clipsets.save_plan_this("", rule)[0], "REFUSE")
+            self.assertEqual(clipsets.save_plan_this(work, rule)[0], "SAVE")
+            clipsets.note_copy(d, rule, work)
+            self.assertEqual(clipsets.previous_source(d, "xenogrub_release", 1), rule)
+            ref = "OSF/FFA/clips/xenogrub_release_1_start_x.gltf"
+            # an old sidecar entry pointing at the copy still opens it
+            self.assertEqual(clipsets.source_of({"sources": {ref: rule}}, ref, d), (rule, "recorded"))
+            self.assertEqual(clipsets.source_of({"sources": {}}, ref, d), (rule, "by name"))
+            open(work, "wb").close()
+            clipsets.note_source(d, "xenogrub_release", 1, work)
+            self.assertEqual(clipsets.set_source(d, "xenogrub_release", 1), work)
+            self.assertEqual(clipsets.copied_from(d, rule), work)   # the old note is kept
+            self.assertEqual(clipsets.source_of({"sources": {}}, ref, d), (work, "recorded"))
+            self.assertEqual(clipsets.previous_source(d, "xenogrub_release", 1), work)
+
+    def test_near_misses(self):
+        names = ["xenogrub_release_1_start", "xenogrub_release_1_loop", "xenogrub_release_ 1_x",
+                 "xenogrub_release_1_start_x", "xenogrub_relase_1_end_x", "xenogrub_release_1_loop_x.001",
+                 "xenogrub_release_2_start", "xenogrub_carry_1_start_x", "seed_drain_1_start"]
+        got = dict(clipsets.near_misses(names, "xenogrub_release", 1))
+        self.assertEqual(sorted(got), ["xenogrub_relase_1_end_x", "xenogrub_release_ 1_x",
+                                       "xenogrub_release_1_loop_x.001"])
+        self.assertIn("written as xenogrub_release_1_x", got["xenogrub_release_ 1_x"])
+        self.assertIn("whole-scene", got["xenogrub_release_ 1_x"])
+        self.assertIn("left out", got["xenogrub_relase_1_end_x"])
+        self.assertEqual(clipsets.near_misses(["seed_drain_1_start", "seed_drain_1_start_x"], "seed_drain", 1), [])
+
+
 if __name__ == "__main__":
     unittest.main()

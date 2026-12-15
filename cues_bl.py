@@ -105,11 +105,27 @@ class SSF_OT_CueMoveHere(bpy.types.Operator):
 
 
 class SSF_OT_CueSetValue(bpy.types.Operator):
-    """Give this cue the value in the Value field (blank = equal share)"""
+    """Edit this cue's value: a box opens with its value; type the new one and click OK (blank = equal share)"""
     bl_idname = "scene_forge.cue_set_value"
-    bl_label = "Set Cue Value"
+    bl_label = "Cue Value"
     bl_options = {'REGISTER', 'UNDO'}
-    index: bpy.props.IntProperty()
+    index: bpy.props.IntProperty(options={'HIDDEN'})
+    value: bpy.props.StringProperty(name="Value", description="The cue's value, e.g. 0.5 (blank = equal share)")
+
+    def invoke(self, context, _event):
+        m = _marker(context.scene, self.index)
+        beat, old = cues.split_id(cues.cue_id(m.name) or "") if m is not None else (None, "")
+        if beat is None:
+            self.report({'WARNING'}, "Only a sif.<beat> cue has a value; rename other cues in the timeline")
+            return {'CANCELLED'}
+        self.value = old
+        return context.window_manager.invoke_props_dialog(self)
+
+    def draw(self, context):
+        m = _marker(context.scene, self.index)
+        if m is not None:
+            self.layout.label(text=f"{cues.cue_id(m.name)} on frame {m.frame}")
+        self.layout.prop(self, "value")
 
     def execute(self, context):
         scene = context.scene
@@ -120,8 +136,10 @@ class SSF_OT_CueSetValue(bpy.types.Operator):
         if beat is None:
             self.report({'WARNING'}, "Only a sif.<beat> cue has a value; rename other cues in the timeline")
             return {'CANCELLED'}
+        # Typed in the box (or the redo panel); run from a script without one: the Value field above.
+        value = self.value if self.properties.is_property_set("value") else scene.ssf_cue_value
         try:
-            m.name = cues.with_loop(cues.make_marker_name(beat, scene.ssf_cue_value), cues.cue_repeat(m.name) == "loop")
+            m.name = cues.with_loop(cues.make_marker_name(beat, value), cues.cue_repeat(m.name) == "loop")
         except cues.CueError as err:
             self.report({'WARNING'}, str(err))
             return {'CANCELLED'}

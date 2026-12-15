@@ -28,6 +28,8 @@ sys.path.insert(0, os.path.join(REPO, "tests"))
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 OUT = os.path.abspath(argv[0]) if argv else os.path.join(REPO, "tests", "_out")
 SOURCE = argv[1] if len(argv) > 1 else r"D:\Dev\Starfield\work\animation\Animations\Xenogrub_Female_Mate_1.blend"
+if not os.path.isfile(SOURCE):  # his old files moved to Animations\Old (12-15); only a copy is used
+    SOURCE = os.path.join(os.path.dirname(SOURCE), "Old", os.path.basename(SOURCE))
 os.makedirs(OUT, exist_ok=True)
 results = []
 

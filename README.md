@@ -180,12 +180,19 @@ The model stays as it is. Save the .blend yourself to keep the work; every actio
 **Save/Export Set** writes every animation of the set in this file, for every actor, without switching animations by hand.
 - Name the animations like New Animation does: `seed_drain_1_start`, `seed_drain_1_loop`, `seed_drain_1_end`. A second actor's get its token: `seed_drain_1_start_x`.
 - An animation without an actor token goes to the actor whose rig it fits. Each clip gets that animation's own cue markers (New Animation keeps them on it); the timeline and the rig are put back afterwards.
-- Then it saves the set's .blend, `<Source folder>/<set>_<n>.blend` (first default `D:\Dev\Starfield\work\animation\Animations\FFA`):
+- Then it saves the set's source. **Save this file** (the default from 2.5.32) is one file per set:
+  - the open file is saved (a plain Ctrl+S save) and recorded as the set's source; no copy is made;
+  - a file never saved is saved as `<Source folder>/<set>_<n>.blend` and stays open (if that file already exists, nothing is written: save your file first with File > Save As);
+  - if the set's source was another file (the copy an older version made in FFA), the message names it. That file is not changed; delete it when you no longer need it.
+- **Save a copy** is the way before 2.5.32: it saves `<Source folder>/<set>_<n>.blend` (first default `D:\Dev\Starfield\work\animation\Animations\FFA`):
   - the open file is the source: a plain save;
   - the file was never saved: it is saved as the source and stays open;
   - another file (a base file) is open: a copy is saved as the source and your file is left as it is. Later Save/Exports from that same file may update the copy;
   - if the source exists and was not made from the open file, nothing is written and the message says to use Open Source.
-- Each clip's source is noted in `<pack>.sceneforge.json` beside the pack, for example `ffa.sceneforge.json`. OSF reads only `*.osf.json` and `*.sounds.json`, so it never reads this file.
+- Each clip's source is noted in `<pack>.sceneforge.json` beside the pack, for example `ffa.sceneforge.json`. OSF reads only `*.osf.json` and `*.sounds.json`, so it never reads this file. The set's source file is also noted in `sceneforge-sources.json` in the Source folder. Older notes that point at a copy still open it.
+- **Warnings** (in the Export box and in Save/Export Set's message):
+  - one animation on two rigs, or an animation on a rig it does not fit (picked from the Action list on the wrong actor);
+  - an animation name that nearly follows the rule but not quite. A space or a stray `_` (`xenogrub_release_ 1_x`) is written under the rule's spelling. A missing part in a set that has parts is written as a whole-scene clip. A misspelt set name or a `.001` copy is left out.
 
 **Scene Builder.** **Pick Set...** above the parts lists only the sets that have a clip for every part and every role (by race and Clips For), and fills them all at once. Under each picked clip:
 - **Source:** the .blend it came from, with **Open Source** (save first: opening another file does not ask). It opens the .blend with that clip's animation on its actor.
@@ -286,6 +293,15 @@ With the IK on, the pose you see lives in the handles. 2.5.30 makes sure the han
 - When the body gets a key on a frame (I with the body bones picked, or auto-keying), the handles are keyed on that frame too, as they stand.
 - If any keyed frame of the animation on the rig has a handle without a key, the IK box says **"IK handles are not keyed: your pose is not saved"** and lists the frames. **Key the IK Handles as Shown** keys them on every keyed frame, as the 3D view shows each one now.
 - Remove IK on one rig only takes that rig's handle keys out of that rig's animations. Up to 2.5.29, Remove on one rig, e.g. the grub, deleted every rig's handle keys in the whole file.
+
+### IK Legs on the Terrormorph and Quadruped A (2.5.32)
+
+**Add IK Legs and Arms** works on these creatures too. Every leg gets an orange foot handle and a knee handle, and every handle stays where it is when the body moves, so all the feet stay planted.
+- **Terrormorph** (Base, Anomaly, Plated): the hind legs (Foot, Knee), the arms (Hand, Elbow) and the two big spider legs (SpiderFoot, SpiderKnee). A spider leg bends three bones, and its knee handle sits on its middle joint (the top of the arc).
+- **Quadruped A** (every model, e.g. the Ankylosaurus) and **Quadruped C** (the same leg bones): the front legs (FrontFoot, FrontKnee) and the back legs (BackFoot, BackKnee). The foot handle sits on the ankle, and the toes ride on it.
+- **Pick Hips** picks C_hips and C_spine (the hips and the chest): G moves the body over the planted feet. C_hips alone moves the rear; C_spine alone moves the front.
+- R on a foot handle turns only that foot. The tail, neck and jaw are posed directly, as before.
+- Everything else is as on VCO: the handles are keyed with the body, Remove only touches that rig, the clip export bakes plain keys, and the "not keyed" warning and Key the IK Handles as Shown work the same.
 
 ### IK Body Curve: the Xenogrub and the Heatleech
 

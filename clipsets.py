@@ -118,6 +118,41 @@ def next_number(names, set_key):
     return max(used) + 1 if used else 1
 
 
+def near_misses(names, set_key, number):
+    """[(name, plain text)]: animation names that nearly follow the set rule for this set but not
+    quite, so Save/Export Set would leave them out or write them as something else (2.5.32):
+    - the set and number read right, but the name is not the rule's spelling (a space, a double
+      _, a .001 ending): it is written, but rename it;
+    - no part while the set's other animations have parts: it is written as a whole-scene clip;
+    - a set name one slip away from this one (xenogrub_relase, xenogrub_release1, a .001 copy):
+      it is left out."""
+    import difflib
+    key = clean_set(set_key)
+    parts = {parse(n).part for n in names if parse(n).set == key and parse(n).number == number}
+    out = []
+    for n in names:
+        p = parse(n)
+        if p.set == key and p.number == number:
+            right = compose(key, number, p.part, p.actor, p.vco)
+            notes = []
+            if n != right:
+                notes.append(f"is not spelled by the rule (written as {right})")
+            if not p.part and parts - {""}:
+                notes.append("has no part (start, loop or end) while the set's others do, so it is written as a "
+                             "whole-scene clip")
+            if notes:
+                out.append((n, f"'{n}' " + " and ".join(notes)))
+            continue
+        if not p.set or (p.set == key and p.number != number):
+            continue
+        base = re.sub(r"_?\d+$", "", p.set)
+        close = base == key or difflib.SequenceMatcher(None, p.set, key).ratio() >= 0.88
+        if close and (p.number == number or base == key):
+            out.append((n, f"'{n}' looks like {title(key, number)} but reads as set '{p.set}' {p.number}: "
+                           f"it is left out (rename it like {compose(key, number, p.part or 'start', p.actor)})"))
+    return out
+
+
 def sets_of(names):
     """{(set, number): [(name, Parsed)]} for names that have set words."""
     out = {}
@@ -248,17 +283,49 @@ def record_sources(pack_path, refs, blend):
 
 
 def source_of(sidecar, ref, folder=""):
-    """(blend path, how): from the sidecar, else by the rule in folder if that file exists, else ("", "")."""
+    """(blend path, how): from the sidecar, else the set's source recorded in folder's
+    sceneforge-sources.json, else by the rule in folder if that file exists, else ("", "")."""
     hit = sidecar.get("sources", {}).get(ref)
     if hit:
         return hit, "recorded"
     if folder:
         p = parse(ref)
         if p.set:
+            own = set_source(folder, p.set, p.number)
+            if own and os.path.isfile(own):
+                return own, "recorded"
             path = source_blend(folder, p.set, p.number)
             if os.path.isfile(path):
                 return path, "by name"
     return "", ""
+
+
+def set_source(folder, key, number):
+    """The file recorded as the set's source by Save/Export Set (the one-file way), '' if none."""
+    name = os.path.basename(source_blend(folder, key, number))
+    entry = load_json(os.path.join(folder, SOURCES_INDEX)).get(name, {})
+    return entry.get("source", "") if isinstance(entry, dict) else ""
+
+
+def note_source(folder, key, number, blend):
+    """Record blend (his own working file) as the set's source in sceneforge-sources.json."""
+    path = os.path.join(folder, SOURCES_INDEX)
+    data = load_json(path)
+    name = os.path.basename(source_blend(folder, key, number))
+    old = data.get(name)
+    entry = dict(old) if isinstance(old, dict) else {}
+    entry["source"] = blend
+    data[name] = entry
+    save_json(path, data)
+
+
+def previous_source(folder, key, number):
+    """The file that was the set's source before (a recorded one, else the copy by the rule), '' if none."""
+    own = set_source(folder, key, number)
+    if own and os.path.isfile(own):
+        return own
+    path = source_blend(folder, key, number)
+    return path if os.path.isfile(path) else ""
 
 
 def copied_from(folder, blend):
@@ -276,6 +343,19 @@ def note_copy(folder, blend, from_file):
 
 def same_file(a, b):
     return bool(a and b) and os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
+
+
+def save_plan_this(open_file, source):
+    """The one-file way (2.5.32): ('SAVE'|'SAVE_AS'|'REFUSE', reason). The open file is saved and
+    is the set's source; a file never saved is saved as the rule's file (source) unless that
+    file already exists."""
+    if open_file:
+        return "SAVE", "this file is saved and is the set's source (no copy)"
+    if os.path.exists(source):
+        return "REFUSE", (f"this file was never saved and {os.path.basename(source)} already exists; "
+                          "save this file first (File > Save As, any name), then Save/Export Set")
+    return "SAVE_AS", (f"this file was never saved; it is saved as {os.path.basename(source)} in the source "
+                       "folder and stays open")
 
 
 def save_plan(open_file, source, copied_from_file):

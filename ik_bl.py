@@ -37,8 +37,18 @@ def _to_object_mode(context):
 
 
 def is_creature(armature):
-    """A rig with no human legs and arms: the body curve's (or none)."""
-    return armature is not None and armature.type == 'ARMATURE' and len(ikrig.limbs_of(armature)) < len(ikrig.LIMBS)
+    """A rig with no legs IK knows: the body curve's (or none)."""
+    return armature is not None and armature.type == 'ARMATURE' and ikrig.rig_set(armature) is None
+
+
+def hips_label(armature):
+    """What Pick Hips picks, in his words."""
+    if bodyrig.is_body(armature):
+        return "Body"
+    entry = ikrig.rig_set(armature)
+    if entry is not None and entry[0] != "human":
+        return f"{entry[3]} and {', '.join(entry[5])} (the hips and the chest)"
+    return "COM (the hips)"
 
 
 def grab_hips(context, armature):
@@ -53,10 +63,14 @@ def grab_hips(context, armature):
     bpy.ops.object.mode_set(mode='POSE')
     for bone in armature.data.bones:
         bone.select = bone.select_head = bone.select_tail = False
-    hips = armature.data.bones.get(bodyrig.BODY if bodyrig.is_body(armature) else ikrig.HIPS)
+    hips = armature.data.bones.get(bodyrig.BODY if bodyrig.is_body(armature) else ikrig.hips_of(armature))
     if hips is not None:
         hips.select = True
         armature.data.bones.active = hips
+    entry = ikrig.rig_set(armature)
+    for name in (entry[5] if entry is not None and not bodyrig.is_body(armature) else ()):
+        if name in armature.data.bones:
+            armature.data.bones[name].select = True
 
 
 def _others_note(report):
@@ -87,7 +101,12 @@ class SSF_OT_IkAdd(bpy.types.Operator):
         grab_hips(context, armature)
         if "segments" in report:
             return self._creature(context, armature, report)
-        notes = [f"handles on both feet and hands of {armature.name}; COM (the hips) is picked: press G to move it"]
+        if ikrig.is_legged_creature(armature):
+            legs = ikrig.limbs_of(armature)
+            notes = [f"handles on the {len(legs)} feet of {armature.name} ({', '.join(l[4] for l in legs)}); "
+                     f"{hips_label(armature)} are picked: press G to move the body, the feet stay put"]
+        else:
+            notes = [f"handles on both feet and hands of {armature.name}; COM (the hips) is picked: press G to move it"]
         if armature.pose.use_auto_ik:
             armature.pose.use_auto_ik = False  # it would turn the handles' parents while you drag
             notes.append("Auto IK switched off (the handles do its job)")
@@ -239,7 +258,7 @@ class SSF_OT_IkGrabHips(bpy.types.Operator):
             self.report({'WARNING'}, "Pick an actor with a rig as the Target first.")
             return {'CANCELLED'}
         grab_hips(context, armature)
-        what = "Body" if bodyrig.is_body(armature) else "COM (the hips)"
+        what = hips_label(armature)
         self.report({'INFO'}, f"{what} picked on {armature.name}: press G, move the mouse, click to drop.")
         return {'FINISHED'}
 
@@ -355,14 +374,19 @@ def draw_ik(layout, context):
         else:
             layout.operator("scene_forge.ik_add", text="Add IK Body Curve", icon='CON_SPLINEIK')
         return
+    legged = ikrig.is_legged_creature(armature)
     if ikrig.has_controls(armature):
         row = layout.row(align=True)
-        row.operator("scene_forge.ik_grab_hips", text="Pick Hips (COM)", icon='BONE_DATA')
+        row.operator("scene_forge.ik_grab_hips", text="Pick Hips" if legged else "Pick Hips (COM)", icon='BONE_DATA')
         row.operator("scene_forge.ik_remove", text="Remove IK Legs and Arms", icon='X')
         layout.prop(context.scene, "ssf_ik_keep_between")
         unkeyed_line(layout, armature)
-        layout.label(text="Pull COM down: knees bend. Orange handles: feet, hands, knees, elbows.", icon='INFO')
-        layout.label(text="Turn a hand or foot: pick its handle, press R. The arm or leg stays.", icon='INFO')
+        if legged:
+            layout.label(text="Pick Hips, G down: the legs bend, the feet stay. C_hips alone: the rear.", icon='INFO')
+            layout.label(text="Orange handles: each foot and its knee. R on a foot turns only the foot.", icon='INFO')
+        else:
+            layout.label(text="Pull COM down: knees bend. Orange handles: feet, hands, knees, elbows.", icon='INFO')
+            layout.label(text="Turn a hand or foot: pick its handle, press R. The arm or leg stays.", icon='INFO')
         note = armature.get(NOTE_KEY)
         if note:
             layout.label(text=note, icon='CHECKMARK' if note.startswith("IK updated") else 'ERROR')

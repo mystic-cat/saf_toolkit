@@ -559,15 +559,16 @@ def main():
     check(f"every LarvaA model ({len(models)}) takes the body curve: nothing moves on keyed frames, the Head "
           "handle pulls, Remove keeps the look", len(models) == 16 and not bad, bad or f"{len(rows)} models")
 
-    # 4. A creature with legs is refused with a plain message, nothing added.
-    res, top, arm = import_creature(scene, "QuadrupedA", "Trihorn.gltf")
+    # 4. A creature with legs IK does not know yet is refused with a plain message, nothing added
+    # (Quadruped A, e.g. the Trihorn, takes IK Legs from 2.5.32: Quadruped B's Loxodonta does not).
+    res, top, arm = import_creature(scene, "QuadrupedB", "Loxodonta.gltf")
     try:
         ik.check_rig(arm)
         said = ""
     except ik.IkProblem as err:
         said = str(err)
     r = bpy.ops.scene_forge.ik_add()
-    check("a creature with legs (Trihorn): refused, says legs come later, nothing added",
+    check("a creature with legs IK does not know (Loxodonta): refused, says legs come later, nothing added",
           r == {'CANCELLED'} and "later version" in said and not ik.has_controls(arm) and not body.curves_of(arm), said)
 
 

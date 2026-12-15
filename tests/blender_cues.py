@@ -94,6 +94,11 @@ def main():
     scene.ssf_cue_value = "1"
     bpy.ops.scene_forge.cue_set_value(index=latch)
     check("move and value", (scene.timeline_markers[latch].frame, scene.timeline_markers[latch].name) == (42, "sif.latch=1"))
+    bpy.ops.scene_forge.cue_set_value(index=latch, value="0.25")
+    props = bpy.ops.scene_forge.cue_set_value.get_rna_type().properties
+    check("a cue's own value, typed in its box (2.5.32): the box and the redo panel show Value, not index",
+          scene.timeline_markers[latch].name == "sif.latch=0.25" and not props["value"].is_hidden
+          and props["index"].is_hidden, scene.timeline_markers[latch].name)
     other = scene.timeline_markers.new("cue:my.event", frame=30)
     index = list(scene.timeline_markers).index(other)
     refused = 'CANCELLED' in bpy.ops.scene_forge.cue_set_value(index=index)
