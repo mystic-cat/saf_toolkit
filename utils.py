@@ -328,26 +328,39 @@ def actor_size(top):
     return sx
 
 
-# Stage sizes FF jumps young creatures between (his ruling 12-12, FF batch 4). Xenogrub young
-# are born at 0.60; the other species' stages start at 0.20 and are added here once set.
-# (key, label, size)
+# Stage sizes FF jumps young creatures between: FF_MasterCycleScript.StageScale (Newborn 0,
+# Juvenile 1, Adolescent 2, adult 3 and up at 1.0). The Xenogrub and the Heatleech have their own
+# rows; every other species (the Terrormorph among them) takes FF's default 0.20 / 0.47 / 0.73.
+# (key, label, size, number). Blender saves the choice as its number, so a row keeps its number
+# for good: 2.5.37 and before had Xenogrub 0-2, Adult 3, Custom 4; rows added later take new
+# numbers whatever their place in the list.
 SIZE_STAGES = (
-    ("XENO_NEWBORN", "Xenogrub Newborn (0.60)", 0.60),
-    ("XENO_JUVENILE", "Xenogrub Juvenile (0.75)", 0.75),
-    ("XENO_ADOLESCENT", "Xenogrub Adolescent (0.90)", 0.90),
-    ("ADULT", "Adult / full size (1.00)", 1.00),
+    ("XENO_NEWBORN", "Xenogrub Newborn (0.60)", 0.60, 0),
+    ("XENO_JUVENILE", "Xenogrub Juvenile (0.75)", 0.75, 1),
+    ("XENO_ADOLESCENT", "Xenogrub Adolescent (0.90)", 0.90, 2),
+    ("HEAT_NEWBORN", "Heatleech Newborn (0.50)", 0.50, 5),
+    ("HEAT_JUVENILE", "Heatleech Juvenile (0.67)", 0.67, 6),
+    ("HEAT_ADOLESCENT", "Heatleech Adolescent (0.83)", 0.83, 7),
+    ("TERROR_NEWBORN", "Terrormorph Newborn (0.20)", 0.20, 8),
+    ("TERROR_JUVENILE", "Terrormorph Juvenile (0.47)", 0.47, 9),
+    ("TERROR_ADOLESCENT", "Terrormorph Adolescent (0.73)", 0.73, 10),
+    ("OTHER_NEWBORN", "Other creatures Newborn (0.20)", 0.20, 11),
+    ("OTHER_JUVENILE", "Other creatures Juvenile (0.47)", 0.47, 12),
+    ("OTHER_ADOLESCENT", "Other creatures Adolescent (0.73)", 0.73, 13),
+    ("ADULT", "Adult / full size (1.00)", 1.00, 3),
 )
+CUSTOM_NUMBER = 4
 
 
 def size_stage_items(_self=None, _context=None):
-    items = [(key, label, f"Scale {size:.2f}") for key, label, size in SIZE_STAGES]
-    items.append(("CUSTOM", "Custom", "Type any size"))
+    items = [(key, label, f"Scale {size:.2f}", number) for key, label, size, number in SIZE_STAGES]
+    items.append(("CUSTOM", "Custom", "Type any size", CUSTOM_NUMBER))
     return items
 
 
 def stage_size(scene):
     """The size the picker resolves to: the stage's size, or the typed one for Custom."""
-    for key, _label, size in SIZE_STAGES:
+    for key, _label, size, _number in SIZE_STAGES:
         if scene.ssf_size_stage == key:
             return size
     return scene.ssf_actor_size

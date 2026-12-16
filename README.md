@@ -137,7 +137,7 @@ Record the take a little longer than one cycle (PoseCapture), then:
 
 ### Pose a creature at its in-game size
 For a scene that plays at one creature size (e.g. a Xenogrub nurse version at 0.60):
-1. Pick the creature's top object as the **Target**, pick its stage in **Size** (Xenogrub Newborn 0.60, Juvenile 0.75, Adolescent 0.90, Adult 1.00, or **Custom** to type any size) and click **Set Size**. The creature shrinks evenly about where it stands, the way the game scales it.
+1. Pick the creature's top object as the **Target**, pick its stage in **Size**. The sizes are FF's: Xenogrub Newborn 0.60, Juvenile 0.75 and Adolescent 0.90; Heatleech 0.50, 0.67 and 0.83; Terrormorph and every other creature 0.20, 0.47 and 0.73; Adult 1.00 for all; or **Custom** to type any size and click **Set Size**. The creature shrinks evenly about where it stands, the way the game scales it.
 2. Pose and animate at that size: what you see is what plays.
 3. Export as usual. The clip carries no scale; the export message says the size it was posed at, and the scene's size window should match it.
 
