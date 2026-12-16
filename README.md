@@ -143,6 +143,12 @@ For a scene that plays at one creature size (e.g. a Xenogrub nurse version at 0.
 
 **Adult** then **Set Size** puts it back to full size.
 
+**Sizing with the IK on (2.5.39).** Set Size, or S on the actor's top object, works with every IK on, in either order: IK first and then sized, or sized first and then IK added. This covers IK Legs and Arms with the Body handle (her, the Terrormorph with its face fingers, Quadruped A and C) and the IK Body Curve (the Xenogrub, the Heatleech).
+- Every bone and the mesh show at their full-size place times the size, and nothing stretches.
+- The clip is the same at any size.
+- **Before 2.5.39** the actor broke when sized. The Body handle's hold on COM dropped the size, and the body curve stayed at the size it had when the IK was added.
+- **Files with IK from before:** they mend themselves when opened. The IK box then says "IK updated (sizing with the IK on)"; save to keep it. No key changes.
+
 ### Pivot at Contact Point (creatures that must meet her at any size)
 OSF places each actor's origin at the scene anchor plus the role's `offset` (metres, not scaled), and the actor's scale shrinks the clip's own travel. A grub at scale 0.6 that travels 50 cm to her chest in the clip only travels 30 cm and misses. Re-rooted, its contact point sits at its origin and the role's offset puts that point on her, so newborn, juvenile and adult all meet at the same place.
 

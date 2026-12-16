@@ -385,7 +385,7 @@ def draw_naming(layout, context):
         stem, problem = export_stem(context, top)
         layout.label(text=(f"Writes {stem}.gltf" if stem else problem), icon='FILE' if stem else 'ERROR')
     key, number, _part = current_set(scene, top)
-    warn = rig_warnings(scene) + (name_warnings(scene, key, number) if key else [])
+    warn = rig_warnings(scene)
     if warn:
         col = layout.column(align=True)
         col.alert = True
@@ -393,6 +393,15 @@ def draw_naming(layout, context):
             col.label(text=text, icon='ERROR')
         if len(warn) > 4:
             col.label(text=f"... and {len(warn) - 4} more (Save/Export Set lists them all)")
+    # 2.5.39: a name that does not follow the set rule is a note about the name, not an error
+    # (it read as a failed Size change on the Heatleech, 12-16)
+    notes = name_warnings(scene, key, number) if key else []
+    if notes:
+        col = layout.column(align=True)
+        for text in notes[:3]:
+            col.label(text="Name note: " + text, icon='INFO')
+        if len(notes) > 3:
+            col.label(text=f"... and {len(notes) - 3} more name notes (Save/Export Set lists them all)")
     row = layout.row(align=True)
     row.prop(scene, "ssf_source_folder", text="Sources")
     row.operator("scene_forge.pick_path", text="", icon='FILEBROWSER').kind = 'sources'

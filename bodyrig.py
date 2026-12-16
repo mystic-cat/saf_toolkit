@@ -286,6 +286,7 @@ def _make_curves(context, armature, segs):
         for c in collections:
             c.objects.link(obj)
         obj.matrix_world = armature.matrix_world.copy()
+        follow_rig(obj, armature)
         for i, bone in enumerate(hooks):
             mod = obj.modifiers.new(f"{P}hook_{i}", 'HOOK')
             mod.object, mod.subtarget = armature, bone
@@ -534,6 +535,27 @@ def picked(armature, name):
         if name in (end_name(s), mid_name(s)):
             return set(s["bones"])
     return set()
+
+
+# The curve object stays out of the actor (the clip export never sees it), but its place, turn
+# and size follow the rig object (2.5.39). Before, it kept the place and size the rig had when
+# the IK was added: sizing the actor afterwards (Set Size, or S on its top object) left the
+# curve at the old size and the Spline IK bent the body to it.
+FOLLOW_RIG = P + "follow rig"
+
+
+def follow_rig(obj, armature):
+    for c in [c for c in obj.constraints if c.name == FOLLOW_RIG]:
+        obj.constraints.remove(c)
+    c = obj.constraints.new('COPY_TRANSFORMS')
+    c.name = FOLLOW_RIG
+    c.target = armature
+    return c
+
+
+def curves_not_following(armature):
+    """Curve objects made before 2.5.39 (they do not follow the rig's size)."""
+    return [o for o in curves_of(armature) if not any(c.name == FOLLOW_RIG for c in o.constraints)]
 
 
 def remove_curves(armature):

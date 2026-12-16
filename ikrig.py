@@ -629,7 +629,10 @@ def _ensure_body(context, armature):
         c.name = CONSTRAINT_BODY
         c.target = armature
         c.subtarget = BODY
-        c.use_scale_x = c.use_scale_y = c.use_scale_z = False
+        # Scale on (2.5.39): Child Of works on world matrices, so with scale off it dropped the
+        # actor's own size (Set Size, or S on its top object) and put the root bones back at full
+        # size. Body itself cannot be scaled (lock_scale), so its scale is always the actor's.
+        c.use_scale_x = c.use_scale_y = c.use_scale_z = True
         # A bone's Child Of works in the armature's space (Blender folds the object matrix in), so
         # the inverse that leaves COM in place with Body at rest is Body's rest matrix inverted.
         # Set here, not left to set_inverse_pending (which Blender resolves at a later evaluation).
@@ -1055,6 +1058,35 @@ def drop_scale_drivers(armature):
     for fc in list(ad.drivers):
         if fc.data_path.startswith('pose.bones["') and is_control(fc.data_path.split('"')[1]):
             ad.drivers.remove(fc)
+
+
+def size_unready(armature):
+    """IK made before 2.5.39 that breaks when the actor is sized: the Body handle's hold on COM
+    (the creatures' root bones) drops the actor's size, or the body curve stays at the size it
+    was made at."""
+    from . import bodyrig
+    if not has_controls(armature):
+        return False
+    held = any(c.name == CONSTRAINT_BODY and not (c.use_scale_x and c.use_scale_y and c.use_scale_z)
+               for p in armature.pose.bones for c in p.constraints)
+    return held or bool(bodyrig.curves_not_following(armature))
+
+
+def upgrade_size(context, armature):
+    """Make IK from before 2.5.39 follow the actor's size. Nothing is keyed or moved at the size
+    the actor has; a pose that showed broken at another size shows right. Returns True when it
+    changed anything."""
+    from . import bodyrig
+    if not size_unready(armature):
+        return False
+    for p in armature.pose.bones:
+        for c in p.constraints:
+            if c.name == CONSTRAINT_BODY:
+                c.use_scale_x = c.use_scale_y = c.use_scale_z = True
+    for obj in bodyrig.curves_not_following(armature):
+        bodyrig.follow_rig(obj, armature)
+    _update(context)
+    return True
 
 
 def upgrade_scale(context, armature):

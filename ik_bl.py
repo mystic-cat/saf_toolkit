@@ -323,7 +323,7 @@ def upgrade_all(context):
         unkeyed = [a for a in ikrig.own_actions(context, obj)
                    if not ikrig.has_handle_keys(a) and ikrig.keyed_frames(a) and a is not ikrig._action(obj)]
         if not (ikrig.old_poles(obj) or ikrig.missing_twists(obj) or unkeyed
-                or not ikrig.has_scale_drivers(obj)):
+                or not ikrig.has_scale_drivers(obj) or ikrig.size_unready(obj)):
             continue
         what = []
         worst = 0.0
@@ -336,6 +336,9 @@ def upgrade_all(context):
                     worst = max(worst, rep["keyed_move_m"])
                     done.append((obj.name, rep))
                     print(f"Scene Forge: IK {label} of {obj.name} updated: {rep}")
+            if ikrig.upgrade_size(context, obj):
+                what.append("sizing with the IK on")
+                print(f"Scene Forge: IK of {obj.name} now follows the actor's size")
             if ikrig.upgrade_scale(context, obj):
                 what.append("scale with the IK on")
                 print(f"Scene Forge: IK of {obj.name}: bone scale now shows with the IK on")
