@@ -1,4 +1,9 @@
-"""Bone Track (2.5.43): tell a bone on any rig to track a point.
+"""Bone Track (2.5.43) and Hands On (2.5.44): tell a bone on any rig to track a point.
+
+Hands On (his item 4, 12-16: "her hands are holding the grub. So we need the hands attached to
+the grub in their fixed position so if the grub moves, the hands follow with IK"): Attach Left
+Hand / Attach Right Hand link her hand handle (Follow) to the grub's bone nearest it now; the
+tick beside each turns the hold off and on (the link is kept), X removes it.
 
 His ask (12-16): "a way to target a 'bone' on the model so I can tell that bone to track which
 point". He picks a bone (the grub's head handle, her hand handle, any bone) and a point (a marker
@@ -38,10 +43,13 @@ def links(scene):
     return out
 
 
-def describe(con):
+def describe(con, pb=None):
     if con.target is None:
         return "nothing"
-    return con.target.name + (f" / {con.subtarget}" if getattr(con, "subtarget", "") else "")
+    text = con.target.name + (f" / {con.subtarget}" if getattr(con, "subtarget", "") else "")
+    if pb is not None and pb.get(MARKER_PROP):
+        text = f"{pb[MARKER_PROP]} ({text})"
+    return text
 
 
 def target_matrix(context, obj, bone):
@@ -68,6 +76,15 @@ def link(context, rig, bone, target, target_bone="", mode='FOLLOW'):
         target_bone = ""
     pb = rig.pose.bones[bone]
     unlink(rig, bone)
+    marker_name = ""
+    if mode == 'FOLLOW':
+        carried = skin_bone(target)
+        if carried is not None:
+            # A marker rides her skin, which her whole pose moves: following it from a bone her
+            # hands may hold makes a loop Blender cannot order (his hands on the grub, the grub
+            # on her nipple). Follow keeps its offset anyway, so it holds the bone that carries
+            # that skin instead, the same move without the loop (2.5.44).
+            marker_name, target, target_bone = target.name, carried[0], carried[1]
     context.view_layer.update()
     con = pb.constraints.new(KIND[mode])
     con.name = TRACK
@@ -81,8 +98,33 @@ def link(context, rig, bone, target, target_bone="", mode='FOLLOW'):
         con.inverse_matrix = target_matrix(context, target, target_bone).inverted() @ rig.matrix_world
     elif mode == 'AIM':
         con.track_axis = 'TRACK_Y'
+    if marker_name:
+        pb[MARKER_PROP] = marker_name
+    elif MARKER_PROP in pb:
+        del pb[MARKER_PROP]
     context.view_layer.update()
     return con
+
+
+MARKER_PROP = "ssf_track_marker"
+
+
+def skin_bone(obj):
+    """(rig, bone) that carries a marker's skin most (the heaviest weight on its first vertex),
+    or None when obj is not a marker on a skinned body."""
+    if obj is None or obj.type != 'EMPTY' or not obj.get("ssf_marker") or obj.parent_type != 'VERTEX_3':
+        return None
+    body = obj.parent
+    rig = next((m.object for m in body.modifiers if m.type == 'ARMATURE' and m.object), None)
+    if rig is None:
+        return None
+    names = {g.index: g.name for g in body.vertex_groups}
+    v = body.data.vertices[obj.parent_vertices[0]]
+    weights = sorted(((g.weight, names.get(g.group, "")) for g in v.groups), reverse=True)
+    for _w, name in weights:
+        if name in rig.pose.bones:
+            return rig, name
+    return None
 
 
 def unlink(rig, bone):
@@ -92,7 +134,47 @@ def unlink(rig, bone):
     gone = [c for c in pb.constraints if c.name == TRACK]
     for c in gone:
         pb.constraints.remove(c)
+    if MARKER_PROP in pb:
+        del pb[MARKER_PROP]
     return bool(gone)
+
+
+def hand_bone(rig, side):
+    """Her hand's bone to attach (2.5.44): the IK hand handle with the IK on (the arm then
+    follows by IK), else the wrist itself. None when the rig has no such arm."""
+    from . import ikrig
+    if rig is None or rig.type != 'ARMATURE':
+        return None
+    for limb in ikrig.LIMBS:
+        if limb[0] == side and limb[5] == "Hand":
+            handle = ikrig.target_name(limb)
+            if handle in rig.pose.bones:
+                return handle
+            return limb[1] if limb[1] in rig.pose.bones else None
+    return None
+
+
+def nearest_point(context, rig, bone, point_rig=None):
+    """(rig, bone) on another actor whose head is nearest the bone's head now: what the hand
+    holds. point_rig limits it to that rig (the grub). None when there is no other rig."""
+    here = rig.matrix_world @ rig.pose.bones[bone].head
+    own = utils_top(rig)
+    best = None
+    for obj in context.scene.objects:
+        if obj.type != 'ARMATURE' or utils_top(obj) is own or (point_rig is not None and obj is not point_rig):
+            continue
+        for pb in obj.pose.bones:
+            if not pb.bone.use_deform or pb.name.startswith(("SSF_IK_", "TF_", "faceBone_")):
+                continue
+            d = (obj.matrix_world @ pb.head - here).length
+            if best is None or d < best[0]:
+                best = (d, obj, pb.name)
+    return (best[1], best[2]) if best else None
+
+
+def link_of(rig, bone):
+    pb = rig.pose.bones.get(bone) if rig is not None else None
+    return next((c for c in pb.constraints if c.name == TRACK), None) if pb else None
 
 
 class muted_for_bake:
@@ -132,10 +214,17 @@ def register_props():
     S.ssf_track_target_bone = bpy.props.StringProperty(
         name="Point Bone", default="", description="The bone of that rig whose head is the point")
     S.ssf_track_mode = bpy.props.EnumProperty(name="How", items=MODES, default='FOLLOW')
+    S.ssf_track_hand_rig = bpy.props.PointerProperty(
+        name="Her Rig", type=bpy.types.Object, poll=_armature_poll,
+        description="The rig whose hands hold the other actor")
+    S.ssf_track_hold_rig = bpy.props.PointerProperty(
+        name="Holds", type=bpy.types.Object, poll=_armature_poll,
+        description="The rig her hands hold (the grub); empty: the nearest bone of any other actor")
 
 
 def unregister_props():
-    for p in ("ssf_track_rig", "ssf_track_bone", "ssf_track_target", "ssf_track_target_bone", "ssf_track_mode"):
+    for p in ("ssf_track_rig", "ssf_track_bone", "ssf_track_target", "ssf_track_target_bone", "ssf_track_mode",
+              "ssf_track_hand_rig", "ssf_track_hold_rig"):
         if hasattr(bpy.types.Scene, p):
             delattr(bpy.types.Scene, p)
 
@@ -155,7 +244,7 @@ class SSF_OT_TrackLink(bpy.types.Operator):
             self.report({'WARNING'}, str(err).capitalize() + ".")
             return {'CANCELLED'}
         how = dict((k, n) for k, n, _d in MODES)[s.ssf_track_mode]
-        self.report({'INFO'}, f"{s.ssf_track_bone} now tracks {describe(con)} ({how}). Nothing was keyed; "
+        self.report({'INFO'}, f"{s.ssf_track_bone} now tracks {describe(con, s.ssf_track_rig.pose.bones[s.ssf_track_bone])} ({how}). Nothing was keyed; "
                               "Remove Link takes it off.")
         return {'FINISHED'}
 
@@ -179,8 +268,52 @@ class SSF_OT_TrackUnlink(bpy.types.Operator):
         return {'FINISHED'}
 
 
+class SSF_OT_AttachHand(bpy.types.Operator):
+    """Attach her hand to the bone of the other actor nearest it now (the grub she holds): it keeps its pose here and follows that bone from now on, the arm by IK. Nothing is keyed; untick it to let go, X to remove"""
+    bl_idname = "scene_forge.attach_hand"
+    bl_label = "Attach Hand"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    side: bpy.props.EnumProperty(items=[('L', "Left", ""), ('R', "Right", "")])
+
+    def execute(self, context):
+        s = context.scene
+        rig = s.ssf_track_hand_rig
+        bone = hand_bone(rig, self.side)
+        if bone is None:
+            self.report({'WARNING'}, "Pick her rig (a human rig with arms) in Hands On.")
+            return {'CANCELLED'}
+        point_rig = s.ssf_track_hold_rig
+        found = nearest_point(context, rig, bone, point_rig)
+        if found is None:
+            self.report({'WARNING'}, "No other actor's bone to hold.")
+            return {'CANCELLED'}
+        con = link(context, rig, bone, found[0], found[1], 'FOLLOW')
+        side = "left" if self.side == 'L' else "right"
+        self.report({'INFO'}, f"Her {side} hand ({bone}) now follows {describe(con)}; nothing was keyed.")
+        return {'FINISHED'}
+
+
 def draw(layout, context):
     s = context.scene
+    hb = layout.box()
+    hb.label(text="Hands On", icon='VIEW_PAN')
+    hb.prop(s, "ssf_track_hand_rig", text="Her rig")
+    hb.prop(s, "ssf_track_hold_rig", text="Holds")
+    rig = s.ssf_track_hand_rig
+    for side, label in (('L', "Left Hand"), ('R', "Right Hand")):
+        bone = hand_bone(rig, side)
+        row = hb.row(align=True)
+        if bone is None:
+            row.label(text=f"{label}: pick her rig")
+            continue
+        con = link_of(rig, bone)
+        op = row.operator("scene_forge.attach_hand", text=("Re-attach " if con else "Attach ") + label, icon='LINKED')
+        op.side = side
+        if con is not None:
+            row.prop(con, "mute", text="", invert_checkbox=True, icon='CHECKBOX_HLT' if not con.mute else 'CHECKBOX_DEHLT')
+            un = row.operator("scene_forge.track_unlink", text="", icon='X')
+            un.rig, un.bone = rig.name, bone
     box = layout.box()
     box.label(text="Bone Track", icon='CON_TRACKTO')
     box.prop(s, "ssf_track_rig")
@@ -193,8 +326,9 @@ def draw(layout, context):
     box.operator("scene_forge.track_link", icon='LINKED')
     for rig, pb, con in links(s):
         row = box.row(align=True)
+        row.prop(con, "mute", text="", invert_checkbox=True)
         how = {'CHILD_OF': "follows", 'COPY_LOCATION': "sticks to", 'DAMPED_TRACK': "aims at"}.get(con.type, "tracks")
-        row.label(text=f"{utils.actor_label(utils_top(rig))}: {pb.name} {how} {describe(con)}")
+        row.label(text=f"{utils.actor_label(utils_top(rig))}: {pb.name} {how} {describe(con, pb)}")
         op = row.operator("scene_forge.track_unlink", text="", icon='X')
         op.rig, op.bone = rig.name, pb.name
 
@@ -218,4 +352,4 @@ class SSF_PT_Track(bpy.types.Panel):
         draw(self.layout, context)
 
 
-classes = (SSF_OT_TrackLink, SSF_OT_TrackUnlink)
+classes = (SSF_OT_TrackLink, SSF_OT_TrackUnlink, SSF_OT_AttachHand)

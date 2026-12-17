@@ -197,6 +197,14 @@ The offset is in her frame: x to her right, y in front of her, z up, metres; hea
 - **Nothing is keyed and no key changes.** The tool only sets the link.
 - **Removing it:** each link is listed under the button with an **X**. One click takes it off, and the bone shows its own keys again.
 - **Clips:** a clip shows what the link shows. With the IK on, the IK bake writes it; without, the export samples it.
+- **Following a marker:** Follow to a marker on her skin holds the bone that carries that skin (`TF_Nipple_L` for `L_Nipple_Marker`). It is the same move, without a loop through her body mesh that Blender cannot order when her hands also hold the grub (2.5.44).
+- **Without the add-on:** links are ordinary Blender constraints named "SSF Track". They keep acting even with Scene Forge removed or switched off. To be rid of one then, delete the "SSF Track" constraint in the bone's Bone Constraints tab.
+
+**Hands On (2.5.44)**, in the same box, attaches her hands to what she holds:
+1. Pick **Her rig** and, in **Holds**, the grub. If Holds is empty, the nearest bone of any other actor is used.
+2. Press **Attach Left Hand** or **Attach Right Hand** on the frame where her hands are where they should hold it. Each hand handle (with the IK on; the wrist without it) follows the grub's bone nearest it, from the pose it shows. Nothing moves and nothing is keyed. When the grub moves, her hands go with it and the arms follow by IK.
+- **On and off:** the tick beside each hand turns the hold off (her own keys show) and on again, and the link is kept. **X** removes it.
+- **It acts on every frame of the animation.** Attach in the part where she holds it (the Loop). In a Start where the grub crawls in from far away, her arms would stretch toward it before the latch.
 
 
 **New Animation...** (Model Importer box, above Load Game Pose) starts a new animation on the Target's rig without losing the one it had:

@@ -2012,8 +2012,19 @@ class baked_for_export:
         mute(armature, True, body=True)
         from . import track_bl
         self.tracks = track_bl.muted_for_bake(armature, names).__enter__()   # 2.5.43: baked in already
-        armature.animation_data.action = copy
-        scene.frame_set(self.cur[0], subframe=self.cur[1])
+        try:
+            armature.animation_data.action = copy
+            scene.frame_set(self.cur[0], subframe=self.cur[1])
+        except BaseException:
+            # 2.5.44: a failure here puts everything back (the IK, the links, the action).
+            self.tracks.__exit__()
+            mute(armature, False, body=True)
+            armature.animation_data.action = self.action
+            bpy.data.actions.remove(copy)
+            self.action.name = self.name
+            for name, mode in self.modes.items():
+                armature.pose.bones[name].rotation_mode = mode
+            raise
         from . import bodyrig
         self.note += f" ({'IK Body Curve' if bodyrig.is_body(armature) else 'IK Legs and Arms'} baked into plain keys on {len(frames)} frames for the clip; the .blend keeps the controls)"
         return self

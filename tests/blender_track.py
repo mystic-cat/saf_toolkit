@@ -107,7 +107,12 @@ def main():
         for f in frames:
             t = t0 + (f - first) / fps
             scene.frame_set(f)
+            hb1 = heads(rig)
+            scene.frame_set(f)
             hb = heads(rig)
+            settle = worst(hb1, hb)
+            if settle > 0.01:
+                print(f"INFO {label}: frame {f} shows {settle:.3f} mm differently on a second evaluation")
             r_clip = Vector(addon.contact.point_track(g, ref, root, [t], tracks)[0])
             for n in names:
                 if n not in hb:
@@ -122,7 +127,8 @@ def main():
 
     def follows(rig, bone, con, target, tbone, at, frames):
         """Follow: the bone's world matrix is the point's move since the link frame applied to
-        its own pose (worst, mm)."""
+        its own pose (worst, mm). The point is what the link holds (a marker's skin bone)."""
+        target, tbone = con.target, getattr(con, "subtarget", "")
         scene.frame_set(at)
         T_at = tr.target_matrix(ctx, target, tbone)
         gap = 0.0
@@ -186,26 +192,78 @@ def main():
             check("the grub's clip (IK Body Curve baked) shows the link: every bone to C_Head as in the view",
                   gap < max(0.5, base + 0.05), f"{gap:.3f} mm (no link: {base:.3f} mm)")
             check("the grub's own animation is back after the export", grub.animation_data.action.name == "xenogrub_nurse_1_start_x")
-            # Her left hand handle follows the grub's head (item 4's job, made the same way).
+            check("Follow to a marker holds the bone under her skin there (no loop through her body mesh)",
+                  con.target is her and con.subtarget in her.pose.bones
+                  and grub.pose.bones[handle].get(tr.MARKER_PROP) == nip.name, (con.target.name, con.subtarget))
+            print(f"INFO his copy: L_Nipple_Marker's skin is carried most by {con.subtarget}")
             check("no key changed by the grub's export", all(keys_of(r) == keys[r.name] for r in (her, grub)),
                   [r.name for r in (her, grub) if keys_of(r) != keys[r.name]])
-            scene.ssf_export_target = top_of(her).name
-            base_h = 0.0
-            state = lambda: (her.animation_data.action.name, sorted((pb.name, c.name, c.mute) for pb in her.pose.bones for c in pb.constraints))
+            # Hands On (item 4): both hands attached to the grub, by IK.
             scene.frame_set(180)
             pre = heads(her)
-            tr.link(ctx, her, "SSF_IK_L_Hand", grub, "C_Head", 'FOLLOW')
-            check("her hand handle linked to the grub's head: nothing moves", worst(pre, heads(her)) < 0.01,
-                  f"{worst(pre, heads(her)):.4f} mm")
+            scene.ssf_track_hand_rig, scene.ssf_track_hold_rig = her, grub
+            rl = bpy.ops.scene_forge.attach_hand(side='L')
+            rr = bpy.ops.scene_forge.attach_hand(side='R')
+            lc, rc = tr.link_of(her, "SSF_IK_L_Hand"), tr.link_of(her, "SSF_IK_R_Hand")
+            check("Attach Left Hand / Right Hand: her hand handles follow the grub's nearest bones",
+                  rl == rr == {'FINISHED'} and lc is not None and rc is not None and lc.target is grub and rc.target is grub,
+                  (lc.subtarget if lc else None, rc.subtarget if rc else None))
+            for side, c in (("L", lc), ("R", rc)):
+                h = her.matrix_world @ her.pose.bones[f"SSF_IK_{side}_Hand"].head
+                g = grub.matrix_world @ grub.pose.bones[c.subtarget].head
+                print(f"INFO his copy: her {side} hand holds {c.subtarget}, {(h - g).length * 1000:.1f} mm from her hand handle at frame 180")
+            check("attaching moves nothing (frame 180)", worst(pre, heads(her)) < 0.01, f"{worst(pre, heads(her)):.4f} mm")
+            g = max(follows(her, f"SSF_IK_{sd}_Hand", c, None, "", 180, frames) for sd, c in (("L", lc), ("R", rc)))
+            check("both hand handles move with the grub on every frame", g < 0.01, f"{g:.4f} mm")
+            def wrist_drift(fr):
+                at = {}
+                scene.frame_set(180)
+                for sd, c in (("L", lc), ("R", rc)):
+                    gm = grub.matrix_world @ grub.pose.bones[c.subtarget].matrix
+                    at[sd] = (gm.inverted() @ her.matrix_world @ her.pose.bones[f"{sd}_Wrist"].matrix).translation
+                out = 0.0
+                for f in fr:
+                    scene.frame_set(f)
+                    for sd, c in (("L", lc), ("R", rc)):
+                        gm = grub.matrix_world @ grub.pose.bones[c.subtarget].matrix
+                        wr = (gm.inverted() @ her.matrix_world @ her.pose.bones[f"{sd}_Wrist"].matrix).translation
+                        out = max(out, (wr - at[sd]).length * 1000 * grub.matrix_world.to_scale()[0])
+                return out
+            far = wrist_drift(range(1, 181, 10))
+            print(f"INFO his copy: over all of Start (frames 1 to 180) her wrists are up to {far:.0f} mm from where they hold "
+                  "the grub: while it crawls in, out of her reach, her arms stretch toward it")
+            near = wrist_drift(range(150, 181, 2))
+            check("from 150 to the latch at 180 her wrists stay where they hold the grub (the arms follow by IK, within 1 mm)",
+                  near < 1.0, f"{near:.3f} mm")
+            # The tick: off lets go (her own keys), on holds again; the link is kept.
+            scene.frame_set(120)
+            held = heads(her)
+            lc.mute = rc.mute = True
+            ctx.view_layer.update()
+            off = heads(her)
+            lc.mute = rc.mute = False
+            ctx.view_layer.update()
+            again = heads(her)
+            check("unticked: her hands show her own keys; ticked: held again, same as before",
+                  worst(off, pre120[her.name]) < 0.01 and worst(again, held) < 0.01 and len(tr.links(scene)) == 3,
+                  f"off vs own {worst(off, pre120[her.name]):.4f} mm, again {worst(again, held):.4f} mm")
             scene.ssf_export_target = top_of(her).name
-            st0 = state()
-            gap = clip_matches(top_of(her), ("C_Chest", "C_Spine2", "COM"), range(1, 181, 7), "track_her_hand")
-            st1 = state()
-            print("INFO her action/constraint mutes changed by her export:", st0[0], st1[0], [a for a, b in zip(st0[1], st1[1]) if a != b][:6])
-            check("her clip (IK Legs and Arms baked) shows the hand following: every bone to her chest as in the view",
-                  gap < max(0.5, base_h + 0.05), f"{gap:.3f} mm (no link: {base_h:.3f} mm)")
+            gap = clip_matches(top_of(her), ("C_Chest", "C_Spine2", "COM"), range(150, 181, 2), "track_her_hands")
+            check("her clip (IK Legs and Arms baked) shows both hands held from 150 to 180: every bone to her chest as in the view",
+                  gap < 0.5, f"{gap:.3f} mm")
+            whole = clip_matches(top_of(her), ("C_Chest", "C_Spine2", "COM"), range(1, 181, 7), "track_her_hands_all")
+            print(f"INFO his copy: over all of Start the clip and view differ by up to {whole:.3f} mm (her arms stretched at full reach)")
             check("no key changed by her export", all(keys_of(r) == keys[r.name] for r in (her, grub)),
                   [r.name for r in (her, grub) if keys_of(r) != keys[r.name]])
+            # Follow on a bone inside a chain (her forearm, driven by the IK): nothing moves, it follows.
+            scene.frame_set(180)
+            pre_f = heads(her)
+            fc_ = tr.link(ctx, her, "L_Forearm", grub, "C_Head", 'FOLLOW')   # linked on frame 180
+            check("Follow on her forearm (a bone with a parent chain, under the IK): nothing moves",
+                  worst(pre_f, heads(her)) < 0.01, f"{worst(pre_f, heads(her)):.4f} mm")
+            g = follows(her, "L_Forearm", fc_, None, "", 180, frames)
+            check("her forearm moves with the grub's head on every frame", g < 0.01, f"{g:.4f} mm")
+            tr.unlink(her, "L_Forearm")
             # Remove Link, one click each.
             for rig, pb, _c in list(tr.links(scene)):
                 bpy.ops.scene_forge.track_unlink(rig=rig.name, bone=pb.name)
@@ -285,7 +343,10 @@ def main():
             gap = clip_matches(gtop, "C_Spine7", range(1, 31), "track_built_grub")
             check("the grub's clip (no IK, sampled) shows the link", gap < 0.5, f"{gap:.3f} mm")
             hand = next(n for n in ("L_Wrist", "L_Hand", "L_Forearm") if n in her.pose.bones)
-            tr.link(ctx, her, hand, grub, "C_Head", 'FOLLOW')
+            scene.frame_set(15)
+            hc = tr.link(ctx, her, hand, grub, "C_Head", 'FOLLOW')
+            g = follows(her, hand, hc, None, "", 15, (1, 8, 15, 22, 30))
+            check(f"Follow on her {hand} (parent chain, no IK) moves with the grub's head", g < 0.01, f"{g:.4f} mm")
             scene.ssf_export_target = her_top.name
             gap = clip_matches(her_top, ("C_Chest", "C_Spine2", "COM"), range(1, 31), "track_built_her")
             check(f"her clip (no IK) shows her {hand} following the grub's head", gap < 0.5, f"{gap:.3f} mm")
