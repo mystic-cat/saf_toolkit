@@ -425,6 +425,12 @@ class SSF_OT_CopyPropOSF(bpy.types.Operator):
         except ValueError as err:
             self.report({'WARNING'}, str(err))
             return {'CANCELLED'}
+        form = entry["source"]["form"]
+        if not FORM_RE.match(form):
+            # 2.5.51: as the Scene Builder does, never hand out an entry the game rejects
+            self.report({'WARNING'}, f"Set {pid}'s Form first (like Starfield.esm|0x0000A4D3); "
+                                     f"{'it is empty' if not form else repr(form) + ' is not a form'}")
+            return {'CANCELLED'}
         context.window_manager.clipboard = json.dumps({pid: entry}, indent=2)
         self.report({'INFO'}, f"Copied the '{pid}' props entry")
         return {'FINISHED'}

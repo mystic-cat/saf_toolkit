@@ -189,10 +189,33 @@ def acts_in(rig, pb, action_name=None):
     want = pb.get(ACTION_PROP, "")
     if not want:
         return True
+    if action_name is None:
+        action_name = _playing.get(rig.name) if rig is not None else None
     now = _action_name(rig) if action_name is None else action_name
     # During a clip's bake the rig plays a copy named as his animation; his own is renamed
     # with a temp prefix (ssf_tmp_IK_<name>): both count as his animation.
     return now == want or now.endswith("IK_" + want)
+
+
+# 2.5.51: Play Set shows each part's keys without putting the part's animation on the rig. His
+# words (12-17): "when I play the whole scene from SF Export for preview, the nipple tears away in
+# the 'start'." While it plays, the links judge by the part it shows: {rig name: animation name}.
+_playing = {}
+
+
+def play_as(scene, cast):
+    """Play Set shows these animations now ({rig name: animation name}); links follow them."""
+    if cast != _playing:
+        _playing.clear()
+        _playing.update(cast)
+        sync(scene)
+
+
+def play_done(scene=None):
+    """Play Set stopped: links judge by the rigs' own animations again."""
+    _playing.clear()
+    if scene is not None:
+        sync(scene)
 
 
 def sync(scene):

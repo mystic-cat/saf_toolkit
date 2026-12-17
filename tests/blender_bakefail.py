@@ -186,6 +186,7 @@ def main():
     def bare_copy(tag):
         a = src.copy()
         a.name = "xenogrub_nurse_1_bare_" + tag
+        a.use_fake_user = True     # 2.5.49 shields every set animation
         for fc in list(a.fcurves):
             if fc.data_path.startswith('pose.bones["SSF_IK_'):
                 a.fcurves.remove(fc)
@@ -217,6 +218,7 @@ def main():
         check(f"no handle keys, {label} fails: the keys the bake added are taken back, nothing left over",
               act.name == name and not ik.has_handle_keys(act) and no_tmp() and not differ(before, snapshot(scene, rigs)),
               differ(before, snapshot(scene, rigs)) or [a.name for a in bpy.data.actions if a.name.startswith(ops.TMP_PREFIX)])
+        check(f"no handle keys, {label} fails: the animation put back keeps its shield (2.5.51)", act.use_fake_user)
     name = bare_copy("ok")
     ops.write_clip(ctx, top_of(her), out, "ok_bare")
     act = her.animation_data.action

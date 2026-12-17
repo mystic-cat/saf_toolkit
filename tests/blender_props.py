@@ -200,6 +200,18 @@ def main():
     bpy.ops.scene_forge.detach_prop(prop_name=p2.name)
     check("detach: off the bone, where it was", p2.parent is None and (p2.matrix_world.translation - w.translation).length < 1e-6)
     check("copy OSF entry", bpy.ops.scene_forge.copy_prop_osf(prop_name=p1.name) == {'FINISHED'})
+    # 2.5.51: no form, no entry (the game rejects an empty source.form)
+    keep_form = p1.get(pb.FORM_KEY, "")
+    bpy.context.window_manager.clipboard = "untouched"
+    cb_works = bpy.context.window_manager.clipboard == "untouched"   # headless may have none
+    p1[pb.FORM_KEY] = ""
+    r_empty = bpy.ops.scene_forge.copy_prop_osf(prop_name=p1.name)
+    p1[pb.FORM_KEY] = "not a form"
+    r_bad = bpy.ops.scene_forge.copy_prop_osf(prop_name=p1.name)
+    p1[pb.FORM_KEY] = keep_form
+    check("copy OSF entry with no form, or a bad one: refused, clipboard untouched",
+          r_empty == {'CANCELLED'} and r_bad == {'CANCELLED'} and (not cb_works or bpy.context.window_manager.clipboard == "untouched"),
+          (r_empty, r_bad))
 
     # Saved and reopened.
     path = os.path.join(out, "again.blend")

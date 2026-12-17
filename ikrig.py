@@ -2163,8 +2163,12 @@ class baked_for_export:
         if written:
             bpy.data.actions.remove(self.backup)
         else:
+            # 2.5.51: the restored animation keeps its shield (a copy does not carry it for sure)
+            shield = self.action.use_fake_user
             self.action.user_remap(self.backup)
             bpy.data.actions.remove(self.action)
+            if self.backup.use_fake_user != shield:
+                self.backup.use_fake_user = shield
             self.action = self.backup
             self.action.name = self.name
             if armature.animation_data is not None and armature.animation_data.action is not self.action:

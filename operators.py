@@ -375,8 +375,12 @@ def write_clip(context, top_root, export_dir, stem):
                                f"({'the clip from before is kept' if had else 'no file left'}): {err}")
         done = True
     finally:
+        settle_error = None
         if baked is not None:
-            baked.settle(done)    # 2.5.50: a clip not written takes back the handle keys
+            try:
+                baked.settle(done)    # 2.5.50: a clip not written takes back the handle keys
+            except Exception as err:  # 2.5.51: the file clean-up below still runs
+                settle_error = err
         if done:
             if had:
                 os.remove(kept)
@@ -385,6 +389,8 @@ def write_clip(context, top_root, export_dir, stem):
                 os.remove(export_path)
             if had:
                 os.replace(kept, export_path)
+        if settle_error is not None and done:   # else the clip's own error is the one he sees
+            raise settle_error
     return export_path, note + baked.note
 
 

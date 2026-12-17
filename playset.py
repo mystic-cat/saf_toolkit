@@ -16,6 +16,7 @@ import bpy
 from . import clipsets
 from . import ikrig
 from . import sets_bl
+from . import track_bl
 
 PART_NAMES = {"start": "Start", "loop": "Loop", "end": "End"}
 TIMER_S = 1.0 / 120.0
@@ -104,6 +105,7 @@ def _capture(scene, rigs):
 
 def _restore(snap):
     scene = snap["scene"]
+    track_bl.play_done(scene)
     for rig, r in snap["rigs"].items():
         ad = rig.animation_data
         if r["had_ad"]:
@@ -176,6 +178,10 @@ def _channels(rig, action, cache):
 def _pose(st, index, frame):
     """Each rig shows its animation of the segment at frame (a rig without one, its own)."""
     seg = st["segs"][index]
+    # 2.5.51: each Bone Track link on only in the part shown (made in the Loop: off in Start, End)
+    track_bl.play_as(st["scene"], {rig.name: seg["cast"].get(rig, r["action"]).name
+                                   for rig, r in st["snap"]["rigs"].items()
+                                   if seg["cast"].get(rig, r["action"]) is not None})
     for rig, r in st["snap"]["rigs"].items():
         action = seg["cast"].get(rig, r["action"])
         if action is None:
@@ -252,6 +258,7 @@ def start(context, loops, timer=True):
 def _drop():
     global _state
     _state = None
+    track_bl.play_done()
     if bpy.app.timers.is_registered(_tick):
         bpy.app.timers.unregister(_tick)
     try:
