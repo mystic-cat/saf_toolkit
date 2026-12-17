@@ -229,6 +229,65 @@ class cue_markers_of:
         return False
 
 
+def same_joints(scene, plan):
+    """{actor top name: physics bones} that every part of the actor keeps in this set (2.5.58).
+
+    His xenogrub nurse game run (12-18): her Loop clip had 200 joints and Start and End 198, because
+    the Loop's Bone Track link on TF_Nipple_L keeps it and TF_Breast_Lower_L in that clip only
+    (2.5.46). OSF blends from the pose on screen only between clips with the same joints
+    (osf-animation Graph.cpp, sameJointLayout); otherwise from the engine pose, so she stood up
+    between Start and Loop. Now a physics bone a link keeps in one part is kept in all of them."""
+    from . import ikrig, operators
+    out = {}
+    parts = {}
+    for top, rig, action, _part, _actor, _vco in plan:
+        parts.setdefault(top.name, []).append((rig, action))
+    for top_name, items in parts.items():
+        if len(items) < 2:
+            continue
+        rig = items[0][0]
+        made = rig.animation_data is None
+        if made:
+            rig.animation_data_create()
+        current = rig.animation_data.action
+        union = set()
+        try:
+            for _rig, action in items:
+                rig.animation_data.action = action
+                union |= {operators.clean_name(n) for n in ikrig.linked_physics(rig)}
+        finally:
+            if made:
+                rig.animation_data_clear()
+            else:
+                rig.animation_data.action = current
+        if union:
+            out[top_name] = union
+    return out
+
+
+def joint_layout_warnings(by_actor):
+    """Plain lines for actors whose written parts do not have the same joints (2.5.58)."""
+    out = []
+    for top_name, items in sorted(by_actor.items()):
+        if len(items) < 2:
+            continue
+        joints = {}
+        for part, path in items:
+            try:
+                with open(path, encoding="utf-8") as fh:
+                    joints[part or "whole"] = {n.get("name", "") for n in json.load(fh).get("nodes", [])}
+            except (OSError, ValueError):
+                continue
+        if len({frozenset(v) for v in joints.values()}) <= 1:
+            continue
+        every = set.intersection(*joints.values())
+        diff = "; ".join(f"{PART_NAMES.get(p, p)} has {len(j)} ({', '.join(sorted(j - every)[:4]) or 'none extra'})"
+                         for p, j in joints.items())
+        out.append(f"{top_name}'s clips do not have the same joints ({diff}). OSF only blends between parts "
+                   "with the same joints; between these it starts from the engine pose (she pops).")
+    return out
+
+
 def source_folder(scene):
     folder = bpy.path.abspath(scene.ssf_source_folder).strip() if scene.ssf_source_folder.strip() else ""
     return os.path.normpath(folder or folders.folder_for("sources") or DEFAULT_SOURCES)
@@ -408,7 +467,12 @@ class SSF_OT_SaveExportSet(bpy.types.Operator):
         written, notes, failed = [], [], []
         from . import props_bl
         # 2.5.53: props keep the part he sees while every part is written
+        held_by_top = same_joints(scene, plan)
+        operators.SET_HELD.clear()
+        operators.SET_HELD.update(held_by_top)
+        by_actor = {}
         with props_bl.parts_held():
+          try:
             for top, rig, action, part, actor, vco in plan:
                 current = _action(rig)
                 made = rig.animation_data is None   # an actor with no animation yet
@@ -424,6 +488,7 @@ class SSF_OT_SaveExportSet(bpy.types.Operator):
                     with cue_markers_of(scene, action, current):
                         path, note = operators.write_clip(context, top, export_dir, stem)
                     written.append(path)
+                    by_actor.setdefault(top.name, []).append((part, path))
                     if note.strip():
                         notes.append(f"{stem}:{note}")
                 except operators.ClipNotReady as err:
@@ -434,7 +499,13 @@ class SSF_OT_SaveExportSet(bpy.types.Operator):
                     else:
                         rig.animation_data.action = current
                     put_back(swapped)
+          finally:
+            operators.SET_HELD.clear()
         scene.frame_set(keep_frame)
+        layout_warnings = joint_layout_warnings(by_actor)
+        for top_name, bones in sorted(held_by_top.items()):
+            notes.append(f"{top_name}: every part keeps {', '.join(sorted(bones))} (a Bone Track link moves "
+                         "it in one part), so the parts blend into each other in game")
         folders.remember("clips", export_dir)
         pack = pack_of(scene)
         refs = [scenepack.clip_ref(pack, p) for p in written] if pack else []
@@ -458,6 +529,8 @@ class SSF_OT_SaveExportSet(bpy.types.Operator):
             msg += " (No pack loaded in the Scene panel, or the clips are outside it: the source link is by name only.)"
         if problems:
             msg += " Problems: " + "; ".join(problems)
+        if layout_warnings:
+            msg += " WARNING: " + " ".join(layout_warnings)
         text = bpy.data.texts.get("Scene Forge sets") or bpy.data.texts.new("Scene Forge sets")
         text.write(msg + "\n" + "\n".join(notes) + "\n\n")
         open_file = bpy.data.filepath
@@ -470,7 +543,7 @@ class SSF_OT_SaveExportSet(bpy.types.Operator):
             clipsets.note_copy(folder, source, open_file)
         if one_file:
             clipsets.note_source(folder, key, number, bpy.data.filepath)
-        self.report({'ERROR'} if failed else {'WARNING'} if problems else {'INFO'}, msg)
+        self.report({'ERROR'} if failed else {'WARNING'} if problems or layout_warnings else {'INFO'}, msg)
         return {'FINISHED'} if written else {'CANCELLED'}
 
 

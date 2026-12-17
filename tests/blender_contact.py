@@ -116,6 +116,10 @@ def main():
     track, g = mouth_track(addon, path, times)
     worst = max(length(p) for p in track)
     check("mouth at the origin on every frame", worst < 1e-4, worst)
+    mark = ((g.get("asset") or {}).get("extras") or {}).get("ssf_pivot")
+    check("2.5.58: the pivoted clip carries its mark, with the role offset",
+          isinstance(mark, dict) and mark.get("bone") == "L_Mouth1" and isinstance(mark.get("offset"), dict), mark)
+    check("2.5.58: pivot_info reads the mark", addon.contact.pivot_info(g)["how"] == "marked")
     plain_path = os.path.join(OUT, "grub_plain.gltf")
     scene.ssf_contact_pivot = False
     scene.ssf_clip_naming = 'OWN'
@@ -123,6 +127,7 @@ def main():
     bpy.ops.scene_forge.export_clip()
     plain, _g = mouth_track(addon, plain_path, times)
     check("without the pivot the mouth travels in the clip", length([a - b for a, b in zip(plain[-1], plain[0])]) > 0.2)
+    check("2.5.58: a clip without the pivot is not taken as pivoted", addon.contact.pivot_info(_g) is None)
     scene.ssf_contact_pivot = True
 
     offset = addon.operators.role_offset(bpy.context, grub_top, grub_rig, "L_Mouth1", 30)

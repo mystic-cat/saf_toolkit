@@ -395,6 +395,9 @@ def write_clip(context, top_root, export_dir, stem):
     return export_path, note + baked.note
 
 
+SET_HELD = {}   # 2.5.58: actor top name -> physics bones every part of the set being written keeps
+
+
 class ClipNotReady(Exception):
     """A written clip failed the fix, the contact pivot or the final check."""
 
@@ -414,6 +417,8 @@ def finish_clip(context, top_root, export_path):
     # 2.5.46: a physics bone a Bone Track link moves (her nipple pulled by the grub's mouth) is
     # kept in the clip on its own, with its TF_ parents; the other physics bones stay out.
     held = {clean_name(n) for n in ikrig.linked_physics(utils.find_armature_in_hierarchy(top_root))}
+    # 2.5.58: Save/Export Set gives every part of one actor the same physics bones (see sets_bl.same_joints)
+    held |= SET_HELD.get(top_root.name, set())
     out["physics"] -= held
     try:
         report = clipfix.fix_gltf_file(export_path, keyed_names=keyed_bone_names(top_root),
@@ -587,6 +592,63 @@ def contact_actor_of(context, top_root):
     raise ValueError(f"pick a Contact Bone of {top_root.name}'s rig")
 
 
+SEAT_TOLERANCE_M = 0.01
+
+
+def set_seat(context, armature, bones, action):
+    """(frame, note) for a Start or End of a set with a Loop for the same actor: the frame where it
+    meets the Loop (Start: its last frame, End: its first), and a note saying how far the contact
+    point there is from the Loop's (its Contact Frame, or its first frame when held every frame).
+    None for a Loop, a whole clip, or a set with no Loop."""
+    from . import clipsets
+    if action is None:
+        return None
+    p = clipsets.parse(action.name)
+    if not p.set or p.part not in ("start", "end"):
+        return None
+    loop = next((a for a in bpy.data.actions if a is not action and not a.name.startswith(TMP_PREFIX)
+                 and (lambda q: q.set == p.set and q.number == p.number and q.part == "loop"
+                      and q.actor == p.actor)(clipsets.parse(a.name))), None)
+    if loop is None:
+        return None
+    a0, a1 = int(round(action.frame_range[0])), int(round(action.frame_range[1]))
+    frame = a1 if p.part == "start" else a0
+    lhold, lframe = contact_settings(context.scene, loop)
+    l0, l1 = int(round(loop.frame_range[0])), int(round(loop.frame_range[1]))
+    seat_frame = lframe if lhold == 'FRAME' and l0 <= lframe <= l1 else l0
+    here = contact_point_world(context, armature, bones, frame)
+    # Every actor of the set shows its Loop for the seat: the grub's body follows her hands
+    # (Bone Track links), so her rig must play her Loop too.
+    swapped = []
+    for o in context.scene.objects:
+        a = o.animation_data.action if o.type == 'ARMATURE' and o.animation_data else None
+        if a is None:
+            continue
+        q = clipsets.parse(a.name)
+        if q.set != p.set or q.number != p.number or q.part != p.part:
+            continue
+        twin = loop if o is armature else next(
+            (b for b in bpy.data.actions if not b.name.startswith(TMP_PREFIX)
+             and (lambda r: r.set == p.set and r.number == p.number and r.part == "loop"
+                  and r.actor == q.actor)(clipsets.parse(b.name))), None)
+        if twin is not None:
+            swapped.append((o, a))
+            o.animation_data.action = twin
+    try:
+        there = contact_point_world(context, armature, bones, seat_frame)
+    finally:
+        for o, a in swapped:
+            o.animation_data.action = a
+    gap = (here - there).length
+    where = f"the {'last' if p.part == 'start' else 'first'} frame ({frame}), where it meets {loop.name}"
+    if gap > SEAT_TOLERANCE_M:
+        note = (f"pivot at {where}; WARNING: the contact point there is {gap * 100:.1f} cm from the Loop's "
+                f"(frame {seat_frame}), so with one role offset this part is off by that much")
+    else:
+        note = f"pivot at {where}, the same point as the Loop's"
+    return frame, note
+
+
 def contact_settings(scene, action):
     """(hold, frame) for this animation: its own (2.5.42), else the scene's."""
     if action is None:
@@ -604,6 +666,13 @@ def contact_pivot(context, top_root, export_path):
     action = armature.animation_data.action if armature.animation_data else None
     hold, frame = contact_settings(scene, action)
     first, last = (int(round(action.frame_range[0])), int(round(action.frame_range[1]))) if action else (scene.frame_start, scene.frame_end)
+    seat_note = ""
+    seat = set_seat(context, armature, bones, action)
+    if seat is not None:
+        # 2.5.58: one pivot for the whole set. The Start and End pivot where they meet the Loop (the
+        # Start's last frame, the End's first), so one role offset puts every part where it is posed.
+        # His End was pinned at the mouth on every frame: in game the grub stayed in her lap.
+        hold, frame, seat_note = 'FRAME', seat[0], seat[1]
     inside = first <= frame <= last
     if hold == 'FRAME' and not inside:
         raise ValueError(f"its Contact Frame {frame} is outside '{action.name if action else 'the scene'}' "
@@ -615,15 +684,20 @@ def contact_pivot(context, top_root, export_path):
         fps = scene.render.fps / scene.render.fps_base
         at_time = contact.time_range(gltf)[0] + (frame - first) / fps
     rep = contact.reroot(gltf, tuple(clean_name(b) for b in bones), at_time=at_time)
-    with open(export_path, "w", encoding="utf-8") as fh:
-        json.dump(gltf, fh, separators=(",", ":"))
     offset_frame = frame if inside else first
     offset = role_offset(context, top_root, armature, bones, offset_frame)
+    # 2.5.58: the clip says it was pivoted (and the role offset that puts it back), so Write Scene to
+    # Pack can fill a role offset left blank instead of the creature landing under the floor.
+    gltf.setdefault("asset", {}).setdefault("extras", {})[contact.PIVOT_MARK] = {"bone": rep["bone"], "offset": offset}
+    with open(export_path, "w", encoding="utf-8") as fh:
+        json.dump(gltf, fh, separators=(",", ":"))
     where = f"frame {frame}" if hold == 'FRAME' else "every frame"
     if not inside:
         where += f"; role offset measured on frame {offset_frame}, its Contact Frame {frame} is outside it"
     lines = [f"{os.path.basename(export_path)}: re-rooted at {rep['bone']} ({where}, {rep['mode']})."]
-    note = f" (re-rooted at {rep['bone']}, {where}"
+    if seat_note:
+        lines.append(seat_note)
+    note = f" (re-rooted at {rep['bone']}, {where}" + (f"; {seat_note}" if seat_note else "")
     if offset:
         text = '"offset": {"x": %s, "y": %s, "z": %s, "heading": %s}' % (offset["x"], offset["y"], offset["z"], offset["heading"])
         lines.append("This clip's role in the scene: " + text)

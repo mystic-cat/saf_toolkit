@@ -791,6 +791,57 @@ def draw_clip_row(layout, sd, s, n, c):
         sets_bl.draw_source(col, bpy.context, ref, s, n)
 
 
+def fill_pivot_offsets(context, path):
+    """(report lines, problems): each role left without an offset whose clips were exported with Pivot
+    at Contact Point gets the offset worked out at that export; with none known, it is a problem.
+
+    2.5.58 (his xenogrub nurse game run, 12-18): the grub's clips were pivoted at its mouth (the body
+    about 0.7 m from the clip's origin) but the xeno role had no offset, so the grub sat under the
+    floor. The offset comes from the clip's own mark, else the one recorded in this file at export."""
+    from . import contact
+    scene = context.scene
+    sd = scene.ssf_scene
+    try:
+        recorded = json.loads(scene.get(OFFSETS_KEY, "{}"))
+    except ValueError:
+        recorded = {}
+    lines, problems = [], []
+    for i, role in enumerate(sd.roles):
+        if role.use_offset:
+            continue
+        pivoted, offset, source = [], None, ""
+        for st in sd.stages:
+            if i >= len(st.clips) or not st.clips[i].path.strip():
+                continue
+            ref = st.clips[i].path.strip()
+            base = ref.replace("\\", "/").rsplit("/", 1)[-1]
+            try:
+                with open(scenepack.clip_file(path, ref), encoding="utf-8") as fh:
+                    info = contact.pivot_info(json.load(fh))
+            except (OSError, ValueError):
+                info = None
+            if info is None:
+                continue
+            pivoted.append(base)
+            if offset is None:
+                off = info.get("offset") or recorded.get(base)
+                if isinstance(off, dict) and all(k in off for k in scenepack.OFFSET_KEYS):
+                    offset, source = off, base
+        if not pivoted:
+            continue
+        name = role.name.strip() or f"role {i + 1}"
+        if offset is None:
+            problems.append(f"role '{name}': its clips ({', '.join(pivoted)}) were exported with Pivot at Contact Point "
+                            "but the role has no offset, so it would sit under the floor. Export them again with "
+                            "Partner set (the offset is then filled in here), or tick Offset on the role")
+            continue
+        role.use_offset = True
+        role.ox, role.oy, role.oz, role.heading = (float(offset[k]) for k in scenepack.OFFSET_KEYS)
+        lines.append(f"Role '{name}': offset filled in from the export of {source} (Pivot at Contact Point): "
+                     + ", ".join(f"{k} {offset[k]}" for k in scenepack.OFFSET_KEYS))
+    return lines, problems
+
+
 class SSF_OT_OffsetFromExport(bpy.types.Operator):
     """Use the role offset worked out when this role's clip was exported with Pivot at Contact Point"""
     bl_idname = "scene_forge.offset_from_export"
@@ -853,7 +904,9 @@ class SSF_OT_SceneWrite(bpy.types.Operator):
     def execute(self, context):
         sd = context.scene.ssf_scene
         path = pack_path(sd)
+        pivot_lines, pivot_problems = fill_pivot_offsets(context, path)
         out, notes, problems = gather(context)
+        problems = pivot_problems + problems
         if problems:
             show_text(["NOT WRITTEN, because:"] + [f"  {p}" for p in problems])
             show_problems(context, problems)
@@ -873,7 +926,7 @@ class SSF_OT_SceneWrite(bpy.types.Operator):
         head = {"replaced": f"Replaced {out['id']} in {path}",
                 "added": f"Added {out['id']} at the end of {path}",
                 "unchanged": f"{out['id']} is already exactly this in {path}; nothing written"}[report["action"]]
-        lines = [head]
+        lines = [head] + pivot_lines
         if report["backup"]:
             lines.append(f"Backup of the file before: {report['backup']}")
         # 2.5.54: the clips whose props ride her nipple bones, and the morph table, for FF.

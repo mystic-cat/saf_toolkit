@@ -318,3 +318,38 @@ def time_range(gltf):
     anim = (gltf.get("animations") or [{}])[0]
     ts = [t for s in anim.get("samplers", []) for t in read_accessor(gltf, s["input"], cache)]
     return (min(ts), max(ts)) if ts else (0.0, 0.0)
+
+
+PIVOT_MARK = "ssf_pivot"            # asset.extras: {"bone", "offset"} written by Pivot at Contact Point (2.5.58)
+KNOWN_POINTS = (("L_Mouth1", "R_Mouth1"),)   # contact points of clips exported before the mark
+
+
+def pivot_info(gltf, points=KNOWN_POINTS, near=0.01):
+    """{"bone", "offset" or None, "how"} when the clip was exported with Pivot at Contact Point, else None.
+
+    2.5.58: the grub's clips were pivoted (its mouth at the clip's origin, the body below it) but
+    the scene's xeno role had no offset, so the grub sat under the floor in game. Clips from 2.5.58
+    carry a mark; older ones are found by a known contact point (the grub's mouth pair) sitting at
+    the clip's origin on some frame."""
+    mark = ((gltf.get("asset") or {}).get("extras") or {}).get(PIVOT_MARK)
+    if isinstance(mark, dict):
+        return {"bone": mark.get("bone", ""), "offset": mark.get("offset"), "how": "marked"}
+    nodes = gltf.get("nodes") or []
+    anims = gltf.get("animations") or []
+    roots = [i for i, n in enumerate(nodes) if n.get("name", "").lower() == "root"]
+    if not anims or len(roots) != 1:
+        return None
+    names = {n.get("name", "") for n in nodes}
+    cache = {}
+    tracks = _tracks(gltf, anims[0], cache)
+    times = sorted({t for tr in tracks.values() for t in tr[0]}) or [0.0]
+    for pair in points:
+        if not all(b in names for b in pair):
+            continue
+        try:
+            mids = mid_track(gltf, pair, roots[0], times, tracks)
+        except (ContactError, KeyError, IndexError, ValueError):
+            continue
+        if min(math.sqrt(sum(c * c for c in m)) for m in mids) < near:
+            return {"bone": " and ".join(pair), "offset": None, "how": "found"}
+    return None
