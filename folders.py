@@ -100,6 +100,24 @@ def folder_for(kind):
     return ""
 
 
+def last_used(kind):
+    """The folder he last used for this kind (preferences, then the mirror file), if it exists; never
+    the first-run folder. 2.5.57: an empty Export Path takes this, so a file never set up exports
+    where the last one did, not beside the .blend."""
+    prefs = _prefs()
+    tried = [getattr(prefs, KINDS[kind][1], "") if prefs is not None else "", load_saved().get(kind, "")]
+    for folder in tried:
+        if folder and os.path.isdir(folder):
+            return os.path.normpath(folder)
+    return ""
+
+
+def last_pack():
+    """The pack file he last loaded or wrote (the recent list's first), or ""."""
+    packs = recent_packs()
+    return packs[0] if packs else ""
+
+
 def remember(kind, path):
     """Keep the folder of path (a file or a folder) for this kind. Returns the folder or ""."""
     if not path:

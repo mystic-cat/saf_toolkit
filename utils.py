@@ -2,6 +2,8 @@ import os
 
 import bpy
 
+from . import folders
+
 # Custom property stamped on an imported template's top node: the race it came from.
 RACE_KEY = "ssf_race"
 # Written by SAF Toolkit before the rename; still read so old .blend files keep working.
@@ -314,7 +316,18 @@ def resolve_export_dir(scene):
     """(folder, problem). Folder is the custom path, else the .blend's folder."""
     custom_path = scene.ssf_custom_export_path.strip()
     if custom_path:
-        return bpy.path.abspath(custom_path), ""
+        folder = bpy.path.abspath(custom_path)
+        folders.remember("clips", folder)       # 2.5.57: the next file starts here
+        return folder, ""
+    last = folders.last_used("clips")
+    if last:
+        # 2.5.57, his ask: the export folder is remembered between .blend files. A file with no
+        # Export Path of its own uses (and shows) the last one used, not the .blend's folder.
+        try:
+            scene.ssf_custom_export_path = last
+        except (AttributeError, RuntimeError):   # not writable here (a panel drawing)
+            pass
+        return last, ""
     if not bpy.data.filepath:
         return "", "Save your .blend file first, or set an Export Path."
     return os.path.dirname(bpy.data.filepath), ""

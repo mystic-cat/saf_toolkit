@@ -1,7 +1,7 @@
 bl_info = {
     "name": "Stellar Scene Forge",
     "author": "Mystic_Cat",
-    "version": (2, 5, 56),
+    "version": (2, 5, 57),
     "blender": (3, 6, 0),
     "location": "View3D > Sidebar > Scene Forge",
     "description": "Author Starfield animations for OSF Animation: race rigs and VCO bodies, OSF-ready glTF clips.",
@@ -165,6 +165,21 @@ def _on_load(_dummy):
     for scene in bpy.data.scenes:
         if any(old_key in scene for old_key, _ in OLD_SCENE_SETTINGS):
             migrate_scene(scene)
+        fill_remembered(scene)
+
+
+def fill_remembered(scene):
+    """2.5.57, his ask: the export folder (and the Scene panel's pack) carry over between .blend
+    files. A blank one takes the last used; one saved in the file is kept as it is."""
+    if not scene.ssf_custom_export_path.strip():
+        last = folders.last_used("clips")
+        if last:
+            scene.ssf_custom_export_path = last
+    sd = getattr(scene, "ssf_scene", None)
+    if sd is not None and not sd.pack_path.strip():
+        last = folders.last_pack()
+        if last:
+            sd.pack_path = last
 
 
 def _contact_pivot_on(self, context):

@@ -39,6 +39,22 @@ class FolderTests(unittest.TestCase):
                 os.environ[key] = old
         shutil.rmtree(self.tmp, ignore_errors=True)
 
+    def test_last_used_is_never_the_first_run_folder(self):
+        # 2.5.57: a blank Export Path takes only a folder he used, not this machine's FFA default
+        self.assertEqual(folders.last_used("clips"), "")
+        clips = os.path.join(folders.FFA, "clips")
+        folders.remember("clips", clips)
+        self.assertEqual(folders.last_used("clips"), os.path.normpath(clips))
+
+    def test_last_pack_is_the_most_recent(self):
+        self.assertEqual(folders.last_pack(), "")
+        a, b = os.path.join(self.tmp, "a.osf.json"), os.path.join(self.tmp, "b.osf.json")
+        for p in (a, b):
+            open(p, "w").close()
+        folders.add_recent_pack(a)
+        folders.add_recent_pack(b)
+        self.assertEqual(os.path.normcase(folders.last_pack()), os.path.normcase(b))
+
     def test_first_run_folders_when_they_exist(self):
         got = folders.first_run()
         self.assertEqual(got["pack"], folders.FFA)
