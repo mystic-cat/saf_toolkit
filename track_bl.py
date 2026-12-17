@@ -67,7 +67,21 @@ def target_matrix(context, obj, bone):
 
 
 def link(context, rig, bone, target, target_bone="", mode='FOLLOW', target_bone2=""):
-    """Make (or remake) the bone's link; returns the constraint. Raises ValueError."""
+    """Make (or remake) the bone's link; returns the constraint. Raises ValueError.
+    The link acts only in the animation the rig plays now (2.5.47)."""
+    con = _link(context, rig, bone, target, target_bone, mode, target_bone2)
+    act = _action_name(rig)
+    pb = rig.pose.bones[bone]
+    if act:
+        pb[ACTION_PROP] = act
+    elif ACTION_PROP in pb:
+        del pb[ACTION_PROP]
+    sync(context.scene)
+    context.view_layer.update()
+    return con
+
+
+def _link(context, rig, bone, target, target_bone="", mode='FOLLOW', target_bone2=""):
     if rig is None or rig.type != 'ARMATURE' or bone not in rig.pose.bones:
         raise ValueError("pick a rig and one of its bones")
     if target is None:
@@ -125,6 +139,84 @@ def link(context, rig, bone, target, target_bone="", mode='FOLLOW', target_bone2
 
 
 MARKER_PROP = "ssf_track_marker"
+ACTION_PROP = "ssf_track_action"   # on the bone: the animation the link acts in (2.5.47)
+
+
+def _action_name(rig):
+    ad = rig.animation_data if rig is not None else None
+    return ad.action.name if ad is not None and ad.action is not None else ""
+
+
+def acts_in(rig, pb, action_name=None):
+    """True when the link on pb acts in the animation (by default the one the rig plays now).
+    His words (12-17), on links made for the Loop: "If I switch back to the start or to the new
+    end, will this break?" A link remembers the animation it was made in and is off in others."""
+    want = pb.get(ACTION_PROP, "")
+    if not want:
+        return True
+    now = _action_name(rig) if action_name is None else action_name
+    # During a clip's bake the rig plays a copy named as his animation; his own is renamed
+    # with a temp prefix (ssf_tmp_IK_<name>): both count as his animation.
+    return now == want or now.endswith("IK_" + want)
+
+
+def sync(scene):
+    """Turn each link on in its own animation and off in the others (its influence; the tick
+    beside it stays his on/off). Returns True when anything changed."""
+    changed = False
+    for obj in scene.objects:
+        if obj.type != 'ARMATURE':
+            continue
+        for pb in obj.pose.bones:
+            if ACTION_PROP not in pb and not any(c.name == TRACK for c in pb.constraints):
+                continue
+            want = 1.0 if acts_in(obj, pb) else 0.0
+            for c in pb.constraints:
+                if c.name == TRACK and abs(c.influence - want) > 1e-6:
+                    c.influence = want
+                    changed = True
+    return changed
+
+
+def adopt_actions(scene):
+    """Links made before 2.5.47 remember no animation: they take the one the rig plays when the
+    file is opened (his file was saved on the Loop). Returns the bones stamped."""
+    out = []
+    for obj in scene.objects:
+        if obj.type != 'ARMATURE':
+            continue
+        act = _action_name(obj)
+        for pb in obj.pose.bones:
+            if act and ACTION_PROP not in pb and any(c.name == TRACK for c in pb.constraints):
+                pb[ACTION_PROP] = act
+                out.append(f"{obj.name}/{pb.name}")
+    return out
+
+
+_busy = [False]
+
+
+@bpy.app.handlers.persistent
+def _on_update(scene, _depsgraph=None):
+    if _busy[0]:
+        return
+    _busy[0] = True
+    try:
+        sync(scene)
+    finally:
+        _busy[0] = False
+
+
+@bpy.app.handlers.persistent
+def _on_load(_dummy=None):
+    for scene in bpy.data.scenes:
+        adopt_actions(scene)
+        sync(scene)
+
+
+def is_active(rig, pb, con):
+    """The link acts now: ticked on and in this animation."""
+    return not con.mute and acts_in(rig, pb)
 PIVOT_KEY = "ssf_track_pivot"     # on the pivot empty (True), and on the bone (the pivot's name)
 POINT_PROP = "ssf_track_point"    # on the bone: what the pivot follows, for the list
 
@@ -231,7 +323,7 @@ def unlink(rig, bone):
     piv = pivot_of(pb)
     if piv is not None:
         bpy.data.objects.remove(piv)
-    for key in (MARKER_PROP, PIVOT_KEY, POINT_PROP):
+    for key in (MARKER_PROP, PIVOT_KEY, POINT_PROP, ACTION_PROP):
         if key in pb:
             del pb[key]
     return bool(gone)
@@ -321,6 +413,22 @@ def register_props():
     S.ssf_track_hold_rig = bpy.props.PointerProperty(
         name="Holds", type=bpy.types.Object, poll=_armature_poll,
         description="The rig her hands hold (the grub); empty: the nearest bone of any other actor")
+
+
+def register_handlers():
+    for lst, fn in ((bpy.app.handlers.depsgraph_update_post, _on_update),
+                    (bpy.app.handlers.frame_change_pre, _on_update),
+                    (bpy.app.handlers.load_post, _on_load)):
+        if fn not in lst:
+            lst.append(fn)
+
+
+def unregister_handlers():
+    for lst, fn in ((bpy.app.handlers.depsgraph_update_post, _on_update),
+                    (bpy.app.handlers.frame_change_pre, _on_update),
+                    (bpy.app.handlers.load_post, _on_load)):
+        while fn in lst:
+            lst.remove(fn)
 
 
 def unregister_props():
@@ -435,6 +543,11 @@ def draw_track(box, context):
         how = "moves with" if pb.get(PIVOT_KEY) else \
             {'CHILD_OF': "follows", 'COPY_LOCATION': "sticks to", 'DAMPED_TRACK': "aims at"}.get(con.type, "tracks")
         row.label(text=f"{utils.actor_label(utils_top(rig))}: {pb.name} {how} {describe(con, pb)}")
+        if pb.get(ACTION_PROP):
+            sub = box.row()
+            sub.active = acts_in(rig, pb)
+            sub.label(text=f"    only in {pb[ACTION_PROP]}" + ("" if acts_in(rig, pb) else " (off now)"),
+                      icon='ACTION')
         op = row.operator("scene_forge.track_unlink", text="", icon='X')
         op.rig, op.bone = rig.name, pb.name
 

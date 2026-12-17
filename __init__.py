@@ -1,7 +1,7 @@
 bl_info = {
     "name": "Stellar Scene Forge",
     "author": "Mystic_Cat",
-    "version": (2, 5, 46),
+    "version": (2, 5, 47),
     "blender": (3, 6, 0),
     "location": "View3D > Sidebar > Scene Forge",
     "description": "Author Starfield animations for OSF Animation: race rigs and VCO bodies, OSF-ready glTF clips.",
@@ -337,6 +337,7 @@ def register():
     ik_bl.register_handlers()
     poselib_bl.register_props()
     track_bl.register_props()
+    track_bl.register_handlers()
     if _on_load not in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.append(_on_load)
     bpy.app.timers.register(_fill_folder_prefs, first_interval=0.1)
@@ -363,6 +364,7 @@ def unregister():
     sets_bl.unregister_props()
     ik_bl.unregister_handlers()
     poselib_bl.unregister_props()
+    track_bl.unregister_handlers()
     track_bl.unregister_props()
     del bpy.types.Scene.ssf_custom_export_path
     del bpy.types.Action.ssf_contact_hold

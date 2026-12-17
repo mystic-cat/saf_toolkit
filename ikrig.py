@@ -1935,7 +1935,8 @@ def _linked_bones(armature):
     TF_Breast_Lower_L, its parent, as posed (2.5.46). Parents first."""
     from . import track_bl
     linked = [pb for pb in armature.pose.bones
-              if not is_control(pb.name) and any(c.name == track_bl.TRACK for c in pb.constraints)]
+              if not is_control(pb.name) and any(c.name == track_bl.TRACK and track_bl.is_active(armature, pb, c)
+                                                 for c in pb.constraints)]
     out = []
     for pb in linked:
         chain = [pb.name]
@@ -1972,6 +1973,9 @@ class baked_for_export:
 
     def __init__(self, context, armature, tmp_prefix):
         self.context, self.armature, self.tmp = context, armature, tmp_prefix
+        from . import track_bl
+        track_bl.sync(context.scene)     # 2.5.47: links on only in their own animation
+        context.view_layer.update()
         self.ik = has_controls(armature)
         # 2.5.46: a rig with Bone Track links is baked too: a bone moved only by its link (her
         # TF_Nipple_L pulled by the grub's mouth) has no keys, and the glTF export writes only

@@ -351,6 +351,9 @@ def write_clip(context, top_root, export_dir, stem):
         raise ClipNotReady(f"{top_root.name} is not evenly scaled; use Set Size.")
     export_path = os.path.join(export_dir, f"{stem}.gltf")
     armature = utils.find_armature_in_hierarchy(top_root)
+    from . import track_bl
+    if track_bl.sync(context.scene):   # 2.5.47: links on only in their own animation
+        context.view_layer.update()
     # A clip that fails the fix or the check is never left in the folder: the clip there
     # before (if any) is put back, so a bad file cannot reach a pack unnoticed.
     kept = export_path + ".ssf_prev"
