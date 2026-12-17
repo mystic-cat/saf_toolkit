@@ -41,7 +41,8 @@ The sidebar has one tab per job, in this order:
 - **SF Cues**: the cue markers of the clip you are working on.
 - **SF Scene**: a short summary of the scene being built (pack, scene, shape, how many clips each part has), **Preview Scene**, **Write Scene to Pack**, and **Open Scene Builder**.
 - **SF Poses**: the **Pose Library** (Save Pose, your saved poses, the game poses; each goes on the current frame), then **Load Game Pose...** for a whole-rig fresh start, and the Take box.
-- **SF Export**: Target, Size, Export Path, the set name fields, **Export OSF Clip** and **Save/Export Set**. **Pivot at Contact Point** is folded under it; tick it in its header, and open it with the arrow.
+- **SF Attach** (2.5.45): everything about attaching one model to another, in four boxes in the order you use them: **1. Markers** (Add Markers), **2. Pivot at Contact Point** (its On tick, Target, Contact Bone and And Bone, the animation's Hold and Contact Frame, Partner), **3. Bone Track**, **4. Hands On**. Your settings from older files carry over.
+- **SF Export**: Target, Size, Export Path, the set name fields, **Export OSF Clip** and **Save/Export Set**. A grey line says whether Pivot at Contact Point is on; it is set on SF Attach.
 
 The sidebar keeps the tab you clicked last; a button cannot switch tabs (Blender 3.6 has no way to do it from a script). Drag the sidebar's left edge to widen it. The width is saved with the .blend.
 
@@ -154,7 +155,7 @@ OSF places each actor's origin at the scene anchor plus the role's `offset` (met
 
 1. Author both actors in one `.blend`, touching where they should.
 2. Export her clip as usual (her origin is the scene anchor).
-3. Pick the creature as **Target**, tick **Pivot at Contact Point**, and set:
+3. On **SF Attach**, box **2. Pivot at Contact Point**: tick **On**, pick the creature as **Target**, and set:
    * **Contact Bone** (and **And Bone**): the creature's point. With two bones the point is halfway between them. For the Xenogrub it is halfway between `L_Mouth1` and `R_Mouth1`, his pick: ticking the pivot fills both in, and with both fields empty that is what is used. Change either field as you like.
    * **Hold:** **Every Frame** (the point stays put all clip, the body moves around it; for latched contact such as nursing) or **At Contact Frame** (one shift so the point is exact on that frame; travel before and after keeps its shape).
    * **Contact Frame:** the frame where they meet.
@@ -175,7 +176,7 @@ The offset is in her frame: x to her right, y in front of her, z up, metres; hea
 - **Stray IK keys no longer drop an animation.** An animation that keys IK handles its rig does not have (e.g. her SSF_IK_L_Hand on the grub's Start) is no longer left out as fitting no actor. The handles are named in the message and left out of the clip.
 
 **Markers on her skin (2.5.42).** A VCO female gets four markers on the skin: `L_Nipple_Marker`, `R_Nipple_Marker`, `Front_Opening_Marker` and `Back_Opening_Marker`.
-- **Where they come from:** VCO Import and Switch Rig make them. For files from before 2.5.42, press **Add Markers** in this box.
+- **Where they come from:** VCO Import and Switch Rig make them. For files from before 2.5.42, press **Add Markers** in box **1. Markers** on SF Attach.
 - **What they are:** small spheres you can select and pick as the **Partner**.
 - **How they follow her:** each is carried by three vertices of her body mesh, so it stays on the skin as she bends (within 1 mm on his nurse file, frames 1 to 180).
 - **Why not her bones:** her L_Nipple bone sits about 5 cm inside the breast, and the openings' bones drift off the skin when she sits.
@@ -184,7 +185,7 @@ The offset is in her frame: x to her right, y in front of her, z up, metres; hea
 - **Morphs:** the game's breast and belly morphs (milk, pregnancy) are not in Blender, so no marker can follow them. Pose the latch at the fullest shape the scene is used with.
 
 ### Bone Track (2.5.43)
-**SF Poses > Game Poses > Bone Track** tells a bone on any rig to track a point.
+**SF Attach > 3. Bone Track** tells a bone on any rig to track a point.
 
 1. Pick the **Rig** and its **Bone**. For the grub that is usually its head handle `SSF_IK_Head`; for her hands, `SSF_IK_L_Hand` / `SSF_IK_R_Hand`.
 2. Pick the **Point**: a marker on her skin (`L_Nipple_Marker`), or another rig, then its **Point Bone** (the grub's `C_Head`).
@@ -200,7 +201,7 @@ The offset is in her frame: x to her right, y in front of her, z up, metres; hea
 - **Following a marker:** Follow to a marker on her skin holds the bone that carries that skin (`TF_Nipple_L` for `L_Nipple_Marker`). It is the same move, without a loop through her body mesh that Blender cannot order when her hands also hold the grub (2.5.44).
 - **Without the add-on:** links are ordinary Blender constraints named "SSF Track". They keep acting even with Scene Forge removed or switched off. To be rid of one then, delete the "SSF Track" constraint in the bone's Bone Constraints tab.
 
-**Hands On (2.5.44)**, in the same box, attaches her hands to what she holds:
+**SF Attach > 4. Hands On (2.5.44)** attaches her hands to what she holds:
 1. Pick **Her rig** and, in **Holds**, the grub. If Holds is empty, the nearest bone of any other actor is used.
 2. Press **Attach Left Hand** or **Attach Right Hand** on the frame where her hands are where they should hold it. Each hand handle (with the IK on; the wrist without it) follows the grub's bone nearest it, from the pose it shows. Nothing moves and nothing is keyed. When the grub moves, her hands go with it and the arms follow by IK.
 - **On and off:** the tick beside each hand turns the hold off (her own keys show) and on again, and the link is kept. **X** removes it.

@@ -1,4 +1,4 @@
-"""Blender 3.6 test of the layout: five sidebar tabs and the Scene Builder window.
+"""Blender 3.6 test of the layout: six sidebar tabs and the Scene Builder window.
 
 Two ways to run it (LOCALAPPDATA pointed at a scratch folder; folders.json is written there):
   headless: blender.exe -b --factory-startup --python tests/blender_layout.py
@@ -8,7 +8,7 @@ screenshots of both windows into <shots folder>, saves and reopens the .blend, t
 
 Checks:
 - headless:
-  - every panel sits on its tab: SF Model, SF Cues, SF Scene, SF Poses, SF Export;
+  - every panel sits on its tab: SF Model, SF Cues, SF Scene, SF Poses, SF Attach, SF Export;
   - the Scene Builder is a Properties editor page on the Scene tab;
   - SF Model keeps New Animation and the IK button;
   - Start, Loop and End are drawn side by side in a wide window and stacked in a narrow one;
@@ -30,7 +30,7 @@ import bpy
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 results = []
-TABS = ("SF Model", "SF Cues", "SF Scene", "SF Poses", "SF Export")
+TABS = ("SF Model", "SF Cues", "SF Scene", "SF Poses", "SF Attach", "SF Export")
 
 
 def check(name, ok, detail=""):
@@ -106,12 +106,12 @@ def headless(addon):
                 by_tab.setdefault(cls.bl_category, []).append(cls.__name__)
     order = list(dict.fromkeys(c.bl_category for c in addon.classes
                                if issubclass(c, bpy.types.Panel) and c.bl_space_type == 'VIEW_3D'))
-    check("five sidebar tabs, registered in his order", tuple(order) == TABS, order)
-    check("every sidebar panel is on one of the five tabs (no old Scene Forge tab)",
+    check("six sidebar tabs, registered in his order", tuple(order) == TABS, order)
+    check("every sidebar panel is on one of the six tabs (no old Scene Forge tab)",
           set(by_tab) == set(TABS), by_tab)
-    sub = addon.ui.SSF_PT_ExportContact
-    check("Pivot at Contact Point folds under Export Clip, closed at first",
-          sub.bl_parent_id == "SSF_PT_Export" and 'DEFAULT_CLOSED' in sub.bl_options)
+    check("the attach controls are on SF Attach only (no Pivot under Export Clip, no Bone Track under Game Poses)",
+          not hasattr(addon.ui, "SSF_PT_ExportContact") and not hasattr(addon.track_bl, "SSF_PT_Track")
+          and by_tab.get("SF Attach") == ["SSF_PT_Attach"], by_tab.get("SF Attach"))
     sd = addon.scene_bl.SSF_PT_SceneData
     check("the Scene Builder is a Properties editor page on the Scene tab",
           (sd.bl_space_type, sd.bl_region_type, sd.bl_context) == ('PROPERTIES', 'WINDOW', 'scene'))
@@ -131,6 +131,19 @@ def headless(addon):
     check("SF Export: Target, Export and Save/Export Set",
           "ssf_export_target" in export["props"] and
           {"scene_forge.export_clip", "scene_forge.save_export_set"} <= set(export["ops"]), export["ops"])
+    attach = draw(addon.ui.SSF_PT_Attach, ctx)
+    wanted = ["scene_forge.add_markers", "scene_forge.track_link"]
+    check("SF Attach: Add Markers, the Pivot switch and Target, Bone Track's fields and Link, Hands On's rigs",
+          set(wanted) <= set(attach["ops"]) and {"ssf_contact_pivot", "ssf_export_target", "ssf_partner",
+          "ssf_track_rig", "ssf_track_target", "ssf_track_mode", "ssf_track_hand_rig", "ssf_track_hold_rig"}
+          <= set(attach["props"]), (attach["ops"], attach["props"]))
+    labels = [t for t in attach["labels"] if t[:2] in ("1.", "2.", "3.", "4.")]
+    check("SF Attach in workflow order: markers, contact, tracking, hands",
+          labels == ["1. Markers", "2. Pivot at Contact Point", "3. Bone Track", "4. Hands On"], labels)
+    check("SF Export no longer draws the attach controls, only a line saying where Pivot is set",
+          not {"scene_forge.add_markers", "scene_forge.track_link"} & set(export["ops"])
+          and "ssf_contact_bone" not in export["props"]
+          and any("set on SF Attach" in t for t in export["labels"]), export["labels"])
     summary = draw(addon.scene_bl.SSF_PT_SceneSummary, ctx)
     check("SF Scene: Open Scene Builder, Preview and Write",
           {"scene_forge.open_scene_builder", "scene_forge.scene_preview", "scene_forge.scene_write"}

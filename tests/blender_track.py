@@ -235,6 +235,39 @@ def main():
             near = wrist_drift(range(150, 181, 2))
             check("from 150 to the latch at 180 her wrists stay where they hold the grub (the arms follow by IK, within 1 mm)",
                   near < 1.0, f"{near:.3f} mm")
+            # SF Attach (2.5.45) draws his scene: markers, contact, the links and both hands.
+            rec = {"labels": [], "ops": [], "props": []}
+
+            class Rec:
+                active = enabled = alert = True
+
+                def box(self, **_k):
+                    return Rec()
+                row = column = split = box
+
+                def label(self, text="", **_k):
+                    rec["labels"].append(text)
+
+                def prop(self, _d, name, **_k):
+                    rec["props"].append(name)
+
+                def prop_search(self, _d, name, *_a, **_k):
+                    rec["props"].append(name)
+
+                def operator(self, idname, **_k):
+                    rec["ops"].append(idname)
+                    from types import SimpleNamespace
+                    return SimpleNamespace()
+
+                def separator(self, **_k):
+                    pass
+            from types import SimpleNamespace as _NS
+            addon.ui.SSF_PT_Attach.draw(_NS(layout=Rec()), ctx)
+            check("SF Attach draws his scene: his markers, his contact fields, the links with X and both hands' ticks",
+                  any("4 of 4 markers" in t for t in rec["labels"]) and rec["ops"].count("scene_forge.attach_hand") == 2
+                  and rec["props"].count("mute") >= 5 and "ssf_contact_bone" in rec["props"]
+                  and "scene_forge.track_unlink" in rec["ops"],
+                  ([t for t in rec["labels"] if "marker" in t], rec["props"].count("mute")))
             # The tick: off lets go (her own keys), on holds again; the link is kept.
             scene.frame_set(120)
             held = heads(her)

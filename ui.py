@@ -9,6 +9,7 @@ from . import utils
 
 
 TAB_MODEL, TAB_POSES, TAB_CUES, TAB_SCENE, TAB_EXPORT = "SF Model", "SF Poses", "SF Cues", "SF Scene", "SF Export"
+TAB_ATTACH = "SF Attach"
 
 
 class SSF_PT_Panel(bpy.types.Panel):
@@ -95,64 +96,109 @@ class SSF_PT_Export(bpy.types.Panel):
         box2.prop(scene, "ssf_clip_keep_physics")
         if scene.ssf_clip_keep_physics:
             box2.label(text="Physics bones keyed: the game's physics cannot move them", icon='ERROR')
+        row = box2.row()
+        row.enabled = False
+        row.label(text=f"Pivot at Contact Point: {'On' if scene.ssf_contact_pivot else 'Off'} (set on SF Attach)",
+                  icon='PIVOT_CURSOR')
         sets_bl.draw_buttons(box2, context)
         playset.draw_play(layout, context)
 
 
-class SSF_PT_ExportContact(bpy.types.Panel):
-    """Pivot at Contact Point, folded away until needed."""
-    bl_label = "Pivot at Contact Point"
-    bl_idname = "SSF_PT_ExportContact"
+class SSF_PT_Attach(bpy.types.Panel):
+    """SF Attach (2.5.45): everything about attaching one model to another, in workflow order:
+    markers on her body, the clip's pivot at the contact point, bones that track a point, her
+    hands on what she holds. His words (12-17): "have all of these things with attaching models
+    in one window. Like the SF model box. The controls are all over the place." """
+    bl_label = "Attach"
+    bl_idname = "SSF_PT_Attach"
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
-    bl_category = TAB_EXPORT
-    bl_parent_id = "SSF_PT_Export"
-    bl_options = {'DEFAULT_CLOSED'}
-
-    def draw_header(self, context):
-        self.layout.prop(context.scene, "ssf_contact_pivot", text="")
+    bl_category = TAB_ATTACH
 
     def draw(self, context):
+        from . import markers, track_bl
+        layout = self.layout
         scene = context.scene
-        cbox = self.layout
-        target = scene.objects.get(scene.ssf_export_target)
-        cbox.active = scene.ssf_contact_pivot
-        rig = utils.find_armature_in_hierarchy(target) if target else None
-        carrier = _contact_rig(scene, rig)
-        if carrier:
-            cbox.prop_search(scene, "ssf_contact_bone", carrier.data, "bones", text="Contact Bone")
-            cbox.prop_search(scene, "ssf_contact_bone2", carrier.data, "bones", text="And Bone")
-            if not scene.ssf_contact_bone and not scene.ssf_contact_bone2 and all(
-                    b in carrier.data.bones for b in ("L_Mouth1", "R_Mouth1")):
-                cbox.label(text="Empty: between L_Mouth1 and R_Mouth1", icon='INFO')
-            elif scene.ssf_contact_bone and scene.ssf_contact_bone2:
-                cbox.label(text="The point is halfway between the two", icon='INFO')
-        else:
-            cbox.label(text="Pick a Target with a rig", icon='ERROR')
-        # 2.5.42: Hold and Contact Frame are per animation: shown for the animation now on the
-        # actor that carries the Contact Bone (else the Target's).
-        action = carrier.animation_data.action if carrier and carrier.animation_data else None
-        if action is not None:
-            sub = cbox.box()
-            sub.label(text=f"For '{action.name}':", icon='ACTION')
-            sub.prop(action, "ssf_contact_hold", text="Hold")
-            sub.prop(action, "ssf_contact_frame")
-            first, last = int(round(action.frame_range[0])), int(round(action.frame_range[1]))
-            if action.ssf_contact_hold == 'FRAME' and not first <= action.ssf_contact_frame <= last:
-                sub.label(text=f"Outside this animation ({first} to {last})", icon='ERROR')
-        else:
-            cbox.prop(scene, "ssf_contact_hold", text="Hold")
-            cbox.prop(scene, "ssf_contact_frame")
-        cbox.prop(scene, "ssf_partner")
-        partner = scene.ssf_partner
-        her_rig = None
-        if partner is not None:
-            her_rig = partner if partner.type == 'ARMATURE' else utils.find_armature_in_hierarchy(partner)
-        if her_rig:
-            cbox.prop_search(scene, "ssf_partner_bone", her_rig.data, "bones", text="Partner Bone")
-        elif partner is not None:
-            cbox.label(text=f"Her point: {partner.name}", icon='EMPTY_DATA')
-        cbox.operator("scene_forge.add_markers", icon='EMPTY_DATA')
+        box = layout.box()
+        box.label(text="1. Markers", icon='EMPTY_DATA')
+        shown = False
+        for obj in scene.objects:
+            if obj.type == 'ARMATURE' and markers.body_mesh(obj) is not None:
+                n = len(markers.markers_of(obj))
+                if n:
+                    box.label(text=f"{utils.actor_label(_top(obj))}: {n} of {len(markers.NAMES)} markers")
+                    shown = True
+        if not shown:
+            box.label(text="No markers yet")
+        box.operator("scene_forge.add_markers", icon='EMPTY_DATA')
+        box = layout.box()
+        row = box.row()
+        row.label(text="2. Pivot at Contact Point", icon='PIVOT_CURSOR')
+        row.prop(scene, "ssf_contact_pivot", text="On")
+        utils.draw_target(box, context)
+        draw_contact(box, context)
+        box = layout.box()
+        box.label(text="3. Bone Track", icon='CON_TRACKTO')
+        track_bl.draw_track(box, context)
+        box = layout.box()
+        box.label(text="4. Hands On", icon='VIEW_PAN')
+        track_bl.draw_hands(box, context)
+
+
+def _top(obj):
+    while obj.parent:
+        obj = obj.parent
+    return obj
+
+
+def draw_contact(cbox, context):
+    """Contact Bone / And Bone, the animation's Hold and Contact Frame, Partner (SF Attach)."""
+    scene = context.scene
+    cbox = cbox.column()
+    target = scene.objects.get(scene.ssf_export_target)
+    cbox.active = scene.ssf_contact_pivot
+    rig = utils.find_armature_in_hierarchy(target) if target else None
+    carrier = _contact_rig(scene, rig)
+    if carrier:
+        cbox.prop_search(scene, "ssf_contact_bone", carrier.data, "bones", text="Contact Bone")
+        cbox.prop_search(scene, "ssf_contact_bone2", carrier.data, "bones", text="And Bone")
+        if not scene.ssf_contact_bone and not scene.ssf_contact_bone2 and all(
+                b in carrier.data.bones for b in ("L_Mouth1", "R_Mouth1")):
+            cbox.label(text="Empty: between L_Mouth1 and R_Mouth1", icon='INFO')
+        elif scene.ssf_contact_bone and scene.ssf_contact_bone2:
+            cbox.label(text="The point is halfway between the two", icon='INFO')
+    else:
+        cbox.label(text="Pick a Target with a rig", icon='ERROR')
+    # 2.5.42: Hold and Contact Frame are per animation: shown for the animation now on the
+    # actor that carries the Contact Bone (else the Target's).
+    action = carrier.animation_data.action if carrier and carrier.animation_data else None
+    if action is not None:
+        sub = cbox.box()
+        sub.label(text=f"For '{action.name}':", icon='ACTION')
+        sub.prop(action, "ssf_contact_hold", text="Hold")
+        sub.prop(action, "ssf_contact_frame")
+        first, last = int(round(action.frame_range[0])), int(round(action.frame_range[1]))
+        if action.ssf_contact_hold == 'FRAME' and not first <= action.ssf_contact_frame <= last:
+            sub.label(text=f"Outside this animation ({first} to {last})", icon='ERROR')
+    else:
+        cbox.prop(scene, "ssf_contact_hold", text="Hold")
+        cbox.prop(scene, "ssf_contact_frame")
+    cbox.prop(scene, "ssf_partner")
+    partner = scene.ssf_partner
+    her_rig = None
+    if partner is not None:
+        her_rig = partner if partner.type == 'ARMATURE' else utils.find_armature_in_hierarchy(partner)
+    # 2.5.45: where the mouth lands is a choice of its own, not which object is in Partner.
+    cbox.label(text="Mouth lands:")
+    cbox.row(align=True).prop(scene, "ssf_contact_lands", expand=True)
+    if scene.ssf_contact_lands == 'POSED':
+        cbox.label(text="Keeps the distance you animated on the Contact Frame", icon='INFO')
+    elif her_rig:
+        cbox.prop_search(scene, "ssf_partner_bone", her_rig.data, "bones", text="Her Point Bone")
+        if not scene.ssf_partner_bone:
+            cbox.label(text="Pick her point bone (or a marker as Partner)", icon='ERROR')
+    elif partner is not None:
+        cbox.label(text=f"Her point: {partner.name}", icon='EMPTY_DATA')
 
 
 def _contact_rig(scene, target_rig):
@@ -174,4 +220,4 @@ def _contact_rig(scene, target_rig):
     return target_rig
 
 
-classes = (SSF_PT_Panel, SSF_PT_Poses, SSF_PT_Export, SSF_PT_ExportContact)
+classes = (SSF_PT_Panel, SSF_PT_Poses, SSF_PT_Attach, SSF_PT_Export)

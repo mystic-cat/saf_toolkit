@@ -139,8 +139,13 @@ def main():
         game_mouth = [o + s * p for o, p in zip((offset["x"], offset["y"], offset["z"]), track[-1])]
         check(f"meets at scale {s}", length([a - b for a, b in zip(game_mouth, want)]) < 1e-3)
 
-    # 2. Partner bone: the offset is her bone, not the grub's mouth.
+    # 2. Partner bone: the offset is her bone, not the grub's mouth (Mouth lands: on her point).
     scene.ssf_partner_bone = "C_Chest"
+    check("Mouth lands defaults to 'where I posed it'", scene.ssf_contact_lands == 'POSED')
+    posed = addon.operators.role_offset(bpy.context, grub_top, grub_rig, "L_Mouth1", 30)
+    check("where I posed it: a Partner Bone does not move the point (same as none)",
+          max(abs(posed[k] - offset[k]) for k in ("x", "y", "z")) < 1e-6, posed)
+    scene.ssf_contact_lands = 'ON_POINT'
     offset2 = addon.operators.role_offset(bpy.context, grub_top, grub_rig, "L_Mouth1", 30)
     want2 = chest_world - her_top.matrix_world.translation
     check("partner bone offset = her bone in her frame",
@@ -164,6 +169,7 @@ def main():
     bpy.context.view_layer.update()
     scene.ssf_partner = her_top
     scene.ssf_partner_bone = ""
+    scene.ssf_contact_lands = 'POSED'
 
     # 3. At contact frame: exact on frame 30, earlier frames keep their travel.
     scene.ssf_contact_hold = 'FRAME'

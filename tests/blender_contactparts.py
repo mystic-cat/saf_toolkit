@@ -178,6 +178,23 @@ def main():
             scene.ssf_contact_bone, scene.ssf_contact_bone2 = (list(mouth) + [""])[:2]
             scene.ssf_partner = have["L_Nipple"]
             scene.ssf_partner_bone = ""
+            # 2.5.45: the choice is explicit. Where I posed it (the default) keeps his distance;
+            # On her point snaps the mouth onto the marker.
+            check("Mouth lands defaults to 'where I posed it'", scene.ssf_contact_lands == 'POSED')
+            grub_top = top_of(grub)
+            grub.animation_data.action = acts["xenogrub_nurse_1_start_x"]
+            her.animation_data.action = acts["xenogrub_nurse_1_start"]
+            o_posed = ops.role_offset(bpy.context, grub_top, grub, tuple(mouth), 180)
+            scene.ssf_contact_lands = 'ON_POINT'
+            o_point = ops.role_offset(bpy.context, grub_top, grub, tuple(mouth), 180)
+            mouth_at = ops.in_actor_frame(top_of(her), ops.contact_point_world(bpy.context, grub, tuple(mouth), 180))
+            gp = max(abs(o_posed[k] - mouth_at[i]) for i, k in enumerate("xyz")) * 1000.0
+            moved = math.sqrt(sum((o_posed[k] - o_point[k]) ** 2 for k in "xyz")) * 1000.0
+            check("where I posed it: the offset is the mouth where he posed it on frame 180 (his distance kept)",
+                  gp < 0.1, f"{gp:.3f} mm")
+            check("on her point: the offset moves by the mouth-to-marker gap he posed", abs(moved - gap) < 0.5,
+                  f"{moved:.1f} mm (gap {gap:.1f} mm)")
+            print(f"INFO his copy: 'on her point' moves the grub {moved:.1f} mm from where he posed it, onto the marker")
             start_x, loop_x = acts["xenogrub_nurse_1_start_x"], acts["xenogrub_nurse_1_loop_x"]
             start_x.ssf_contact_hold, start_x.ssf_contact_frame = 'FRAME', 180
             loop_x.ssf_contact_hold = 'EVERY'
@@ -319,6 +336,7 @@ def main():
             scene.ssf_contact_pivot = True
             scene.ssf_contact_bone = scene.ssf_contact_bone2 = ""
             scene.ssf_partner = nip
+            scene.ssf_contact_lands = 'ON_POINT'
             scene.ssf_contact_hold, scene.ssf_contact_frame = 'FRAME', 30   # the scene's, from before 2.5.42
             ga = parts["start"][1]
             check("an animation not set yet shows the scene's Hold and Contact Frame",

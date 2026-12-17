@@ -23,9 +23,9 @@ from . import utils
 
 TRACK = "SSF Track"
 MODES = [
-    ('FOLLOW', "Follow", "Keep the pose it shows now and move with the point from here on, as if held by it"),
-    ('STICK', "Stick", "Put the bone's head on the point"),
-    ('AIM', "Aim", "Point the bone at the point"),
+    ('FOLLOW', "Follow: keeps its distance", "Keeps the pose and distance it shows now and moves with the point from here on, as if held by it"),
+    ('STICK', "Stick: sits on the point", "Puts the bone's head on the point"),
+    ('AIM', "Aim: points at it", "Points the bone at the point"),
 ]
 KIND = {'FOLLOW': 'CHILD_OF', 'STICK': 'COPY_LOCATION', 'AIM': 'DAMPED_TRACK'}
 
@@ -294,10 +294,9 @@ class SSF_OT_AttachHand(bpy.types.Operator):
         return {'FINISHED'}
 
 
-def draw(layout, context):
+def draw_hands(hb, context):
+    """Hands On, in its box on SF Attach."""
     s = context.scene
-    hb = layout.box()
-    hb.label(text="Hands On", icon='VIEW_PAN')
     hb.prop(s, "ssf_track_hand_rig", text="Her rig")
     hb.prop(s, "ssf_track_hold_rig", text="Holds")
     rig = s.ssf_track_hand_rig
@@ -314,15 +313,18 @@ def draw(layout, context):
             row.prop(con, "mute", text="", invert_checkbox=True, icon='CHECKBOX_HLT' if not con.mute else 'CHECKBOX_DEHLT')
             un = row.operator("scene_forge.track_unlink", text="", icon='X')
             un.rig, un.bone = rig.name, bone
-    box = layout.box()
-    box.label(text="Bone Track", icon='CON_TRACKTO')
+
+
+def draw_track(box, context):
+    """Bone Track, in its box on SF Attach."""
+    s = context.scene
     box.prop(s, "ssf_track_rig")
     if s.ssf_track_rig is not None:
         box.prop_search(s, "ssf_track_bone", s.ssf_track_rig.pose, "bones", text="Bone")
     box.prop(s, "ssf_track_target")
     if s.ssf_track_target is not None and s.ssf_track_target.type == 'ARMATURE':
         box.prop_search(s, "ssf_track_target_bone", s.ssf_track_target.pose, "bones", text="Point Bone")
-    box.prop(s, "ssf_track_mode", expand=True)
+    box.column(align=True).prop(s, "ssf_track_mode", expand=True)
     box.operator("scene_forge.track_link", icon='LINKED')
     for rig, pb, con in links(s):
         row = box.row(align=True)
@@ -337,19 +339,6 @@ def utils_top(obj):
     while obj.parent:
         obj = obj.parent
     return obj
-
-
-class SSF_PT_Track(bpy.types.Panel):
-    """Bone Track under Game Poses."""
-    bl_label = "Bone Track"
-    bl_idname = "SSF_PT_Track"
-    bl_space_type = 'VIEW_3D'
-    bl_region_type = 'UI'
-    bl_category = "SF Poses"
-    bl_parent_id = "SSF_PT_Poses"
-
-    def draw(self, context):
-        draw(self.layout, context)
 
 
 classes = (SSF_OT_TrackLink, SSF_OT_TrackUnlink, SSF_OT_AttachHand)

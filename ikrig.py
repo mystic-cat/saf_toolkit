@@ -1776,6 +1776,7 @@ def _key_action(context, armature, action):
             _update(context)
             plain = {p.name: p.matrix_basis.copy() for p in pb if not is_control(p.name)}
             worst = _most(worst, match_pose(context, armature, plain, key_frame=f))
+            _stage("key_partial")
     finally:
         mute(armature, False)
         if made:
@@ -1928,6 +1929,16 @@ def forget_body_keys(*_args):
     _body_keys.clear()
 
 
+# Tests only (2.5.45): the name of a bake stage to fail at ("key_partial", "key", "sample", "copy", "curves",
+# "modes", "mute", "swap"), to prove every way out puts the scene back.
+FAIL_AT = [None]
+
+
+def _stage(name):
+    if FAIL_AT[0] == name:
+        raise RuntimeError(f"forced bake failure at '{name}' (test)")
+
+
 class baked_for_export:
     """With IK Legs and Arms on: during the export the rig plays a copy of its action with
     the pose the viewport shows baked into plain keys on every frame, the constraints muted
@@ -1955,13 +1966,33 @@ class baked_for_export:
         self.cur = (scene.frame_current, scene.frame_subframe)
         self.action = _action(armature)
         self.name = self.action.name
+        # 2.5.45: everything the bake may touch is noted first, so any failure on the way in (or
+        # any exit) puts the scene back as it was: action and its name, no copy left, rotation
+        # modes, the IK and link mutes, the pose and the frame.
+        self.copy = self.backup = self.tracks = None
+        self.mutes = {(p.name, i): c.mute for p in armature.pose.bones for i, c in enumerate(p.constraints)}
+        self.basis = {p.name: p.matrix_basis.copy() for p in armature.pose.bones}
+        try:
+            self._bake()
+        except BaseException:
+            self._put_back(failed=True)
+            raise
+        return self
+
+    def _bake(self):
+        context, armature = self.context, self.armature
+        scene = context.scene
         if not has_handle_keys(self.action) and keyed_frames(self.action):
             # An animation that never had the handles keyed (made before IK was on, or brought
             # in from another file): key them from its own poses so it shows its keys, not the
-            # handles where another animation left them.
+            # handles where another animation left them. Kept after the export; a copy of the
+            # animation as it was is held until the bake is done, for a failure on the way.
+            self.backup = self.action.copy()
+            self.backup.name = self.tmp + "IK_was_" + self.name
             n, worst = key_action(context, armature, self.action)
             self.note += (f" (IK handles keyed in '{self.name}' from its own keys on its {n} keyed "
                           f"frame(s), {worst[0] * 1000:.2f} mm)")
+        _stage("key")
         start, end = self.action.frame_range
         frames = list(range(int(math.floor(start)), int(math.ceil(end)) + 1))
         names = chain_bones(armature)
@@ -1969,9 +2000,11 @@ class baked_for_export:
         for f in frames:
             scene.frame_set(f)
             baked[f] = visual_locals(context, armature, names)
-        copy = self.action.copy()
+            _stage("sample")
+        copy = self.copy = self.action.copy()
         self.action.name = self.tmp + "IK_" + self.name
         copy.name = self.name
+        _stage("copy")
         for fc in list(copy.fcurves):
             path = fc.data_path
             if path.startswith(f'pose.bones["{CONTROL_PREFIX}'):
@@ -2005,34 +2038,64 @@ class baked_for_export:
                 for kp in c.keyframe_points:
                     kp.interpolation = 'LINEAR'
                 c.update()
+            _stage("curves")
             pbone = armature.pose.bones[n]
             self.modes.setdefault(n, pbone.rotation_mode)
             pbone.rotation_mode = 'QUATERNION'
-        self.copy = copy
+            _stage("modes")
         mute(armature, True, body=True)
         from . import track_bl
         self.tracks = track_bl.muted_for_bake(armature, names).__enter__()   # 2.5.43: baked in already
-        try:
-            armature.animation_data.action = copy
-            scene.frame_set(self.cur[0], subframe=self.cur[1])
-        except BaseException:
-            # 2.5.44: a failure here puts everything back (the IK, the links, the action).
-            self.tracks.__exit__()
-            mute(armature, False, body=True)
-            armature.animation_data.action = self.action
-            bpy.data.actions.remove(copy)
-            self.action.name = self.name
-            for name, mode in self.modes.items():
-                armature.pose.bones[name].rotation_mode = mode
-            raise
+        _stage("mute")
+        armature.animation_data.action = copy
+        scene.frame_set(self.cur[0], subframe=self.cur[1])
+        _stage("swap")
         from . import bodyrig
         self.note += f" ({'IK Body Curve' if bodyrig.is_body(armature) else 'IK Legs and Arms'} baked into plain keys on {len(frames)} frames for the clip; the .blend keeps the controls)"
-        return self
+
+    def _put_back(self, failed):
+        """Undo the bake, whatever stage it reached. failed: the bake itself failed, so the
+        handle keys it added are taken back too (after a finished export they stay)."""
+        armature, scene = self.armature, self.context.scene
+        if armature.animation_data is not None:
+            armature.animation_data.action = self.action
+        if self.copy is not None:
+            bpy.data.actions.remove(self.copy)
+            self.copy = None
+        self.action.name = self.name
+        if self.backup is not None:
+            if failed:
+                self.action.user_remap(self.backup)
+                bpy.data.actions.remove(self.action)
+                self.action = self.backup
+                self.action.name = self.name
+                if armature.animation_data is not None:
+                    armature.animation_data.action = self.action
+            else:
+                bpy.data.actions.remove(self.backup)
+            self.backup = None
+        for name, mode in self.modes.items():
+            armature.pose.bones[name].rotation_mode = mode
+        if self.tracks is not None:
+            self.tracks.__exit__()
+            self.tracks = None
+        for p in armature.pose.bones:
+            for i, c in enumerate(p.constraints):
+                was = self.mutes.get((p.name, i))
+                if was is not None and c.mute != was:
+                    c.mute = was
+        for name, m in self.basis.items():
+            pb = armature.pose.bones.get(name)
+            if pb is not None:
+                pb.matrix_basis = m
+        scene.frame_set(self.cur[0], subframe=self.cur[1])
 
     def __exit__(self, *_exc):
         _quiet[0] -= 1
         if not self.active:
             return False
+        self._put_back(failed=False)
+        return False
         armature = self.armature
         armature.animation_data.action = self.action
         bpy.data.actions.remove(self.copy)

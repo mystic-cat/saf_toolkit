@@ -514,7 +514,10 @@ def role_offset(context, top_root, armature, bone, frame):
     if partner is None:
         return None
     her_top = top_of(partner)
-    point = partner_point(context, frame)
+    # 2.5.45: an explicit choice (before, it hung on which object was in Partner): "Where I
+    # posed it" keeps the distance he animated; "On her point" snaps onto the marker or bone.
+    lands = getattr(context.scene, "ssf_contact_lands", 'POSED')
+    point = partner_point(context, frame) if lands == 'ON_POINT' else None
     if point is None:
         point = contact_point_world(context, armature, (bone,) if isinstance(bone, str) else bone, frame)
     local = in_actor_frame(her_top, point)

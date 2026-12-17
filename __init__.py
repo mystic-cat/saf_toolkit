@@ -1,7 +1,7 @@
 bl_info = {
     "name": "Stellar Scene Forge",
     "author": "Mystic_Cat",
-    "version": (2, 5, 44),
+    "version": (2, 5, 45),
     "blender": (3, 6, 0),
     "location": "View3D > Sidebar > Scene Forge",
     "description": "Author Starfield animations for OSF Animation: race rigs and VCO bodies, OSF-ready glTF clips.",
@@ -132,7 +132,7 @@ classes = (
 # is registered): SF Model, SF Cues, SF Scene, SF Poses, SF Export. The Scene Builder is a
 # Properties editor page (Scene tab), opened in its own window from SF Scene.
 PANELS = (ui.SSF_PT_Panel, cues_bl.SSF_PT_Cues, scene_bl.SSF_PT_SceneSummary, ui.SSF_PT_Poses,
-          track_bl.SSF_PT_Track, ui.SSF_PT_Export, ui.SSF_PT_ExportContact, scene_bl.SSF_PT_SceneData)
+          ui.SSF_PT_Attach, ui.SSF_PT_Export, scene_bl.SSF_PT_SceneData)
 classes = tuple(c for c in classes if not issubclass(c, bpy.types.Panel)) + PANELS
 
 # Text settings SAF Toolkit stored on each scene, and where they now live.
@@ -299,6 +299,14 @@ def register():
         description="The other actor, whose origin is the scene anchor: her rig or top object (then pick a Partner Bone), or a marker empty on her such as L_Nipple. Leave empty to skip the role offset",
         type=bpy.types.Object
     )
+    bpy.types.Scene.ssf_contact_lands = bpy.props.EnumProperty(
+        name="Mouth lands",
+        description="Where the creature's contact point (its mouth) is put in the game, at any size",
+        items=[('POSED', "Where I posed it",
+                "Keeps the distance you animated: the point lands where it is on the Contact Frame, next to her"),
+               ('ON_POINT', "On her point",
+                "Snaps onto her point: the Partner marker (e.g. L_Nipple_Marker), or her Partner Bone")],
+        default='POSED')
     bpy.types.Scene.ssf_partner_bone = bpy.props.StringProperty(
         name="Partner Bone",
         description="Her matching point (e.g. a nipple bone). Empty = where the Contact Bone is on the Contact Frame",
@@ -360,7 +368,7 @@ def unregister():
     del bpy.types.Action.ssf_contact_hold
     del bpy.types.Action.ssf_contact_frame
     for prop in ("ssf_size_stage", "ssf_actor_size", "ssf_clip_keep_physics", "ssf_contact_pivot", "ssf_contact_bone", "ssf_contact_bone2", "ssf_contact_hold", "ssf_contact_frame",
-                 "ssf_partner", "ssf_partner_bone"):
+                 "ssf_partner", "ssf_partner_bone", "ssf_contact_lands"):
         delattr(bpy.types.Scene, prop)
     del bpy.types.Scene.ssf_export_filename
     del bpy.types.Scene.ssf_selected_race
