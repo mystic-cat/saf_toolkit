@@ -37,7 +37,7 @@ Coming next: a one-button pack build.
 The sidebar has one tab per job, in this order:
 - **SF Model**:
   - **Model Importer**: Race, Variant and Model, **Import Selected Model**, and **Switch Rig to VCO...**;
-  - **Animate**: **New Animation...** and **Add IK Legs and Arms**.
+  - **Animate**: **New Animation...**, **Copy Animation From File...** and **Add IK Legs and Arms**.
 - **SF Cues**: the cue markers of the clip you are working on.
 - **SF Scene**: a short summary of the scene being built (pack, scene, shape, how many clips each part has), **Preview Scene**, **Write Scene to Pack**, and **Open Scene Builder**.
 - **SF Poses**: the **Pose Library** (Save Pose, your saved poses, the game poses; each goes on the current frame), then **Load Game Pose...** for a whole-rig fresh start, and the Take box.
@@ -233,6 +233,7 @@ The offset is in her frame: x to her right, y in front of her, z up, metres; hea
 - the last loaded take is cleared (no Take box), and the frame range becomes 1 to **Length (frames)**;
 - **Start From**: the current pose, a game pose from the game pose folder (a take: its first frame), or the rest pose. It is keyed on every bone on frame 1.
 - **Every actor at once (2.5.41).** One New Animation starts a new animation on every actor in the file, each keyed on frame 1 with the pose it shows when you press the button. So at the end of a start part, one press begins the loop for her and the grub together, each where the start left it.
+- **Copy Animation From File (2.5.56).** Animate > **Copy Animation From File...**, with the Target set: pick a .blend, then a set from it. The file is read without opening it, and only animations whose keyed bones fit the Target's rig are offered, so another actor's animation never comes in (xenogrub_nurse_1_end is the grub's End; hers is xenogrub_nurse_1_end_f_vco, and that is the one offered). The Start, Loop and End are copied in and renamed to this file's Set and Number (heatleech_nurse_1_start, _loop, _end); the Start goes on the Target, the other actors keep their animations. Each part's cue markers come with it (from any animation of that part in the set, or the timeline there), and the Hands follow chest ticks when that file has any. An animation of the new name already here is not overwritten unless **Replace existing** is ticked; then the old one is kept as ..._replaced.
   - The name you type goes to the Target. Every other actor gets it with its actor token, as Save/Export Set reads it: `xenogrub_nurse_1_loop` for her, `xenogrub_nurse_1_loop_x` for the grub. A name off the set rule gets `_x` (and so on) on the end.
   - The IK handles are keyed too, so IK legs and a body curve hold their pose.
   - Start From (game or rest pose) applies to the Target only; the other actors always start from their pose now.

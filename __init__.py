@@ -1,7 +1,7 @@
 bl_info = {
     "name": "Stellar Scene Forge",
     "author": "Mystic_Cat",
-    "version": (2, 5, 55),
+    "version": (2, 5, 56),
     "blender": (3, 6, 0),
     "location": "View3D > Sidebar > Scene Forge",
     "description": "Author Starfield animations for OSF Animation: race rigs and VCO bodies, OSF-ready glTF clips.",
@@ -17,7 +17,7 @@ from bpy.app.handlers import persistent
 # Load (or, after a reinstall in the same Blender session, reload) every part in
 # dependency order. Without the reload Blender keeps the previous version's parts in
 # memory and a reinstall fails until Blender is restarted.
-_PARTS = ("folders", "clipfix", "contact", "markers", "rigswitch", "ba2", "rigbuild", "gamepose", "takeloop", "vco", "utils", "cues", "cues_bl", "scenepack", "clipcat", "clipsets", "scene_bl", "vco_import", "ikrig", "bodyrig", "ik_bl", "sets_bl", "playset", "gamepose_bl", "poselib", "poselib_bl", "track_bl", "props_bl", "operators", "ui")
+_PARTS = ("folders", "clipfix", "contact", "markers", "rigswitch", "ba2", "rigbuild", "gamepose", "takeloop", "vco", "utils", "cues", "cues_bl", "scenepack", "clipcat", "clipsets", "scene_bl", "vco_import", "ikrig", "bodyrig", "ik_bl", "sets_bl", "playset", "gamepose_bl", "poselib", "poselib_bl", "track_bl", "props_bl", "copyanim_bl", "operators", "ui")
 for _part in _PARTS:
     _full = f"{__name__}.{_part}"
     if _full in sys.modules:
@@ -50,6 +50,7 @@ from . import playset  # noqa: E402
 from . import gamepose_bl  # noqa: E402
 from . import track_bl  # noqa: E402
 from . import props_bl  # noqa: E402
+from . import copyanim_bl  # noqa: E402
 from . import operators  # noqa: E402
 from . import ui  # noqa: E402
 
@@ -128,7 +129,7 @@ classes = (
     operators.SSF_OT_PickPath,
     operators.SSF_OT_ExportClip,
     operators.SSF_OT_OpenExportFolder,
-) + markers.classes + track_bl.classes + props_bl.classes + ik_bl.classes + poselib_bl.classes + sets_bl.classes + playset.classes + cues_bl.classes + scene_bl.classes
+) + markers.classes + track_bl.classes + props_bl.classes + copyanim_bl.classes + ik_bl.classes + poselib_bl.classes + sets_bl.classes + playset.classes + cues_bl.classes + scene_bl.classes
 # The 3D view sidebar's tabs, in this order (Blender lists tabs in the order their first panel
 # is registered): SF Model, SF Cues, SF Scene, SF Poses, SF Export. The Scene Builder is a
 # Properties editor page (Scene tab), opened in its own window from SF Scene.

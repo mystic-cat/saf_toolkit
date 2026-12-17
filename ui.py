@@ -37,6 +37,7 @@ class SSF_PT_Panel(bpy.types.Panel):
         utils.draw_target(box, context, offer_name=True)
         sets_bl.draw_parts(box, context)
         box.operator("scene_forge.new_animation", text="New Animation...", icon='ACTION_TWEAK')
+        box.operator("scene_forge.copy_animation_from_file", text="Copy Animation From File...", icon='APPEND_BLEND')
         ik_bl.draw_ik(box, context)
 
 
