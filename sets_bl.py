@@ -406,31 +406,34 @@ class SSF_OT_SaveExportSet(bpy.types.Operator):
             bpy.ops.object.mode_set(mode='OBJECT')
         keep_frame = scene.frame_current
         written, notes, failed = [], [], []
-        for top, rig, action, part, actor, vco in plan:
-            current = _action(rig)
-            made = rig.animation_data is None   # an actor with no animation yet
-            stem = clipsets.compose(key, number, part, actor, vco)
-            # 2.5.42: every other actor shows its own animation of the same part while this clip is
-            # written, so the role offset is measured on her Loop for the grub's Loop, not on
-            # whatever animation her rig had on.
-            swapped = same_part_on(plan, top, part)
-            try:
-                if made:
-                    rig.animation_data_create()
-                rig.animation_data.action = action
-                with cue_markers_of(scene, action, current):
-                    path, note = operators.write_clip(context, top, export_dir, stem)
-                written.append(path)
-                if note.strip():
-                    notes.append(f"{stem}:{note}")
-            except operators.ClipNotReady as err:
-                failed.append(str(err))
-            finally:
-                if made:
-                    rig.animation_data_clear()
-                else:
-                    rig.animation_data.action = current
-                put_back(swapped)
+        from . import props_bl
+        # 2.5.53: props keep the part he sees while every part is written
+        with props_bl.parts_held():
+            for top, rig, action, part, actor, vco in plan:
+                current = _action(rig)
+                made = rig.animation_data is None   # an actor with no animation yet
+                stem = clipsets.compose(key, number, part, actor, vco)
+                # 2.5.42: every other actor shows its own animation of the same part while this clip is
+                # written, so the role offset is measured on her Loop for the grub's Loop, not on
+                # whatever animation her rig had on.
+                swapped = same_part_on(plan, top, part)
+                try:
+                    if made:
+                        rig.animation_data_create()
+                    rig.animation_data.action = action
+                    with cue_markers_of(scene, action, current):
+                        path, note = operators.write_clip(context, top, export_dir, stem)
+                    written.append(path)
+                    if note.strip():
+                        notes.append(f"{stem}:{note}")
+                except operators.ClipNotReady as err:
+                    failed.append(str(err))
+                finally:
+                    if made:
+                        rig.animation_data_clear()
+                    else:
+                        rig.animation_data.action = current
+                    put_back(swapped)
         scene.frame_set(keep_frame)
         folders.remember("clips", export_dir)
         pack = pack_of(scene)

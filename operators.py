@@ -364,7 +364,8 @@ def write_clip(context, top_root, export_dir, stem):
     done = False
     baked = None
     try:
-        with ikrig.baked_for_export(context, armature, TMP_PREFIX) as baked:
+        # 2.5.53: the prop swap per part waits while the rig is renamed and its animation baked
+        with props_bl.parts_held(), ikrig.baked_for_export(context, armature, TMP_PREFIX) as baked:
             result = export_actor_gltf(context, top_root, export_path)
         if result:
             raise ClipNotReady(result)

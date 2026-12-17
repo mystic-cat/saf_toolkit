@@ -207,6 +207,27 @@ ORDER = ("start", "loop", "end")
 PART_LABEL = {"start": "Start", "loop": "Loop", "end": "End", "": "Whole", "*": "Every part"}
 
 
+_held = [0]   # 2.5.53: > 0 while a clip is written (the bone swap per part waits)
+
+
+class parts_held:
+    """While a clip is written its rig is renamed "Root" and its animations get temp names: the
+    swap per part must not run then. His words (12-17), after Save/Export Set: the Loop's pumps
+    came back on her wrists, and the Start's entry named a rig "Root" that no longer existed."""
+
+    def __enter__(self):
+        _held[0] += 1
+        return self
+
+    def __exit__(self, *exc):
+        _held[0] = max(0, _held[0] - 1)
+        return False
+
+
+def held():
+    return _held[0] > 0
+
+
 def parts_of(root):
     try:
         d = json.loads(root.get(PARTS_KEY, "") or "{}")
@@ -293,10 +314,42 @@ def _same(a, b):
             and all(abs(x - y) < 1e-5 for x, y in zip(a.get("local", ()), b.get("local", ()))))
 
 
-def _place(root, entry):
-    rig = bpy.data.objects.get(entry.get("rig", ""))
+def rig_for(root, entry):
+    """The rig an entry names; when no rig has that name now (an entry kept while an export had the
+    rig renamed "Root", 2.5.52), the prop's own rig or the one rig with that bone. None if none."""
+    if not entry:
+        return None
     bone = entry.get("bone", "")
-    if rig is None or rig.type != 'ARMATURE' or bone not in rig.pose.bones:
+    rig = bpy.data.objects.get(entry.get("rig", ""))
+    if rig is not None and rig.type == 'ARMATURE' and bone in rig.pose.bones:
+        return rig
+    p = root.parent if root is not None else None
+    if p is not None and p.type == 'ARMATURE' and bone in p.pose.bones:
+        return p
+    hits = [o for o in bpy.data.objects if o.type == 'ARMATURE' and bone in o.pose.bones]
+    return hits[0] if len(hits) == 1 else None
+
+
+def repair(root):
+    """Entries naming a rig that is not there get the rig they mean (2.5.53). True when changed."""
+    d = parts_of(root)
+    changed = False
+    for e in d.values():
+        if not isinstance(e, dict):
+            continue
+        rig = rig_for(root, e)
+        if rig is not None and e.get("rig") != rig.name:
+            e["rig"] = rig.name
+            changed = True
+    if changed:
+        _save_parts(root, d)
+    return changed
+
+
+def _place(root, entry):
+    rig = rig_for(root, entry)
+    bone = entry.get("bone", "")
+    if rig is None:
         return False
     root.parent = rig
     root.parent_type = 'BONE'
@@ -310,6 +363,8 @@ def _place(root, entry):
 def remember(root, part=None, scene=None):
     """Keep what he did in the part shown: a prop moved (or put on another bone) there gets that
     part's own entry. Returns True when stored."""
+    if held():
+        return False
     d = parts_of(root)
     if not d:
         return False
@@ -324,12 +379,15 @@ def remember(root, part=None, scene=None):
 
 def sync_parts(scene):
     """Put each prop with parts on its bone for the part shown now. Returns True on a change."""
+    if held():
+        return False
     props = [r for r in props_in(scene) if PARTS_KEY in r]
     if not props:
         return False
     part = part_now(scene)
     changed = False
     for root in props:
+        repair(root)
         shown = root.get(SHOWN_KEY)
         if shown == part:
             continue
@@ -431,7 +489,7 @@ def ridden_bones(armature):
     for o in bpy.data.objects:
         if is_prop(o):
             out.update(e.get("bone") for e in parts_of(o).values()
-                       if isinstance(e, dict) and e.get("rig") == armature.name and e.get("bone"))
+                       if isinstance(e, dict) and e.get("bone") and rig_for(o, e) == armature)
     return sorted(out)
 
 
@@ -486,8 +544,8 @@ def part_entries(root, roles):
         return out
     for part in ORDER:
         e = resolve(d, part)
-        rig = bpy.data.objects.get(e.get("rig", "")) if e else None
-        if rig is None or rig.type != 'ARMATURE' or e.get("bone") not in rig.pose.bones:
+        rig = rig_for(root, e)
+        if rig is None:
             continue
         out[part] = (role_for(rig, roles), _osf(root, e["bone"], _offset(_matrix(e["local"]))))
     return out
