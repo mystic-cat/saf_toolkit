@@ -172,6 +172,82 @@ def her_rig(context):
     return next((o for o in context.scene.objects if o.type == 'ARMATURE' and "L_Pecs" in o.data.bones), None)
 
 
+def _nipple_world(rig, bone):
+    pb = rig.pose.bones[bone]
+    return rig.matrix_world @ pb.head
+
+
+def _held(scene, rig, arms_list):
+    """[(prop root, nipple bone)] for the props riding a wrist of `arms_list` now."""
+    from . import props_bl
+    wrists = {a["chain"][-1]: skin_of(a["with"]) for a in arms_list}
+    out = []
+    for root in props_bl.props_in(scene):
+        r, bone = props_bl.carrier(root)
+        if r is rig and bone in wrists:
+            out.append((root, wrists[bone]))
+    return out
+
+
+def weight_curves(context, rig, clips):
+    """{clip spec: weights curve} for the Start and End clips in `clips` (FF, 12-17: the IK fades in as the
+    cups reach her nipples and out as they leave, instead of snapping on when the Loop begins).
+
+    The seat is the Loop's first frame: each cup is on its nipple there. For each prop, where her nipple
+    sits in the prop's frame at the seat; then every 2 frames of the Start and End, how far her nipple is
+    from that spot (the cup-to-nipple distance at the authored size). The farther cup sets the weight.
+    The part and frame he had are put back. Returns (curves, notes)."""
+    from . import sets_bl
+    scene = context.scene
+    want = {spec: c for spec, c in clips.items() if c.get("part") in ("in", "out")}
+    if not want:
+        return {}, []
+    notes, curves = [], {}
+    shown, frame = sets_bl.shown_part(scene) or "loop", scene.frame_current
+    fps = scene.render.fps / scene.render.fps_base
+    try:
+        sets_bl.show_part(context, "loop")
+        loop_act = rig.animation_data.action if rig.animation_data else None
+        if loop_act is None or morphfollow.clipsets_part(loop_act.name) != "loop":
+            return {}, ["no Loop animation on her rig: the Start and End have no weight curve (1 throughout)"]
+        scene.frame_set(int(round(loop_act.frame_range[0])))
+        seats = {}
+        for spec, c in want.items():
+            for root, nip in _held(scene, rig, c["arms"]):
+                seats.setdefault(root.name, (root.matrix_world.inverted() @ _nipple_world(rig, nip), nip))
+        for spec, c in want.items():
+            part = morphfollow.PART_OF_NODE[c["part"]]
+            sets_bl.show_part(context, part)
+            act = rig.animation_data.action
+            a, b = int(round(act.frame_range[0])), int(round(act.frame_range[1]))
+            held = [(r, n) for r, n in _held(scene, rig, c["arms"]) if r.name in seats]
+            if not held:
+                notes.append(f"{c['part']}: no prop in her hands that sits on her nipple in the Loop; no weight curve")
+                continue
+            frames = list(range(a, b + 1, morphfollow.STEP_FRAMES))
+            if frames[-1] != b:
+                frames.append(b)
+            samples, worst = [], 0.0
+            for f in frames:
+                scene.frame_set(f)
+                d = max((_nipple_world(rig, n) - (r.matrix_world @ seats[r.name][0])).length for r, n in held)
+                samples.append(((f - a) / fps, morphfollow.weight_of(d)))
+                if f == (b if c["part"] == "in" else a):
+                    worst = d
+            curves[spec] = morphfollow.curve(samples, c["part"])
+            where = "last" if c["part"] == "in" else "first"
+            if worst > morphfollow.NEAR_M:
+                notes.append(f"{part}: the cups are {worst * 100:.1f} cm from her nipples on the {where} frame; "
+                             "the curve is set to 1 there to meet the Loop")
+    finally:
+        try:
+            sets_bl.show_part(context, shown)
+        except ValueError:
+            pass
+        scene.frame_set(frame)
+    return curves, notes
+
+
 def write_for_scene(context, pack_path, scene_dict, chest_parts=(), game_data="", now=None):
     """Write (or update) the Morph Follow file for this scene. Returns (lines for the report,
     problem or ''). Nothing is written when nothing changes."""
@@ -195,10 +271,17 @@ def write_for_scene(context, pack_path, scene_dict, chest_parts=(), game_data=""
             bones, source = measure(context, rig, morphfollow.chest_points(entry))
         except MorphProblem as err:
             return [f"NOTE: {n}" for n in notes], f"Morph Follow not written: {err}"
+        curves, cnotes = weight_curves(context, rig, clips)
+        notes += cnotes
+        for spec, w in curves.items():
+            clips[spec]["weights"] = w
         new = morphfollow.merged(old, scene_id, entry, clips, bones=bones, body=rig.name, source=source)
         counts = ", ".join(f"{b} {len(t)} morphs" for b, t in bones.items())
         arm_txt = ", ".join(f"{a['chain'][-1]} with {a['with']}" for a in entry["arms"])
         lines = [f"Morph Follow: {', '.join(sorted(clips))}: her arms follow her chest ({arm_txt}; {counts}) in {path}"]
+        for spec in sorted(curves):
+            w = curves[spec]
+            lines.append(f"Morph Follow: {spec.rsplit('/', 1)[-1]} fades: " + ", ".join(f"{t:g}s {v:g}" for t, v in w))
     text = morphfollow.render(new)
     if os.path.isfile(path):
         with open(path, encoding="utf-8") as fh:

@@ -42,6 +42,14 @@ PRESETS = {
     "CHAIR_OFFICE": ("Chair: office (reference)", "meshes/furniture/chairs/modern/chairofficemod01.nif",
                      'REFERENCE', "chair", ""),
     "STOOL": ("Stool (reference)", "meshes/furniture/chairs/generic/genstool01.nif", 'REFERENCE', "stool", ""),
+    # 2.5.55, his words: "the prop model importer didn't include a bed. I need that." Mattress tops,
+    # measured on import at the middle of the bed: double 0.62 m, single 0.60, ship 0.60, luxury 0.61,
+    # futon 0.10 (blender_beds.py).
+    "BED_DOUBLE": ("Bed: double (reference)", "meshes/furniture/beds/bed_double01.nif", 'REFERENCE', "bed", ""),
+    "BED_SINGLE": ("Bed: single (reference)", "meshes/furniture/beds/bed_single01.nif", 'REFERENCE', "bed", ""),
+    "BED_SHIP": ("Bed: ship (reference)", "meshes/setdressing/shipfurniture/beds/shipbed01.nif", 'REFERENCE', "bed", ""),
+    "BED_LUXURY": ("Bed: luxury (reference)", "meshes/furniture/beds/ak_bed_luxury_01.nif", 'REFERENCE', "bed", ""),
+    "BED_FUTON": ("Bed: futon (reference)", "meshes/furniture/beds/futonbed01.nif", 'REFERENCE', "bed", ""),
 }
 
 

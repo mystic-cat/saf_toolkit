@@ -82,6 +82,29 @@ class FollowTests(unittest.TestCase):
         self.assertEqual(list(clips), [LOOP])
 
 
+class CurveTests(unittest.TestCase):
+    def test_weight_is_1_near_0_far_smooth_between(self):
+        self.assertEqual(morphfollow.weight_of(0.005), 1.0)
+        self.assertEqual(morphfollow.weight_of(0.01), 1.0)
+        self.assertEqual(morphfollow.weight_of(0.10), 0.0)
+        self.assertEqual(morphfollow.weight_of(0.4), 0.0)
+        self.assertAlmostEqual(morphfollow.weight_of(0.055), 0.5)
+        self.assertGreater(morphfollow.weight_of(0.03), morphfollow.weight_of(0.06))
+
+    def test_start_ends_at_1_end_starts_at_1(self):
+        self.assertEqual(morphfollow.curve([(0, 0), (1, 0.9)], "in")[-1], [1.0, 1.0])
+        self.assertEqual(morphfollow.curve([(0, 0.8), (1, 0)], "out")[0], [0.0, 1.0])
+
+    def test_straight_runs_are_left_out(self):
+        c = morphfollow.curve([(0, 0), (0.5, 0), (1, 0), (1.5, 0.5), (2, 1), (2.5, 1), (3, 1)], "in")
+        self.assertEqual(c, [[0.0, 0.0], [1.0, 0.0], [2.0, 1.0], [3.0, 1.0]])
+
+    def test_part_of_an_animation_name(self):
+        self.assertEqual(morphfollow.clipsets_part("pump_milk_1_loop"), "loop")
+        self.assertEqual(morphfollow.clipsets_part("seed_drain_1_start_f"), "start")
+        self.assertEqual(morphfollow.clipsets_part("idle"), "")
+
+
 class FileTests(unittest.TestCase):
     def test_file_beside_the_pack(self):
         self.assertEqual(morphfollow.file_for(os.path.join("x", "FFA", "ffa.osf.json")),

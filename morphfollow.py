@@ -116,6 +116,52 @@ def follows(scene, arm_of, chest_parts=(), prefix="TF_"):
     return {"parts": parts, "arms": sorted(all_arms, key=lambda x: x["chain"])}, clips, notes
 
 
+NEAR_M, FAR_M = 0.01, 0.10   # FF (12-17): weight 1 at 1 cm or less from the nipple, 0 at 10 cm or more
+STEP_FRAMES = 2              # a sample every 2 frames, and the first and last frame
+PART_OF_NODE = {"in": "start", "loop": "loop", "out": "end"}
+
+
+def clipsets_part(name):
+    """'start', 'loop', 'end' or '' from an animation name (seed_drain_1_loop)."""
+    words = name.lower().replace("-", "_").split("_")
+    return next((w for w in ("start", "loop", "end") if w in words), "")
+
+
+def weight_of(distance, near=NEAR_M, far=FAR_M):
+    """1 at `near` metres or closer, 0 at `far` or more, smoothstep between."""
+    if distance <= near:
+        return 1.0
+    if distance >= far:
+        return 0.0
+    t = (far - distance) / (far - near)
+    return t * t * (3.0 - 2.0 * t)
+
+
+def curve(samples, node, tol=0.01):
+    """The "weights" curve [[seconds, weight], ...] for a part from [(seconds, weight)] in time order.
+
+    FF's MARS reads it linear between points, held past the ends. The Start ends at 1 and the End
+    starts at 1, so the arms meet the Loop (which has no curve, 1 throughout). Points that a straight
+    line through their neighbours gives within `tol` are left out."""
+    pts = [[round(float(t), 4), round(float(w), 3)] for t, w in samples]
+    if not pts:
+        return []
+    if node == "in":
+        pts[-1][1] = 1.0
+    elif node == "out":
+        pts[0][1] = 1.0
+    out = [pts[0]]
+    for i in range(1, len(pts) - 1):
+        a, b, c = out[-1], pts[i], pts[i + 1]
+        span = c[0] - a[0]
+        guess = a[1] + (c[1] - a[1]) * ((b[0] - a[0]) / span) if span > 0 else a[1]
+        if abs(guess - b[1]) > tol:
+            out.append(b)
+    if len(pts) > 1:
+        out.append(pts[-1])
+    return out
+
+
 def chest_points(scene_entry):
     """The chest bones the table is measured for: every arm's "with"."""
     return sorted({a["with"] for a in (scene_entry or {}).get("arms", [])})
