@@ -285,6 +285,10 @@ def show_part(context, part):
     from . import track_bl
     track_bl.adopt_actions(scene)    # links not yet stamped keep the animation shown now
     switched, first, last = [], None, None
+    for _top, _rig, act, _p, _actor, _vco in plan:
+        # 2.5.49 (review): the animation switched away from keeps a user, or Blender drops it
+        # on save: every animation of the set gets its shield (fake user).
+        act.use_fake_user = True
     for top, rig, act, p, _actor, _vco in plan:
         if p != part:
             continue

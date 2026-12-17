@@ -180,7 +180,7 @@ _target_items = []   # Blender needs the enum strings kept alive
 def get_scene_root_objects(self, context):
     items = []
     for obj in context.scene.objects:
-        if obj.parent is None and not obj.get("ssf_track_pivot"):
+        if obj.parent is None and not obj.get("ssf_track_pivot") and "ssf_prop" not in obj:
             items.append((obj.name, actor_label(obj), f"Work on {obj.name}: New Animation, IK, poses, cues, export"))
     if not items:
         items.append(("NONE", "No Roots Found", "There are no objects in the scene"))

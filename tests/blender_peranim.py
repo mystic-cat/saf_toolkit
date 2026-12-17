@@ -159,6 +159,23 @@ def main():
     again = {(r.name, pb.name): pb.get(tr.ACTION_PROP, "") for r, pb, _c in tr.links(bpy.context.scene)}
     check("saved and reopened: each link still remembers its animation", again == stamped, again)
 
+    # 2.5.49 (review): a renamed animation keeps its links; a link whose animation is gone says so.
+    scene = bpy.context.scene
+    her = bpy.data.objects["HumanFemale VCO"]
+    loop = her.animation_data.action
+    nip = her.pose.bones["TF_Nipple_L"]
+    con = nip.constraints[tr.TRACK]
+    loop.name = "nurse_loop_renamed"
+    tr._on_update(scene)
+    check("renamed: the link follows its animation and stays on",
+          nip.get(tr.ACTION_PROP) == "nurse_loop_renamed" and con.influence == 1.0, (nip.get(tr.ACTION_PROP), con.influence))
+    check("renamed: no warning", tr.missing_action(nip) == "")
+    del nip[tr.ACTION_REF]
+    nip[tr.ACTION_PROP] = "an_animation_deleted"
+    tr._on_update(scene)
+    check("an animation no longer in the file: the link warns and is off",
+          tr.missing_action(nip) == "an_animation_deleted" and con.influence == 0.0)
+
 
 try:
     main()

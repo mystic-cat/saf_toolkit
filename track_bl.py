@@ -70,12 +70,7 @@ def link(context, rig, bone, target, target_bone="", mode='FOLLOW', target_bone2
     """Make (or remake) the bone's link; returns the constraint. Raises ValueError.
     The link acts only in the animation the rig plays now (2.5.47)."""
     con = _link(context, rig, bone, target, target_bone, mode, target_bone2)
-    act = _action_name(rig)
-    pb = rig.pose.bones[bone]
-    if act:
-        pb[ACTION_PROP] = act
-    elif ACTION_PROP in pb:
-        del pb[ACTION_PROP]
+    _stamp(rig, rig.pose.bones[bone])
     sync(context.scene)
     context.view_layer.update()
     return con
@@ -140,6 +135,46 @@ def _link(context, rig, bone, target, target_bone="", mode='FOLLOW', target_bone
 
 MARKER_PROP = "ssf_track_marker"
 ACTION_PROP = "ssf_track_action"   # on the bone: the animation the link acts in (2.5.47)
+ACTION_REF = "ssf_track_action_ref"   # the same animation as a pointer, so a rename is followed (2.5.49)
+
+
+def _stamp(rig, pb):
+    """Remember the animation the rig plays now as the link's (name and pointer)."""
+    ad = rig.animation_data
+    act = ad.action if ad is not None else None
+    if act is None:
+        for key in (ACTION_PROP, ACTION_REF):
+            if key in pb:
+                del pb[key]
+        return ""
+    pb[ACTION_PROP] = act.name
+    try:
+        pb[ACTION_REF] = act
+    except (TypeError, ValueError):
+        pass
+    return act.name
+
+
+def follow_rename(pb):
+    """His animation renamed: the link follows it (not while a bake runs, when his animation
+    carries a temp name). True when the stored name changed."""
+    ref = pb.get(ACTION_REF)
+    if not isinstance(ref, bpy.types.Action) or ref.name.startswith(("SSF_TMP_", "SAF_TMP_")):
+        return False
+    if pb.get(ACTION_PROP) != ref.name:
+        pb[ACTION_PROP] = ref.name
+        return True
+    return False
+
+
+def missing_action(pb):
+    """The name of the link's animation when it is no longer in this file, else ''."""
+    want = pb.get(ACTION_PROP, "")
+    if not want or want in bpy.data.actions:
+        return ""
+    if any(a.name.endswith("IK_" + want) for a in bpy.data.actions):
+        return ""
+    return want
 
 
 def _action_name(rig):
@@ -170,6 +205,7 @@ def sync(scene):
         for pb in obj.pose.bones:
             if ACTION_PROP not in pb and not any(c.name == TRACK for c in pb.constraints):
                 continue
+            changed = follow_rename(pb) or changed
             want = 1.0 if acts_in(obj, pb) else 0.0
             for c in pb.constraints:
                 if c.name == TRACK and abs(c.influence - want) > 1e-6:
@@ -188,7 +224,7 @@ def adopt_actions(scene):
         act = _action_name(obj)
         for pb in obj.pose.bones:
             if act and ACTION_PROP not in pb and any(c.name == TRACK for c in pb.constraints):
-                pb[ACTION_PROP] = act
+                _stamp(obj, pb)
                 out.append(f"{obj.name}/{pb.name}")
     return out
 
@@ -323,7 +359,7 @@ def unlink(rig, bone):
     piv = pivot_of(pb)
     if piv is not None:
         bpy.data.objects.remove(piv)
-    for key in (MARKER_PROP, PIVOT_KEY, POINT_PROP, ACTION_PROP):
+    for key in (MARKER_PROP, PIVOT_KEY, POINT_PROP, ACTION_PROP, ACTION_REF):
         if key in pb:
             del pb[key]
     return bool(gone)
@@ -543,7 +579,13 @@ def draw_track(box, context):
         how = "moves with" if pb.get(PIVOT_KEY) else \
             {'CHILD_OF': "follows", 'COPY_LOCATION': "sticks to", 'DAMPED_TRACK': "aims at"}.get(con.type, "tracks")
         row.label(text=f"{utils.actor_label(utils_top(rig))}: {pb.name} {how} {describe(con, pb)}")
-        if pb.get(ACTION_PROP):
+        gone = missing_action(pb)
+        if gone:
+            sub = box.row()
+            sub.alert = True
+            sub.label(text=f"    made on {gone}, which is not in this file: link it again on its animation",
+                      icon='ERROR')
+        elif pb.get(ACTION_PROP):
             sub = box.row()
             sub.active = acts_in(rig, pb)
             sub.label(text=f"    only in {pb[ACTION_PROP]}" + ("" if acts_in(rig, pb) else " (off now)"),

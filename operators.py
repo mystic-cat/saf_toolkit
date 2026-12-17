@@ -10,6 +10,7 @@ from . import clipfix
 from . import contact
 from . import folders
 from . import ikrig
+from . import props_bl
 from . import ik_bl
 from . import markers
 from . import sets_bl
@@ -689,6 +690,9 @@ def keyed_bone_names(top_root):
                 names.add(clean_name(path.split('"')[1]))
         # 2.5.46: a bone moved only by its Bone Track link (baked into the clip) counts as keyed.
         names.update(clean_name(n) for n in ikrig._linked_bones(obj))
+        # 2.5.49: a bone carrying a prop keeps its channels (its node is the prop's attachmentNode);
+        # never a physics bone, which a clip would stop.
+        names.update(clean_name(n) for n in props_bl.ridden_bones(obj) if not n.startswith("TF_"))
     return names
 
 
@@ -702,8 +706,8 @@ def export_actor_gltf(context, top_root, export_path):
 
     utils.prepare_and_select_hierarchy(top_root)
     for obj in top_root.children_recursive:
-        if markers.is_marker(obj):
-            obj.select_set(False)   # posing and Partner targets only: never in a clip
+        if markers.is_marker(obj) or props_bl.prop_root(obj) is not None:
+            obj.select_set(False)   # posing and Partner targets, props: never in a clip
     armature = utils.find_armature_in_hierarchy(top_root)
 
     hierarchy_objs = set()

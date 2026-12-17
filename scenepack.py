@@ -373,6 +373,48 @@ def build_stage(raw, clips, cue_lane, timing=None):
 GRAPH_KEYS = ("nodes", "entry", "linearStages")
 
 
+PROP_TYPES = ("osf.prop.attach", "osf.prop.destroy")
+
+
+def prop_track(old, props, last):
+    """A node's action list with these props written (2.5.49): the node's other actions kept,
+    earlier attach/destroy actions of the same prop ids replaced. Each prop attaches on node entry
+    (no "at": OSF's default, shared by the node's stages; reattaching the same id only moves it),
+    and on the last node it is destroyed on exit. props: [(prop id, role name or "", entry)] with
+    entry the OSF fields (source, attachmentNode, position, rotation, scale)."""
+    ids = {pid for pid, _r, _e in props}
+    out = [a for a in (old if isinstance(old, list) else [])
+           if not (isinstance(a, dict) and str(a.get("type", "")).lower() in PROP_TYPES and a.get("prop") in ids)]
+    for pid, role, entry in props:
+        a = {"type": "osf.prop.attach", "prop": pid}
+        if role:
+            a["role"] = role
+        a.update(entry)
+        out.append(a)
+    if last:
+        for pid, role, _entry in props:
+            a = {"at": "exit", "type": "osf.prop.destroy", "prop": pid}
+            if role:
+                a["role"] = role
+            out.append(a)
+    return out
+
+
+def apply_props(scene, props):
+    """Write the props' actions into a built scene: each node of a three-part scene, else the
+    scene's own action track. No props: nothing changes (actions he wrote stay)."""
+    if not props:
+        return scene
+    nodes = scene.get("nodes")
+    if isinstance(nodes, list) and nodes:
+        for i, node in enumerate(nodes):
+            if isinstance(node, dict):
+                node["action"] = prop_track(node.get("action"), props, i == len(nodes) - 1)
+    else:
+        scene["action"] = prop_track(scene.get("action"), props, True)
+    return scene
+
+
 def build_scene(raw, scene_id, name, tags, roles, stages):
     """The scene dict from the original (kept keys, kept order) and the panel's fields."""
     scene = dict(raw) if raw else {}

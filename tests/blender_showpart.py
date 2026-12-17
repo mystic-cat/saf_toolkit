@@ -87,6 +87,22 @@ def main():
               and her.animation_data.action.name == "xenogrub_nurse_1_loop" and (scene.frame_start, scene.frame_end) == (lo, hi))
     check("no animation's keys changed", all(keys(a) == before[a.name] for a in bpy.data.actions if a.name in before))
 
+    # 2.5.49 (review): with no shields, switching parts and saving keeps every part.
+    for a in bpy.data.actions:
+        a.use_fake_user = False
+    bpy.ops.scene_forge.show_part(part='start')
+    bpy.ops.scene_forge.show_part(part='loop')
+    set_names = sorted(a.name for a in bpy.data.actions if a.name.startswith("xenogrub_nurse_1_"))
+    check("every animation of the set has its shield after a switch",
+          all(bpy.data.actions[n].use_fake_user for n in set_names), set_names)
+    path = os.path.join(os.environ["LOCALAPPDATA"], "showpart_again.blend")
+    bpy.ops.wm.save_as_mainfile(filepath=path, copy=True)
+    bpy.ops.wm.open_mainfile(filepath=path)
+    again = sorted(a.name for a in bpy.data.actions if a.name.startswith("xenogrub_nurse_1_"))
+    check("switched, saved, reopened: every part still there", again == set_names, again)
+    scene = bpy.context.scene
+    her = bpy.data.objects["HumanFemale VCO"]
+
     # His typed Set name wins over the Target's animation; a set with nothing in the file refuses.
     scene.ssf_set_name = "no_such_set"
     r = bpy.ops.scene_forge.show_part(part='start')

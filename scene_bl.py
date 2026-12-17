@@ -357,6 +357,15 @@ def gather(context):
         out = scenepack.build_three_part(raw, sd.scene_id.strip(), sd.scene_name.strip(), tags, roles, parts)
     else:
         out = scenepack.build_scene(raw, sd.scene_id.strip(), sd.scene_name.strip(), tags, roles, stages)
+    if scene.ssf_scene_write_props:
+        from . import props_bl
+        role_races = [(item.name.strip(), race_name(item)) for item in sd.roles]
+        props, prop_notes = props_bl.scene_props(scene, role_races)
+        if props:
+            scenepack.apply_props(out, props)
+            notes.append("props: " + ", ".join(f"{pid} on {e['attachmentNode']}" + (f" ({r})" if r else "")
+                                               for pid, r, e in props))
+        notes.extend(prop_notes)
     problems.extend(part_words(p) for p in scenepack.check_scene(out))
     return out, notes, problems
 
@@ -950,6 +959,10 @@ class SSF_PT_SceneSummary(bpy.types.Panel):
             name = PART_NAMES[s] if three and s < 3 else f"Stage {s + 1}"
             box.label(text=f"{name}: {filled} of {len(sd.roles)} clip(s)",
                       icon='CHECKMARK' if sd.roles and filled == len(sd.roles) else 'DOT')
+        from . import props_bl
+        n_props = sum(1 for p in props_bl.props_in(context.scene) if props_bl.carrier(p)[0] is not None)
+        if n_props:
+            box.prop(context.scene, "ssf_scene_write_props", text=f"Write props ({n_props} on bones)")
         row = layout.row(align=True)
         row.operator("scene_forge.scene_preview", icon='TEXT')
         row.operator("scene_forge.scene_write", icon='FILE_TICK')

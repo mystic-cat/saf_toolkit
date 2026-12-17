@@ -5,6 +5,7 @@ from . import ik_bl
 from . import poselib_bl
 from . import playset
 from . import sets_bl
+from . import props_bl
 from . import utils
 
 
@@ -144,6 +145,9 @@ class SSF_PT_Attach(bpy.types.Panel):
         box = layout.box()
         box.label(text="4. Hands On", icon='VIEW_PAN')
         track_bl.draw_hands(box, context)
+        box = layout.box()
+        box.label(text="5. Props", icon='OBJECT_DATA')
+        props_bl.draw_props(box, context)
 
 
 def _top(obj):
