@@ -17,6 +17,7 @@ her on, as a reference.
   Attach and returned by osf_entry(). The axes and units of OSF's position and rotation in game
   are not yet checked against a scene in game.
 """
+import json
 import math
 import os
 import re
@@ -194,6 +195,153 @@ def import_prop(context, nif, role='ATTACH', prop_id="prop", form="", cache_root
 # --------------------------------------------------------------------------------------------
 # Attach
 # --------------------------------------------------------------------------------------------
+# 2.5.52: a bone per part. His words (12-17): "the 'start' scene can have them in her hands and
+# she moves them to her chest. Then when the loop starts, they'll attach to the TF_Nipple_L and
+# TF_Nipple_R." On the root: {part: {"rig", "bone", "local"}} with part start / loop / end, or
+# "*" (the bone it rode before it had parts) and "" (an animation with no part). A part with no
+# bone of its own keeps the one of the part before it. In game the same prop id is attached again
+# on each part's node entry; OSF re-parents it to the new node (PropService AttachToResolvedTarget).
+PARTS_KEY = "ssf_prop_parts"
+SHOWN_KEY = "ssf_prop_shown"     # the part whose bone the prop rides in Blender now
+ORDER = ("start", "loop", "end")
+PART_LABEL = {"start": "Start", "loop": "Loop", "end": "End", "": "Whole", "*": "Every part"}
+
+
+def parts_of(root):
+    try:
+        d = json.loads(root.get(PARTS_KEY, "") or "{}")
+    except ValueError:
+        return {}
+    return d if isinstance(d, dict) else {}
+
+
+def _save_parts(root, d):
+    root[PARTS_KEY] = json.dumps(d, separators=(",", ":"))
+
+
+def resolve(d, part):
+    """The bone entry a part uses: its own, else the part before it, else the bone from before
+    parts, else the first there is. None without entries."""
+    if not d:
+        return None
+    if part in d:
+        return d[part]
+    if part in ORDER:
+        for p in reversed(ORDER[:ORDER.index(part)]):
+            if p in d:
+                return d[p]
+    if "*" in d:
+        return d["*"]
+    for p in ORDER + ("",):
+        if p in d:
+            return d[p]
+    return None
+
+
+def part_now(scene):
+    """The set part the scene shows: Play Set's part while it plays, else the part named by the
+    Target's animation (then any rig's). '' when no animation names a part."""
+    from . import clipsets, track_bl
+    names = list(track_bl._playing.values())
+    if not names:
+        rigs = []
+        target = scene.objects.get(getattr(scene, "ssf_export_target", "") or "")
+        if target is not None:
+            rigs.append(utils.find_armature_in_hierarchy(target))
+        rigs += [o for o in scene.objects if o.type == 'ARMATURE']
+        for r in rigs:
+            act = r.animation_data.action if r is not None and r.animation_data else None
+            if act is not None:
+                names.append(act.name)
+    for n in names:
+        p = clipsets.parse(n)
+        if p.set and p.part:
+            return p.part
+    return ""
+
+
+def _tail(rig, bone):
+    return Matrix.Translation((0.0, rig.data.bones[bone].length, 0.0))
+
+
+def local_now(root):
+    """The prop in its bone's head frame, from its parenting alone (no pose needed)."""
+    rig, bone = carrier(root)
+    if rig is None:
+        return None
+    return _tail(rig, bone) @ root.matrix_parent_inverse @ root.matrix_basis
+
+
+def _flat(m):
+    return [round(v, 7) for row in m for v in row]
+
+
+def _matrix(values):
+    return Matrix([values[0:4], values[4:8], values[8:12], values[12:16]])
+
+
+def _entry_now(root):
+    rig, bone = carrier(root)
+    if rig is None:
+        return None
+    return {"rig": rig.name, "bone": bone, "local": _flat(local_now(root)),
+            "point": root.get("ssf_prop_point", bone)}
+
+
+def _same(a, b):
+    return (a is not None and b is not None and a.get("rig") == b.get("rig") and a.get("bone") == b.get("bone")
+            and all(abs(x - y) < 1e-5 for x, y in zip(a.get("local", ()), b.get("local", ()))))
+
+
+def _place(root, entry):
+    rig = bpy.data.objects.get(entry.get("rig", ""))
+    bone = entry.get("bone", "")
+    if rig is None or rig.type != 'ARMATURE' or bone not in rig.pose.bones:
+        return False
+    root.parent = rig
+    root.parent_type = 'BONE'
+    root.parent_bone = bone
+    root.matrix_parent_inverse = Matrix.Identity(4)
+    root.matrix_basis = _tail(rig, bone).inverted() @ _matrix(entry["local"])
+    root["ssf_prop_point"] = entry.get("point", bone)
+    return True
+
+
+def remember(root, part=None, scene=None):
+    """Keep what he did in the part shown: a prop moved (or put on another bone) there gets that
+    part's own entry. Returns True when stored."""
+    d = parts_of(root)
+    if not d:
+        return False
+    shown = root.get(SHOWN_KEY, part if part is not None else "")
+    cur = _entry_now(root)
+    if cur is None or _same(resolve(d, shown), cur):
+        return False
+    d[shown] = cur
+    _save_parts(root, d)
+    return True
+
+
+def sync_parts(scene):
+    """Put each prop with parts on its bone for the part shown now. Returns True on a change."""
+    props = [r for r in props_in(scene) if PARTS_KEY in r]
+    if not props:
+        return False
+    part = part_now(scene)
+    changed = False
+    for root in props:
+        shown = root.get(SHOWN_KEY)
+        if shown == part:
+            continue
+        if shown is not None:
+            remember(root)
+        want = resolve(parts_of(root), part)
+        if want is not None and not _same(want, _entry_now(root)):
+            changed = _place(root, want) or changed
+        root[SHOWN_KEY] = part
+    return changed
+
+
 def bone_world(rig, bone):
     """The bone's frame in the world, at its head (the game node's origin)."""
     return rig.matrix_world @ rig.pose.bones[bone].matrix
@@ -217,6 +365,9 @@ def attach(context, root, rig, bone, bone2="", snap=False):
         a = bone_world(rig, bone).translation
         point = (a + bone_world(rig, bone2).translation) * 0.5 if bone2 else a
         world = Matrix.Translation(point) @ Matrix.Translation(-world.translation) @ world
+    d = parts_of(root)
+    if not d and carrier(root)[0] is not None:
+        d["*"] = _entry_now(root)      # a prop attached before 2.5.52: that bone stays the default
     root.parent = rig
     root.parent_type = 'BONE'
     root.parent_bone = bone
@@ -225,18 +376,44 @@ def attach(context, root, rig, bone, bone2="", snap=False):
     root.matrix_world = world
     root["ssf_prop_point"] = f"{bone} and {bone2}" if bone2 else bone
     context.view_layer.update()
+    # 2.5.52: this bone is for the part shown now (Start, Loop or End); the others keep theirs
+    part = part_now(context.scene)
+    d[part] = _entry_now(root)
+    _save_parts(root, d)
+    root[SHOWN_KEY] = part
+    return part
 
 
 def detach(context, root):
+    """Off its bone. With parts (2.5.52): this part's own bone is forgotten and the part takes the
+    bone of the part before it; the last one gone, it comes off and stays where it is.
+    Returns the bone entry it rides now, or None."""
     root = prop_root(root)
     if root is None or root.parent is None:
-        return
+        return None
+    d = parts_of(root)
+    if d:
+        part = part_now(context.scene)
+        d.pop(part, None)
+        if part == "" or not any(k in d for k in ORDER + ("",)):
+            d.pop("*", None)
+        if d:
+            _save_parts(root, d)
+            want = resolve(d, part)
+            _place(root, want)
+            root[SHOWN_KEY] = part
+            context.view_layer.update()
+            return want
+        del root[PARTS_KEY]
+        if SHOWN_KEY in root:
+            del root[SHOWN_KEY]
     world = root.matrix_world.copy()
     root.parent = None
     root.matrix_world = world
     if "ssf_prop_point" in root:
         del root["ssf_prop_point"]
     context.view_layer.update()
+    return None
 
 
 def carrier(root):
@@ -248,9 +425,14 @@ def carrier(root):
 
 
 def ridden_bones(armature):
-    """Bones of this rig that carry a prop."""
-    return sorted({o.parent_bone for o in armature.children
-                   if is_prop(o) and o.parent_type == 'BONE' and o.parent_bone})
+    """Bones of this rig that carry a prop (in any part, 2.5.52)."""
+    out = {o.parent_bone for o in armature.children
+           if is_prop(o) and o.parent_type == 'BONE' and o.parent_bone}
+    for o in bpy.data.objects:
+        if is_prop(o):
+            out.update(e.get("bone") for e in parts_of(o).values()
+                       if isinstance(e, dict) and e.get("rig") == armature.name and e.get("bone"))
+    return sorted(out)
 
 
 def offset_of(root):
@@ -260,7 +442,10 @@ def offset_of(root):
     rig, bone = carrier(root)
     if rig is None:
         return None
-    local = bone_world(rig, bone).inverted() @ root.matrix_world
+    return _offset(bone_world(rig, bone).inverted() @ root.matrix_world)
+
+
+def _offset(local):
     loc, rot, scl = local.decompose()
     eul = rot.to_euler('XYZ')
     return ([round(v, 4) for v in loc], [round(math.degrees(v), 2) for v in eul],
@@ -278,12 +463,34 @@ def osf_entry(root):
         raise ValueError(f"{root.name} is not on a bone")
     from .operators import clean_name
     _rig, bone = carrier(root)
+    return root.get(ID_KEY, "prop"), _osf(root, bone, off)
+
+
+def _osf(root, bone, off):
+    from .operators import clean_name
     pos, rot, scale = off
     entry = {"source": {"form": root.get(FORM_KEY) or ""},
              "attachmentNode": clean_name(bone), "position": pos, "rotation": rot}
     if abs(scale - 1.0) > 1e-4:
         entry["scale"] = scale
-    return root.get(ID_KEY, "prop"), entry
+    return entry
+
+
+def part_entries(root, roles):
+    """{part: (role, entry)} for start, loop and end from the prop's parts (2.5.52); {} without
+    parts. What he did in the part shown is kept first."""
+    remember(root)
+    d = parts_of(root)
+    out = {}
+    if not d:
+        return out
+    for part in ORDER:
+        e = resolve(d, part)
+        rig = bpy.data.objects.get(e.get("rig", "")) if e else None
+        if rig is None or rig.type != 'ARMATURE' or e.get("bone") not in rig.pose.bones:
+            continue
+        out[part] = (role_for(rig, roles), _osf(root, e["bone"], _offset(_matrix(e["local"]))))
+    return out
 
 
 def role_for(rig, roles):
@@ -308,7 +515,7 @@ FORM_RE = re.compile(r"^[^|]+\.(esm|esp|esl)\|0x[0-9a-fA-F]{1,8}$", re.IGNORECAS
 
 
 def scene_props(scene, roles):
-    """([(prop id, role, entry)], notes, problems) for every prop carried by a bone (references
+    """([(prop id, role, entry, {part: (role, entry)})], notes, problems) for every prop carried by a bone (references
     never). A prop without a usable Form is a problem: OSF refuses an empty source form, which
     could fail the whole pack file (2.5.50, review)."""
     out, notes, problems = [], [], []
@@ -332,7 +539,10 @@ def scene_props(scene, roles):
             problems.append(f"prop '{pid}': Form '{form}' is not Plugin.esm|0xHEX")
             continue
         entry["source"] = {"form": form}
-        out.append((pid, role, entry))
+        by_part = part_entries(root, roles)
+        for _r, e in by_part.values():
+            e["source"] = {"form": form}
+        out.append((pid, role, entry, by_part))
     return out, notes, problems
 
 
@@ -390,11 +600,12 @@ class SSF_OT_AttachProp(bpy.types.Operator):
     def execute(self, context):
         s = context.scene
         try:
-            attach(context, s.ssf_prop_pick, s.ssf_prop_rig, s.ssf_prop_bone, s.ssf_prop_bone2, s.ssf_prop_snap)
+            part = attach(context, s.ssf_prop_pick, s.ssf_prop_rig, s.ssf_prop_bone, s.ssf_prop_bone2, s.ssf_prop_snap)
         except ValueError as err:
             self.report({'WARNING'}, str(err))
             return {'CANCELLED'}
-        self.report({'INFO'}, f"{s.ssf_prop_pick.name} rides {s.ssf_prop_rig.name} / {s.ssf_prop_bone}")
+        self.report({'INFO'}, f"{s.ssf_prop_pick.name} rides {s.ssf_prop_rig.name} / {s.ssf_prop_bone}"
+                              + (f" in the {PART_LABEL[part]}" if part else ""))
         return {'FINISHED'}
 
 
@@ -407,7 +618,33 @@ class SSF_OT_DetachProp(bpy.types.Operator):
     prop_name: bpy.props.StringProperty()
 
     def execute(self, context):
-        detach(context, bpy.data.objects.get(self.prop_name))
+        now = detach(context, bpy.data.objects.get(self.prop_name))
+        if now is not None:
+            self.report({'INFO'}, f"{self.prop_name}: in this part it now takes {now.get('bone')} from the part before")
+        return {'FINISHED'}
+
+
+class SSF_OT_SelectProp(bpy.types.Operator):
+    """Select the prop (its root, the part to move and turn) so G and R move it; it keeps where you put it, per part"""
+    bl_idname = "scene_forge.select_prop"
+    bl_label = "Select Prop"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    prop_name: bpy.props.StringProperty()
+
+    def execute(self, context):
+        root = bpy.data.objects.get(self.prop_name)
+        if root is None or root.name not in context.view_layer.objects:
+            return {'CANCELLED'}
+        if context.mode != 'OBJECT':
+            bpy.ops.object.mode_set(mode='OBJECT')
+        for o in context.view_layer.objects:
+            o.select_set(False)
+        root.hide_set(False)
+        root.select_set(True)
+        context.view_layer.objects.active = root
+        context.scene.ssf_prop_pick = root
+        self.report({'INFO'}, f"{root.name} selected: G moves it, R turns it (in the 3D view)")
         return {'FINISHED'}
 
 
@@ -462,10 +699,20 @@ def draw_props(box, context):
             continue
         if rig is None:
             row.label(text=f"{root.name}: on no bone", icon='OBJECT_DATA')
+            row.operator("scene_forge.select_prop", text="", icon='RESTRICT_SELECT_OFF').prop_name = root.name
             continue
         row.label(text=f"{root.name} on {utils.actor_label(_top(rig))} / {bone}", icon='LINKED')
+        row.operator("scene_forge.select_prop", text="", icon='RESTRICT_SELECT_OFF').prop_name = root.name
         row.operator("scene_forge.copy_prop_osf", text="", icon='COPYDOWN').prop_name = root.name
         row.operator("scene_forge.detach_prop", text="", icon='X').prop_name = root.name
+        d = parts_of(root)
+        if d:
+            words = []
+            for p in ORDER:
+                e = resolve(d, p)
+                own = p in d
+                words.append(f"{PART_LABEL[p]}: {e.get('bone') if e else '-'}" + ("" if own else " (as before)"))
+            box.label(text="    " + "   ".join(words))
         box.prop(root, f'["{FORM_KEY}"]', text="    Form")
         pos, rot, scale = offset_of(root)
         sub = box.row()
@@ -520,4 +767,4 @@ def unregister_props():
             delattr(bpy.types.Scene, p)
 
 
-classes = (SSF_OT_ImportProp, SSF_OT_AttachProp, SSF_OT_DetachProp, SSF_OT_CopyPropOSF)
+classes = (SSF_OT_ImportProp, SSF_OT_AttachProp, SSF_OT_DetachProp, SSF_OT_SelectProp, SSF_OT_CopyPropOSF)

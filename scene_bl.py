@@ -364,8 +364,12 @@ def gather(context):
         problems.extend(prop_problems)
         if props:
             scenepack.apply_props(out, props)
-            notes.append("props: " + ", ".join(f"{pid} on {e['attachmentNode']}" + (f" ({r})" if r else "")
-                                               for pid, r, e in props))
+            def where(p):
+                by_part = p[3] if len(p) > 3 else {}
+                if three and by_part:
+                    return "; ".join(f"{part} {e['attachmentNode']}" for part, (_r, e) in by_part.items())
+                return p[2]["attachmentNode"] + (f" ({p[1]})" if p[1] else "")
+            notes.append("props: " + ", ".join(f"{p[0]} on {where(p)}" for p in props))
         notes.extend(prop_notes)
     problems.extend(part_words(p) for p in scenepack.check_scene(out))
     return out, notes, problems

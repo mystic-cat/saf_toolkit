@@ -234,6 +234,8 @@ def sync(scene):
                 if c.name == TRACK and abs(c.influence - want) > 1e-6:
                     c.influence = want
                     changed = True
+    from . import props_bl   # 2.5.52: props ride the bone of the part shown
+    changed = props_bl.sync_parts(scene) or changed
     return changed
 
 

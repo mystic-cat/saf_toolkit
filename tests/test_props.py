@@ -38,6 +38,17 @@ class PropTrackTests(unittest.TestCase):
         self.assertEqual(kinds[2], kinds[0] + [("osf.prop.destroy", "pump"), ("osf.prop.destroy", "pump2")])
         self.assertEqual(scenepack.check_scene(scene), [])
 
+    def test_each_node_takes_its_parts_bone(self):
+        # 2.5.52: hand in the Start, nipple in the Loop; End takes what it is given (the Loop's)
+        hand = {"source": {"form": "Starfield.esm|0x0000A4D3"}, "attachmentNode": "L_Wrist", "position": [0, 0, 0], "rotation": [0, 0, 0]}
+        nip = dict(hand, attachmentNode="TF_Nipple_L", position=[0.01, 0, 0])
+        props = [("pump", "human", hand, {"start": ("human", hand), "loop": ("human", nip), "end": ("human", nip)})]
+        scene = scenepack.apply_props({"nodes": [{"id": "in"}, {"id": "loop"}, {"id": "out"}]}, props)
+        nodes = [[a["attachmentNode"] for a in n["action"] if a["type"] == "osf.prop.attach"] for n in scene["nodes"]]
+        self.assertEqual(nodes, [["L_Wrist"], ["TF_Nipple_L"], ["TF_Nipple_L"]])
+        self.assertEqual(scene["nodes"][1]["action"][0]["position"], [0.01, 0, 0])
+        self.assertEqual(scene["nodes"][2]["action"][-1], {"at": "exit", "type": "osf.prop.destroy", "prop": "pump", "role": "human"})
+
     def test_stage_scene_gets_its_own_track_and_no_props_changes_nothing(self):
         scene = scenepack.build_scene(None, "p/y", "Y", [], [{"name": "her"}],
                                       [scenepack.build_stage(None, ["a.gltf"], [])])

@@ -400,18 +400,34 @@ def prop_track(old, props, last):
     return out
 
 
+NODE_PART = {"in": "start", "loop": "loop", "out": "end"}
+
+
 def apply_props(scene, props):
     """Write the props' actions into a built scene: each node of a three-part scene, else the
-    scene's own action track. No props: nothing changes (actions he wrote stay)."""
+    scene's own action track. No props: nothing changes (actions he wrote stay).
+    props: [(id, role, entry)] or [(id, role, entry, {part: (role, entry)})]: a three-part
+    scene's node takes its part's bone and offset (2.5.52), else the prop's own."""
     if not props:
         return scene
+
+    def for_part(part):
+        out = []
+        for p in props:
+            pid, role, entry = p[0], p[1], p[2]
+            by_part = p[3] if len(p) > 3 and p[3] else {}
+            role, entry = by_part.get(part, (role, entry))
+            out.append((pid, role, entry))
+        return out
+
     nodes = scene.get("nodes")
     if isinstance(nodes, list) and nodes:
         for i, node in enumerate(nodes):
             if isinstance(node, dict):
-                node["action"] = prop_track(node.get("action"), props, i == len(nodes) - 1)
+                part = NODE_PART.get(node.get("id"), "")
+                node["action"] = prop_track(node.get("action"), for_part(part), i == len(nodes) - 1)
     else:
-        scene["action"] = prop_track(scene.get("action"), props, True)
+        scene["action"] = prop_track(scene.get("action"), for_part(""), True)
     return scene
 
 
