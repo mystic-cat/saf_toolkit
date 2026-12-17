@@ -140,7 +140,8 @@ def main():
         scene.ssf_export_target = her.name
         ctx.view_layer.objects.active = arm
         scene.frame_set(1)
-        bpy.ops.scene_forge.new_animation('EXEC_DEFAULT', name="carry_2", start='CURRENT', frames=30)
+        bpy.ops.scene_forge.new_animation('EXEC_DEFAULT', name="carry_2", start='CURRENT', frames=30,
+                                          target_only=True)   # this actor only (2.5.41: the default is every actor)
         mode_object()
         second = arm.animation_data.action
         arm.animation_data.action = act
@@ -173,7 +174,8 @@ def main():
 
     scene.ssf_export_target = grub.name
     ctx.view_layer.objects.active = g
-    bpy.ops.scene_forge.new_animation('EXEC_DEFAULT', name="COMAction", start='CURRENT', frames=60)
+    bpy.ops.scene_forge.new_animation('EXEC_DEFAULT', name="COMAction", start='CURRENT', frames=60,
+                                          target_only=True)   # this actor only (2.5.41: the default is every actor)
     mode_object()
     bpy.ops.scene_forge.ik_add()
     mode_object()

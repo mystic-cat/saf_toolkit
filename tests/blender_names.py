@@ -120,7 +120,8 @@ def main():
         scene.ssf_export_target = top.name
         ctx.view_layer.objects.active = rig
         scene.frame_set(1)
-        bpy.ops.scene_forge.new_animation('EXEC_DEFAULT', name="name_test", start='CURRENT', frames=20)
+        bpy.ops.scene_forge.new_animation('EXEC_DEFAULT', name="name_test", start='CURRENT', frames=20,
+            target_only=True)   # each actor set up on its own (2.5.41: the default is every actor)
         if ctx.object.mode != 'OBJECT':
             bpy.ops.object.mode_set(mode='OBJECT')
         pb = rig.pose.bones

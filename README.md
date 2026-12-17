@@ -171,6 +171,13 @@ The offset is in her frame: x to her right, y in front of her, z up, metres; hea
 - the action the rig had is kept in the file (fake user), never deleted. Its cue markers are taken off the timeline and stored on it (`ssf_cue_markers`); other markers stay;
 - the last loaded take is cleared (no Take box), and the frame range becomes 1 to **Length (frames)**;
 - **Start From**: the current pose, a game pose from the game pose folder (a take: its first frame), or the rest pose. It is keyed on every bone on frame 1.
+- **Every actor at once (2.5.41).** One New Animation starts a new animation on every actor in the file, each keyed on frame 1 with the pose it shows when you press the button. So at the end of a start part, one press begins the loop for her and the grub together, each where the start left it.
+  - The name you type goes to the Target. Every other actor gets it with its actor token, as Save/Export Set reads it: `xenogrub_nurse_1_loop` for her, `xenogrub_nurse_1_loop_x` for the grub. A name off the set rule gets `_x` (and so on) on the end.
+  - The IK handles are keyed too, so IK legs and a body curve hold their pose.
+  - Start From (game or rest pose) applies to the Target only; the other actors always start from their pose now.
+  - If any of the names is already taken, nothing is done and the message says which.
+  - **Target only** makes it on the Target alone, as before 2.5.41.
+  - Before 2.5.41 it jumped to frame 1 first, so pressing it for a second actor gave that actor its old animation's frame 1, not the pose it showed.
 
 The model stays as it is. Save the .blend yourself to keep the work; every action, old and new, is in it.
 

@@ -152,7 +152,8 @@ def main():
         """An animation keyed as he keys: game bones turned, the hips lowered, A, I, LocRot."""
         target(top, rig)
         scene.frame_set(1)
-        bpy.ops.scene_forge.new_animation('EXEC_DEFAULT', name=name, start='CURRENT', frames=40)
+        bpy.ops.scene_forge.new_animation('EXEC_DEFAULT', name=name, start='CURRENT', frames=40,
+            target_only=True)   # each actor set up on its own (2.5.41: the default is every actor)
         mode_object()
         pb = rig.pose.bones
         legs = ik.limbs_of(rig)
@@ -191,7 +192,8 @@ def main():
         her_top.location.x -= 4.0
         target(her_top, her)
         scene.frame_set(1)
-        bpy.ops.scene_forge.new_animation('EXEC_DEFAULT', name="terror_takedown_1_start", start='CURRENT', frames=40)
+        bpy.ops.scene_forge.new_animation('EXEC_DEFAULT', name="terror_takedown_1_start", start='CURRENT', frames=40,
+            target_only=True)   # each actor set up on its own (2.5.41: the default is every actor)
         mode_object()
         bpy.ops.scene_forge.ik_add()
         mode_object()

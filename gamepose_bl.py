@@ -10,6 +10,7 @@ import bpy
 from bpy_extras.io_utils import ImportHelper
 from mathutils import Matrix
 
+from . import clipsets
 from . import cues
 from . import ik_bl
 from . import sets_bl
@@ -605,8 +606,53 @@ def rest_pose(armature):
         pb.scale = (1.0, 1.0, 1.0)
 
 
+def other_actor_name(name, actor, vco):
+    """New Animation's name for an actor other than the Target: a name that follows the set rule
+    gets the actor's token there (xenogrub_nurse_1_loop -> xenogrub_nurse_1_loop_x, as Save/Export
+    Set reads it); any other name gets _token on the end."""
+    p = clipsets.parse(name)
+    if p.set and clipsets.compose(p.set, p.number, p.part, p.actor, p.vco) == name:
+        return clipsets.compose(p.set, p.number, p.part, actor, vco)
+    return f"{name}_{actor}" + ("_vco" if vco else "")
+
+
+def _held_pose(armature):
+    """Everything New Animation keys on a rig, as it shows now: each pose bone's own values,
+    and the rig object's channels its animation keys (a creature's rig keyed at a scale)."""
+    bones = {}
+    for pb in armature.pose.bones:
+        path, _n = _rotation_path(pb)
+        bones[pb.name] = (pb.location.copy(), path, tuple(getattr(pb, path)), pb.scale.copy())
+    obj = {}
+    act = armature.animation_data.action if armature.animation_data else None
+    for fc in (act.fcurves if act else []):
+        path = fc.data_path
+        if path.startswith("pose.") or "[" in path:
+            continue
+        try:
+            obj[(path, fc.array_index)] = armature.path_resolve(path)[fc.array_index]
+        except (ValueError, TypeError, IndexError, AttributeError):
+            continue
+    return bones, obj
+
+
+def _key_held(armature, held, frame):
+    bones, obj = held
+    for name, (loc, path, rot, scale) in bones.items():
+        pb = armature.pose.bones.get(name)
+        if pb is None:
+            continue
+        pb.location, pb.scale = loc, scale
+        setattr(pb, path, rot)
+    key_current(armature, list(bones), frame)
+    for (path, i), value in obj.items():
+        prop = getattr(armature, path)
+        prop[i] = value
+        armature.keyframe_insert(path, index=i, frame=frame)
+
+
 class SSF_OT_NewAnimation(bpy.types.Operator):
-    """Start a new animation on the Target's rig: a fresh, empty action (the one it had is kept, never deleted), the last take and the cue markers cleared, the frame range reset, the start pose keyed on the first frame"""
+    """Start a new animation on every actor in the file (or the Target only): each rig gets a fresh, empty action (the one it had is kept, never deleted) with the pose it shows now keyed on the first frame; the last take and the cue markers cleared, the frame range reset"""
     bl_idname = "scene_forge.new_animation"
     bl_label = "New Animation"
     bl_options = {'REGISTER', 'UNDO'}
@@ -622,6 +668,11 @@ class SSF_OT_NewAnimation(bpy.types.Operator):
     capture: bpy.props.EnumProperty(name="Game Pose", items=pose_enum_items)
     frames: bpy.props.IntProperty(name="Length (frames)", default=60, min=2, max=100000,
                                   description="The scene's frame range becomes 1 to this; change it any time")
+    target_only: bpy.props.BoolProperty(
+        name="Target only", default=False,
+        description="Start the new animation on the Target only. Off: every actor in the file gets one, "
+                    "each starting from the pose it shows now (the name typed goes to the Target; the "
+                    "others get it with their actor token, e.g. _x)")
 
     def invoke(self, context, _event):
         return context.window_manager.invoke_props_dialog(self, width=360)
@@ -633,10 +684,22 @@ class SSF_OT_NewAnimation(bpy.types.Operator):
         if self.start == 'GAME':
             layout.prop(self, "capture", text="")
         layout.prop(self, "frames")
-        _top, armature = target_actor(context)
+        layout.prop(self, "target_only")
+        top, armature = target_actor(context)
         old = armature.animation_data.action if armature is not None and armature.animation_data else None
         if old is not None:
             layout.label(text=f"'{old.name}' is kept in this file (fake user), not deleted", icon='INFO')
+        if not self.target_only and top is not None:
+            name = clean_name(self.name)
+            for _t, _rig, new_name in self._others(context, top, name):
+                layout.label(text=f"{utils.actor_label(_t)}: '{new_name}', from its pose now", icon='ARMATURE_DATA')
+
+    def _others(self, context, top, name):
+        """[(top, rig, new action name)] for the actors other than the Target."""
+        if self.target_only or not name:
+            return []
+        return [(t, rig, other_actor_name(name, actor, vco))
+                for t, rig, actor, vco in sets_bl.scene_actors(context.scene) if t != top and rig is not None]
 
     def execute(self, context):
         scene = context.scene
@@ -648,8 +711,15 @@ class SSF_OT_NewAnimation(bpy.types.Operator):
         if not name:
             self.report({'WARNING'}, "Give the animation a name (letters, digits, _ or -).")
             return {'CANCELLED'}
-        if name in bpy.data.actions:
-            self.report({'WARNING'}, f"An animation named '{name}' is already in this file; give the new one another name.")
+        others = self._others(context, top, name)
+        taken = [n for n in [name] + [o[2] for o in others] if n in bpy.data.actions]
+        if len({name} | {o[2] for o in others}) < 1 + len(others):
+            self.report({'WARNING'}, "Two actors would get the same animation name; give the new one another name, "
+                                     "or tick Target only.")
+            return {'CANCELLED'}
+        if taken:
+            self.report({'WARNING'}, f"An animation named {', '.join(repr(n) for n in taken)} is already in this file; "
+                                     "give the new one another name.")
             return {'CANCELLED'}
         if self.start != 'CURRENT':
             stop = ik_bl.blocked(armature, "start the new animation from the "
@@ -661,6 +731,10 @@ class SSF_OT_NewAnimation(bpy.types.Operator):
             self.report({'WARNING'}, "Pick a game pose, or start from the current or rest pose.")
             return {'CANCELLED'}
         notes = []
+        # Every pose first, before any action or frame changes (each other actor would show its
+        # own animation's frame 1 otherwise).
+        held = {rig.name: _held_pose(rig) for _t, rig, _n in others}
+        target_held = _held_pose(armature)
         if armature.animation_data is None:
             armature.animation_data_create()
         old = armature.animation_data.action
@@ -676,6 +750,23 @@ class SSF_OT_NewAnimation(bpy.types.Operator):
         action = bpy.data.actions.new(name)
         action.use_fake_user = True
         armature.animation_data.action = action
+        started = []
+        for t, rig, new_name in others:
+            if rig.animation_data is None:
+                rig.animation_data_create()
+            was = rig.animation_data.action
+            if was is not None:
+                was.use_fake_user = True
+            for key in ("ssf_take_action", "ssf_game_pose"):
+                if key in rig:
+                    del rig[key]
+            act = bpy.data.actions.new(new_name)
+            act.use_fake_user = True
+            rig.animation_data.action = act
+            _key_held(rig, held[rig.name], 1)
+            started.append(f"{utils.actor_label(t)} '{new_name}'" + (f" ('{was.name}' kept)" if was else ""))
+        if self.start == 'CURRENT':
+            _key_held(armature, target_held, 1)
         scene.frame_start, scene.frame_end = 1, self.frames
         scene.frame_set(1)
         if self.start == 'REST':
@@ -688,12 +779,15 @@ class SSF_OT_NewAnimation(bpy.types.Operator):
             for key in ("ssf_take_action", "ssf_game_pose"):
                 if key in armature:
                     del armature[key]
-        key_current(armature, [pb.name for pb in armature.pose.bones], 1)
+        if self.start != 'CURRENT':
+            key_current(armature, [pb.name for pb in armature.pose.bones], 1)
         scene.ssf_export_filename = name
         sets_bl.fill_from_name(scene, name)
         start = {'CURRENT': "current pose", 'REST': "rest pose",
                  'GAME': f"game pose {os.path.splitext(os.path.basename(self.capture))[0]}"}[self.start]
         notes.append(f"start pose ({start}) keyed on frame 1, frames 1-{self.frames}")
+        if started:
+            notes.append("also from the pose each showed: " + ", ".join(started))
         self.report({'INFO'}, f"New animation '{action.name}' on {top.name}: " + "; ".join(notes))
         return {'FINISHED'}
 
