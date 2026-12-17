@@ -118,12 +118,31 @@ class SSF_PT_ExportContact(bpy.types.Panel):
         target = scene.objects.get(scene.ssf_export_target)
         cbox.active = scene.ssf_contact_pivot
         rig = utils.find_armature_in_hierarchy(target) if target else None
-        if rig:
-            cbox.prop_search(scene, "ssf_contact_bone", rig.data, "bones", text="Contact Bone")
+        carrier = _contact_rig(scene, rig)
+        if carrier:
+            cbox.prop_search(scene, "ssf_contact_bone", carrier.data, "bones", text="Contact Bone")
+            cbox.prop_search(scene, "ssf_contact_bone2", carrier.data, "bones", text="And Bone")
+            if not scene.ssf_contact_bone and not scene.ssf_contact_bone2 and all(
+                    b in carrier.data.bones for b in ("L_Mouth1", "R_Mouth1")):
+                cbox.label(text="Empty: between L_Mouth1 and R_Mouth1", icon='INFO')
+            elif scene.ssf_contact_bone and scene.ssf_contact_bone2:
+                cbox.label(text="The point is halfway between the two", icon='INFO')
         else:
             cbox.label(text="Pick a Target with a rig", icon='ERROR')
-        cbox.prop(scene, "ssf_contact_hold", text="Hold")
-        cbox.prop(scene, "ssf_contact_frame")
+        # 2.5.42: Hold and Contact Frame are per animation: shown for the animation now on the
+        # actor that carries the Contact Bone (else the Target's).
+        action = carrier.animation_data.action if carrier and carrier.animation_data else None
+        if action is not None:
+            sub = cbox.box()
+            sub.label(text=f"For '{action.name}':", icon='ACTION')
+            sub.prop(action, "ssf_contact_hold", text="Hold")
+            sub.prop(action, "ssf_contact_frame")
+            first, last = int(round(action.frame_range[0])), int(round(action.frame_range[1]))
+            if action.ssf_contact_hold == 'FRAME' and not first <= action.ssf_contact_frame <= last:
+                sub.label(text=f"Outside this animation ({first} to {last})", icon='ERROR')
+        else:
+            cbox.prop(scene, "ssf_contact_hold", text="Hold")
+            cbox.prop(scene, "ssf_contact_frame")
         cbox.prop(scene, "ssf_partner")
         partner = scene.ssf_partner
         her_rig = None
@@ -133,6 +152,26 @@ class SSF_PT_ExportContact(bpy.types.Panel):
             cbox.prop_search(scene, "ssf_partner_bone", her_rig.data, "bones", text="Partner Bone")
         elif partner is not None:
             cbox.label(text=f"Her point: {partner.name}", icon='EMPTY_DATA')
+        cbox.operator("scene_forge.add_markers", icon='EMPTY_DATA')
+
+
+def _contact_rig(scene, target_rig):
+    """The rig that carries the Contact Bone (not the Partner's), else the Target's rig."""
+    bones = [b for b in (scene.ssf_contact_bone, scene.ssf_contact_bone2) if b] or ["L_Mouth1", "R_Mouth1"]
+    partner_top = None
+    if scene.ssf_partner is not None:
+        partner_top = scene.ssf_partner
+        while partner_top.parent:
+            partner_top = partner_top.parent
+    if bones:
+        for obj in scene.objects:
+            if obj.type == 'ARMATURE' and all(b in obj.data.bones for b in bones):
+                top = obj
+                while top.parent:
+                    top = top.parent
+                if top is not partner_top:
+                    return obj
+    return target_rig
 
 
 classes = (SSF_PT_Panel, SSF_PT_Poses, SSF_PT_Export, SSF_PT_ExportContact)

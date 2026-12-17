@@ -1,7 +1,7 @@
 bl_info = {
     "name": "Stellar Scene Forge",
     "author": "Mystic_Cat",
-    "version": (2, 5, 41),
+    "version": (2, 5, 42),
     "blender": (3, 6, 0),
     "location": "View3D > Sidebar > Scene Forge",
     "description": "Author Starfield animations for OSF Animation: race rigs and VCO bodies, OSF-ready glTF clips.",
@@ -17,7 +17,7 @@ from bpy.app.handlers import persistent
 # Load (or, after a reinstall in the same Blender session, reload) every part in
 # dependency order. Without the reload Blender keeps the previous version's parts in
 # memory and a reinstall fails until Blender is restarted.
-_PARTS = ("folders", "clipfix", "contact", "rigswitch", "ba2", "rigbuild", "gamepose", "takeloop", "vco", "utils", "cues", "cues_bl", "scenepack", "clipcat", "clipsets", "scene_bl", "vco_import", "ikrig", "bodyrig", "ik_bl", "sets_bl", "playset", "gamepose_bl", "poselib", "poselib_bl", "operators", "ui")
+_PARTS = ("folders", "clipfix", "contact", "markers", "rigswitch", "ba2", "rigbuild", "gamepose", "takeloop", "vco", "utils", "cues", "cues_bl", "scenepack", "clipcat", "clipsets", "scene_bl", "vco_import", "ikrig", "bodyrig", "ik_bl", "sets_bl", "playset", "gamepose_bl", "poselib", "poselib_bl", "operators", "ui")
 for _part in _PARTS:
     _full = f"{__name__}.{_part}"
     if _full in sys.modules:
@@ -39,6 +39,7 @@ from . import cues  # noqa: E402
 from . import cues_bl  # noqa: E402
 from . import scenepack  # noqa: E402
 from . import scene_bl  # noqa: E402
+from . import markers  # noqa: E402
 from . import vco_import  # noqa: E402
 from . import ikrig  # noqa: E402,F401
 from . import ik_bl  # noqa: E402
@@ -125,7 +126,7 @@ classes = (
     operators.SSF_OT_PickPath,
     operators.SSF_OT_ExportClip,
     operators.SSF_OT_OpenExportFolder,
-) + ik_bl.classes + poselib_bl.classes + sets_bl.classes + playset.classes + cues_bl.classes + scene_bl.classes
+) + markers.classes + ik_bl.classes + poselib_bl.classes + sets_bl.classes + playset.classes + cues_bl.classes + scene_bl.classes
 # The 3D view sidebar's tabs, in this order (Blender lists tabs in the order their first panel
 # is registered): SF Model, SF Cues, SF Scene, SF Poses, SF Export. The Scene Builder is a
 # Properties editor page (Scene tab), opened in its own window from SF Scene.
@@ -161,6 +162,45 @@ def _on_load(_dummy):
     for scene in bpy.data.scenes:
         if any(old_key in scene for old_key, _ in OLD_SCENE_SETTINGS):
             migrate_scene(scene)
+
+
+def _contact_pivot_on(self, context):
+    """Ticking the pivot with no Contact Bone fills in the Xenogrub's mouth (2.5.42, his pick:
+    halfway between L_Mouth1 and R_Mouth1) when an actor in the scene has both; he can change it."""
+    if not self.ssf_contact_pivot or self.ssf_contact_bone or self.ssf_contact_bone2:
+        return
+    pair = operators.MOUTH_PAIR
+    if any(o.type == 'ARMATURE' and all(b in o.data.bones for b in pair) for o in self.objects):
+        self.ssf_contact_bone, self.ssf_contact_bone2 = pair
+
+
+HOLD_STORE, FRAME_STORE = "ssf_contact_hold_v", "ssf_contact_frame_v"
+
+
+def _scene():
+    return getattr(bpy.context, "scene", None)
+
+
+def _action_hold_get(self):
+    if HOLD_STORE in self:
+        return int(self[HOLD_STORE])
+    scene = _scene()
+    return 1 if scene is not None and scene.ssf_contact_hold == 'FRAME' else 0
+
+
+def _action_hold_set(self, value):
+    self[HOLD_STORE] = int(value)
+
+
+def _action_frame_get(self):
+    if FRAME_STORE in self:
+        return int(self[FRAME_STORE])
+    scene = _scene()
+    return int(scene.ssf_contact_frame) if scene is not None else 1
+
+
+def _action_frame_set(self, value):
+    self[FRAME_STORE] = int(value)
 
 
 def register():
@@ -208,11 +248,18 @@ def register():
     bpy.types.Scene.ssf_contact_pivot = bpy.props.BoolProperty(
         name="Pivot at Contact Point",
         description="Re-root the clip so the Contact Bone sits at the actor's origin; the actor then scales about that point and the role's scene offset places it",
-        default=False
+        default=False,
+        update=_contact_pivot_on
     )
     bpy.types.Scene.ssf_contact_bone = bpy.props.StringProperty(
         name="Contact Bone",
         description="The bone whose head is the contact point (e.g. the grub's mouth)",
+        default=""
+    )
+    bpy.types.Scene.ssf_contact_bone2 = bpy.props.StringProperty(
+        name="And Bone",
+        description="Optional second bone: the contact point is halfway between the two heads "
+                    "(the Xenogrub's mouth: L_Mouth1 and R_Mouth1, the default when both fields are empty)",
         default=""
     )
     bpy.types.Scene.ssf_contact_hold = bpy.props.EnumProperty(
@@ -227,6 +274,24 @@ def register():
         name="Contact Frame",
         description="Frame where the two actors meet (used for the role offset, and for At Contact Frame)",
         default=1
+    )
+    # 2.5.42: Hold and Contact Frame belong to each animation (Start latches on its last frame,
+    # Loop holds every frame, End lets go after frame 1). An animation not set yet shows and uses
+    # the scene's values (files from before 2.5.42); setting a field stores it on that animation.
+    bpy.types.Action.ssf_contact_hold = bpy.props.EnumProperty(
+        name="Hold",
+        description="For this animation: how the contact point is held when its clip is written",
+        items=[
+            ('EVERY', "Every Frame", "The point stays at the origin all clip; the body moves around it (latched contact)", 0),
+            ('FRAME', "At Contact Frame", "Shift once so the point is at the origin on the Contact Frame; travel before and after keeps its shape", 1),
+        ],
+        get=_action_hold_get, set=_action_hold_set
+    )
+    bpy.types.Action.ssf_contact_frame = bpy.props.IntProperty(
+        name="Contact Frame",
+        description="For this animation: the frame (on its own timeline) where the two actors meet; "
+                    "At Contact Frame shifts the clip so the point is at the origin there, and the role offset is measured there",
+        get=_action_frame_get, set=_action_frame_set
     )
     bpy.types.Scene.ssf_partner = bpy.props.PointerProperty(
         name="Partner",
@@ -289,7 +354,9 @@ def unregister():
     ik_bl.unregister_handlers()
     poselib_bl.unregister_props()
     del bpy.types.Scene.ssf_custom_export_path
-    for prop in ("ssf_size_stage", "ssf_actor_size", "ssf_clip_keep_physics", "ssf_contact_pivot", "ssf_contact_bone", "ssf_contact_hold", "ssf_contact_frame",
+    del bpy.types.Action.ssf_contact_hold
+    del bpy.types.Action.ssf_contact_frame
+    for prop in ("ssf_size_stage", "ssf_actor_size", "ssf_clip_keep_physics", "ssf_contact_pivot", "ssf_contact_bone", "ssf_contact_bone2", "ssf_contact_hold", "ssf_contact_frame",
                  "ssf_partner", "ssf_partner_bone"):
         delattr(bpy.types.Scene, prop)
     del bpy.types.Scene.ssf_export_filename

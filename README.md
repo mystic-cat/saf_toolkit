@@ -155,13 +155,33 @@ OSF places each actor's origin at the scene anchor plus the role's `offset` (met
 1. Author both actors in one `.blend`, touching where they should.
 2. Export her clip as usual (her origin is the scene anchor).
 3. Pick the creature as **Target**, tick **Pivot at Contact Point**, and set:
-   * **Contact Bone:** the creature's point, e.g. `L_Mouth1` for the grub.
+   * **Contact Bone** (and **And Bone**): the creature's point. With two bones the point is halfway between them. For the Xenogrub it is halfway between `L_Mouth1` and `R_Mouth1`, his pick: ticking the pivot fills both in, and with both fields empty that is what is used. Change either field as you like.
    * **Hold:** **Every Frame** (the point stays put all clip, the body moves around it; for latched contact such as nursing) or **At Contact Frame** (one shift so the point is exact on that frame; travel before and after keeps its shape).
    * **Contact Frame:** the frame where they meet.
    * **Partner:** her rig or top object plus a **Partner Bone**, or a marker empty on her such as `L_Nipple`. Leave the bone blank to use where the Contact Bone is on the Contact Frame.
 4. **Export OSF Clip.** The message, and the text block "Scene Forge contact offsets", give the creature role's line, e.g. `"offset": {"x": -0.1058, "y": 0.0796, "z": 1.3184, "heading": 0.0}`. Put it on that role in the scene file.
 
 The offset is in her frame: x to her right, y in front of her, z up, metres; heading is the creature's turn relative to her, degrees. This is exact while the contact point stays roughly still during the clip.
+
+**Each part has its own contact (2.5.42).**
+- **Hold** and **Contact Frame** belong to each animation. The box shows them for the animation now on the actor that has the Contact Bone, e.g. "For 'xenogrub_nurse_1_loop_x'". A nursing set is usually:
+  - Start: At Contact Frame, its last frame (the latch);
+  - Loop: Every Frame;
+  - End: At Contact Frame 1 (it lets go after).
+- **Older animations:** one you have not set yet shows and uses the box's values from before 2.5.42. Changing a field sets it for that animation only.
+- **The frame must be inside the animation.** An At Contact Frame outside it refuses that clip and says so; before, it was silently moved to the clip's last frame.
+- **Only the creature is re-rooted.** Pivot at Contact Point re-roots only the actor that carries the Contact Bone. Her clips (the Partner's actor) are written as they are. Before, Save/Export Set tried to re-root hers too and failed them.
+- **The offset is measured on her matching part.** Save/Export Set measures the offset with her animation of the same part on (her Loop for the grub's Loop), on that part's Contact Frame.
+- **Stray IK keys no longer drop an animation.** An animation that keys IK handles its rig does not have (e.g. her SSF_IK_L_Hand on the grub's Start) is no longer left out as fitting no actor. The handles are named in the message and left out of the clip.
+
+**Markers on her skin (2.5.42).** A VCO female gets four markers on the skin: `L_Nipple_Marker`, `R_Nipple_Marker`, `Front_Opening_Marker` and `Back_Opening_Marker`.
+- **Where they come from:** VCO Import and Switch Rig make them. For files from before 2.5.42, press **Add Markers** in this box.
+- **What they are:** small spheres you can select and pick as the **Partner**.
+- **How they follow her:** each is carried by three vertices of her body mesh, so it stays on the skin as she bends (within 1 mm on his nurse file, frames 1 to 180).
+- **Why not her bones:** her L_Nipple bone sits about 5 cm inside the breast, and the openings' bones drift off the skin when she sits.
+- **Switch Rig:** a Partner on the old body's `L_Nipple` empty moves to `L_Nipple_Marker`.
+- **Clips:** markers are never in a clip.
+- **Morphs:** the game's breast and belly morphs (milk, pregnancy) are not in Blender, so no marker can follow them. Pose the latch at the fullest shape the scene is used with.
 
 ### New Animation
 

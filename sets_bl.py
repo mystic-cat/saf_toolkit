@@ -108,9 +108,21 @@ def _bones(action):
     return {fc.data_path.split('"')[1] for fc in action.fcurves if fc.data_path.startswith('pose.bones["')}
 
 
+def stray_controls(action, rig):
+    """IK control bones the animation keys that this rig does not have (2.5.42). His grub's Start
+    carried 233 curves of her IK Legs and Arms' handles (SSF_IK_L_Hand, ...): never written to a
+    clip, they made Save/Export Set leave the grub's Start out as fitting no actor."""
+    have = set(rig.data.bones.keys())
+    return sorted(b for b in _bones(action) if b.startswith(STRAY_PREFIX) and b not in have)
+
+
+STRAY_PREFIX = "SSF_IK_"
+
+
 def fits(action, rig):
-    bones = _bones(action)
-    return bool(bones) and bones <= set(rig.data.bones.keys())
+    have = set(rig.data.bones.keys())
+    bones = {b for b in _bones(action) if b in have or not b.startswith(STRAY_PREFIX)}
+    return bool(bones) and bones <= have
 
 
 def set_actions(scene, key, number):
@@ -138,6 +150,10 @@ def set_actions(scene, key, number):
             problems.append(f"'{act.name}' fits no actor in this scene; left out")
             continue
         top, rig, actor, vco = who[0]
+        stray = stray_controls(act, rig)
+        if stray:
+            problems.append(f"'{act.name}' keys {len(stray)} IK control bones {rig.name} does not have "
+                            f"({', '.join(stray[:3])}{', ...' if len(stray) > 3 else ''}); they are left out of the clip")
         if (top.name, p.part) in seen:
             problems.append(f"two animations for {top.name}'s {p.part or 'whole'} part: "
                             f"'{seen[(top.name, p.part)]}' and '{act.name}'; only the first is written")
@@ -223,6 +239,31 @@ def pack_of(scene):
     return scene_bl.pack_path(scene.ssf_scene)
 
 
+def same_part_on(plan, top, part):
+    """Put each other actor's animation of this part on its rig; returns what to put back."""
+    back = []
+    for other_top, other_rig, other_act, other_part, _a, _v in plan:
+        if other_top is top or other_part != part:
+            continue
+        had = other_rig.animation_data is not None
+        before = _action(other_rig)
+        if before is other_act:
+            continue
+        if not had:
+            other_rig.animation_data_create()
+        other_rig.animation_data.action = other_act
+        back.append((other_rig, had, before))
+    return back
+
+
+def put_back(swapped):
+    for rig, had, before in swapped:
+        if had:
+            rig.animation_data.action = before
+        else:
+            rig.animation_data_clear()
+
+
 class SSF_OT_SaveExportSet(bpy.types.Operator):
     """Write every animation of the set in this file, for every actor (Start, Loop and End, named by the set rule), then save this file as the set's source (or, with 'Save a copy', a copy in the source folder)"""
     bl_idname = "scene_forge.save_export_set"
@@ -273,6 +314,10 @@ class SSF_OT_SaveExportSet(bpy.types.Operator):
             current = _action(rig)
             made = rig.animation_data is None   # an actor with no animation yet
             stem = clipsets.compose(key, number, part, actor, vco)
+            # 2.5.42: every other actor shows its own animation of the same part while this clip is
+            # written, so the role offset is measured on her Loop for the grub's Loop, not on
+            # whatever animation her rig had on.
+            swapped = same_part_on(plan, top, part)
             try:
                 if made:
                     rig.animation_data_create()
@@ -289,6 +334,7 @@ class SSF_OT_SaveExportSet(bpy.types.Operator):
                     rig.animation_data_clear()
                 else:
                     rig.animation_data.action = current
+                put_back(swapped)
         scene.frame_set(keep_frame)
         folders.remember("clips", export_dir)
         pack = pack_of(scene)

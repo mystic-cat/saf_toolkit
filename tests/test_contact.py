@@ -69,6 +69,18 @@ class RerootTests(unittest.TestCase):
             self.assertLess(length(mouth_positions(g, [t])[0]), 1e-5, t)
         self.assertEqual(report["children_shifted"], ["COM"])
 
+    def test_two_bones_hold_their_midpoint(self):
+        # 2.5.42: the grub's mouth is halfway between L_Mouth1 and R_Mouth1 (his pick).
+        g = make_clip()
+        report = contact.reroot(g, ("C_Neck", "L_Mouth1"))
+        cache = {}
+        tracks = contact._tracks(g, g["animations"][0], cache)
+        for t in (0.0, 0.5, 1.0):
+            mid = contact.mid_track(g, ("C_Neck", "L_Mouth1"), 0, [t], tracks)[0]
+            self.assertLess(length(mid), 1e-5, t)
+            self.assertGreater(length(mouth_positions(g, [t])[0]), 0.01)   # the mouth alone is off it
+        self.assertEqual(report["bone"], "C_Neck and L_Mouth1")
+
     def test_at_time_shifts_once(self):
         g = make_clip()
         before = mouth_positions(g, [0.0, 0.5, 1.0])

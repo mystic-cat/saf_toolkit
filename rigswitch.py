@@ -14,6 +14,7 @@ The old actor is kept, hidden, in its own collection; its action is renamed
 import bpy
 import mathutils
 
+from . import markers
 from . import utils
 
 OLD_COLLECTION = "SFF Body (before VCO)"
@@ -395,6 +396,10 @@ def switch(context, old_top, old_rig, new_top, new_rig, actions):
             scene.ssf_partner = new_rig
         elif pname in new_objs:
             scene.ssf_partner = new_objs[pname]
+        elif markers.FROM_TEMPLATE.get(pname) in new_objs:
+            # 2.5.42: the template's nipple or opening empty becomes the marker on her skin (her
+            # L_Nipple bone is 30 mm inside the breast).
+            scene.ssf_partner = new_objs[markers.FROM_TEMPLATE[pname]]
         elif pname in new_rig.data.bones:
             scene.ssf_partner = new_rig
             scene.ssf_partner_bone = pname

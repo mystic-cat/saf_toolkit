@@ -99,6 +99,7 @@ def main():
     scene.ssf_custom_export_path = OUT
     scene.ssf_contact_pivot = True
     scene.ssf_contact_bone = "L_Mouth1"
+    scene.ssf_contact_bone2 = ""   # 2.5.42: ticking the pivot filled in both mouth bones; this test is one bone
     scene.ssf_contact_frame = 30
     scene.ssf_partner = her_top
     fps = 30.0

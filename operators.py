@@ -11,6 +11,7 @@ from . import contact
 from . import folders
 from . import ikrig
 from . import ik_bl
+from . import markers
 from . import sets_bl
 from . import cues_bl
 from . import scene_bl
@@ -407,7 +408,10 @@ def finish_clip(context, top_root, export_path):
     note = ""
     if scene.ssf_contact_pivot:
         try:
-            note += contact_pivot(context, top_root, export_path)
+            if contact_actor_of(context, top_root):
+                note += contact_pivot(context, top_root, export_path)
+            else:
+                note += f" (not re-rooted: {top_root.name} is the anchor; the contact point is on the other actor)"
         except (contact.ContactError, ValueError) as err:
             raise ClipNotReady(f"the contact-point pivot failed: {err}")
     problems, warnings = clipfix.check_file(export_path, allow_physics=keep_physics)
@@ -490,7 +494,9 @@ def partner_point(context, frame):
     partner = scene.ssf_partner
     her_rig = partner if partner.type == 'ARMATURE' else utils.find_armature_in_hierarchy(partner)
     if her_rig is None:
-        return at_frame(context, frame, lambda: partner.matrix_world.translation.copy())
+        # Evaluated: a marker rides her skin (a vertex parent), which only the evaluated scene knows.
+        return at_frame(context, frame, lambda: partner.evaluated_get(
+            context.evaluated_depsgraph_get()).matrix_world.translation.copy())
     if not scene.ssf_partner_bone:
         return None
     if scene.ssf_partner_bone not in her_rig.pose.bones:
@@ -510,34 +516,93 @@ def role_offset(context, top_root, armature, bone, frame):
     her_top = top_of(partner)
     point = partner_point(context, frame)
     if point is None:
-        point = bone_head_world(context, armature, bone, frame)
+        point = contact_point_world(context, armature, (bone,) if isinstance(bone, str) else bone, frame)
     local = in_actor_frame(her_top, point)
     heading = math.degrees(actor_yaw(top_root) - actor_yaw(her_top))
     heading = (heading + 180.0) % 360.0 - 180.0
     return {"x": round(local.x, 4), "y": round(local.y, 4), "z": round(local.z, 4), "heading": round(heading, 2)}
 
 
+MOUTH_PAIR = ("L_Mouth1", "R_Mouth1")
+
+
+def contact_bones(scene, armature):
+    """The bones whose heads make the contact point on this rig: the Contact Bone (and the second
+    bone when set: the point is halfway between). With none picked, a rig with both mouth bones
+    (the Xenogrub, his pick 12-16) defaults to halfway between L_Mouth1 and R_Mouth1. Empty when
+    this rig does not carry the point."""
+    picked = tuple(b for b in (scene.ssf_contact_bone, getattr(scene, "ssf_contact_bone2", "")) if b)
+    if armature is None:
+        return ()
+    bones = armature.pose.bones
+    if picked:
+        return picked if all(b in bones for b in picked) else ()
+    return MOUTH_PAIR if all(b in bones for b in MOUTH_PAIR) else ()
+
+
+def contact_point_world(context, armature, bones, frame):
+    heads = [bone_head_world(context, armature, b, frame) for b in bones]
+    return sum(heads, mathutils.Vector()) / len(heads)
+
+
+def contact_actor_of(context, top_root):
+    """True when this actor's clip is the one re-rooted at the Contact Bone (2.5.42).
+
+    The pivot is set once for the scene but only one actor carries the contact point (the grub's
+    mouth); the other (her, the Partner's actor) is the anchor and is written as it is. Before
+    2.5.42 Save/Export Set re-rooted every actor's clip and failed hers. An actor that is the
+    Partner's is the anchor; an actor whose rig has the bone carries it; when no actor in the
+    scene has the bone, the pick is wrong and the clip fails as before."""
+    scene = context.scene
+    partner = scene.ssf_partner
+    if partner is not None and top_of(partner) is top_of(top_root):
+        return False
+    if contact_bones(scene, utils.find_armature_in_hierarchy(top_root)):
+        return True
+    others = [o for o in scene.objects if o.parent is None and o is not top_of(top_root)]
+    for other in others:
+        if contact_bones(scene, utils.find_armature_in_hierarchy(other)):
+            return False
+    raise ValueError(f"pick a Contact Bone of {top_root.name}'s rig")
+
+
+def contact_settings(scene, action):
+    """(hold, frame) for this animation: its own (2.5.42), else the scene's."""
+    if action is None:
+        return scene.ssf_contact_hold, scene.ssf_contact_frame
+    return action.ssf_contact_hold, action.ssf_contact_frame
+
+
 def contact_pivot(context, top_root, export_path):
     """Re-root the written clip at the contact bone; returns the note for the export message."""
     scene = context.scene
-    bone = scene.ssf_contact_bone
     armature = utils.find_armature_in_hierarchy(top_root)
-    if not bone or armature is None or bone not in armature.pose.bones:
+    bones = contact_bones(scene, armature)
+    if not bones:
         raise ValueError(f"pick a Contact Bone of {top_root.name}'s rig")
+    action = armature.animation_data.action if armature.animation_data else None
+    hold, frame = contact_settings(scene, action)
+    first, last = (int(round(action.frame_range[0])), int(round(action.frame_range[1]))) if action else (scene.frame_start, scene.frame_end)
+    inside = first <= frame <= last
+    if hold == 'FRAME' and not inside:
+        raise ValueError(f"its Contact Frame {frame} is outside '{action.name if action else 'the scene'}' "
+                         f"(frames {first} to {last}); set this animation's own Contact Frame")
     with open(export_path, "r", encoding="utf-8") as fh:
         gltf = json.load(fh)
     at_time = None
-    if scene.ssf_contact_hold == 'FRAME':
-        action = armature.animation_data.action if armature.animation_data else None
-        start = action.frame_range[0] if action else scene.frame_start
+    if hold == 'FRAME':
         fps = scene.render.fps / scene.render.fps_base
-        at_time = contact.time_range(gltf)[0] + (scene.ssf_contact_frame - start) / fps
-    rep = contact.reroot(gltf, clean_name(bone), at_time=at_time)
+        at_time = contact.time_range(gltf)[0] + (frame - first) / fps
+    rep = contact.reroot(gltf, tuple(clean_name(b) for b in bones), at_time=at_time)
     with open(export_path, "w", encoding="utf-8") as fh:
         json.dump(gltf, fh, separators=(",", ":"))
-    offset = role_offset(context, top_root, armature, bone, scene.ssf_contact_frame)
-    lines = [f"{os.path.basename(export_path)}: re-rooted at {rep['bone']} ({rep['mode']})."]
-    note = f" (re-rooted at {rep['bone']}, {rep['mode']}"
+    offset_frame = frame if inside else first
+    offset = role_offset(context, top_root, armature, bones, offset_frame)
+    where = f"frame {frame}" if hold == 'FRAME' else "every frame"
+    if not inside:
+        where += f"; role offset measured on frame {offset_frame}, its Contact Frame {frame} is outside it"
+    lines = [f"{os.path.basename(export_path)}: re-rooted at {rep['bone']} ({where}, {rep['mode']})."]
+    note = f" (re-rooted at {rep['bone']}, {where}"
     if offset:
         text = '"offset": {"x": %s, "y": %s, "z": %s, "heading": %s}' % (offset["x"], offset["y"], offset["z"], offset["heading"])
         lines.append("This clip's role in the scene: " + text)
@@ -624,6 +689,9 @@ def export_actor_gltf(context, top_root, export_path):
         obj.select_set(False)
 
     utils.prepare_and_select_hierarchy(top_root)
+    for obj in top_root.children_recursive:
+        if markers.is_marker(obj):
+            obj.select_set(False)   # posing and Partner targets only: never in a clip
     armature = utils.find_armature_in_hierarchy(top_root)
 
     hierarchy_objs = set()

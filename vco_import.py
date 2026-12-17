@@ -20,6 +20,8 @@ import tempfile
 import addon_utils
 import bpy
 
+from . import markers
+
 from . import rigbuild
 from . import utils
 from . import vco
@@ -220,6 +222,12 @@ def import_vco_body(context, body_key, vco_folder="", cache_root="", game_data="
         "meshes": [m.name for m in meshes],
         "unknown_groups": sorted(unknown_groups),
     }
+    # 2.5.42: markers on the skin of each nipple and both openings (front and back).
+    try:
+        info["markers"] = markers.add(context, rig)
+    except Exception as err:  # a marker must never cost the import
+        info["markers"] = []
+        info["marker_problem"] = str(err)
     _write_report(top.name, info, bone_names)
     return top, rig, meshes, info
 

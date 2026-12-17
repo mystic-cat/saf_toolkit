@@ -244,8 +244,17 @@ def point_track(gltf, bone, root_index, times, tracks):
     return out
 
 
+def mid_track(gltf, bones, root_index, times, tracks):
+    """The point halfway between the bones' heads (one bone: its head) in Root's space."""
+    if isinstance(bones, str):
+        bones = (bones,)
+    each = [point_track(gltf, b, root_index, times, tracks) for b in bones]
+    return [tuple(sum(p[k] for p in pts) / len(pts) for k in range(3)) for pts in zip(*each)]
+
+
 def reroot(gltf, bone, at_time=None):
-    """Re-root the first animation at the bone's head. Returns a report dict."""
+    """Re-root the first animation at the bone's head, or halfway between several bones' heads
+    (2.5.42: the grub's mouth is between L_Mouth1 and R_Mouth1). Returns a report dict."""
     nodes = gltf.get("nodes") or []
     anims = gltf.get("animations") or []
     if not anims:
@@ -264,9 +273,9 @@ def reroot(gltf, bone, at_time=None):
 
     times = sorted({t for tr in tracks.values() for t in tr[0]}) or [0.0]
     if at_time is None:
-        shift = [tuple(-c for c in p) for p in point_track(gltf, bone, root, times, tracks)]
+        shift = [tuple(-c for c in p) for p in mid_track(gltf, bone, root, times, tracks)]
     else:
-        p0 = point_track(gltf, bone, root, [at_time], tracks)[0]
+        p0 = mid_track(gltf, bone, root, [at_time], tracks)[0]
         shift = [tuple(-c for c in p0)] * len(times)
 
     children = nodes[root].get("children", [])
@@ -290,7 +299,7 @@ def reroot(gltf, bone, at_time=None):
     compact(gltf, cache)
     _flush(gltf, cache)
     moved = [math.sqrt(sum(c * c for c in d)) for d in shift]
-    return {"bone": bone, "mode": "every frame" if at_time is None else "at %.3f s" % at_time,
+    return {"bone": bone if isinstance(bone, str) else " and ".join(bone), "mode": "every frame" if at_time is None else "at %.3f s" % at_time,
             "children_shifted": [nodes[c].get("name", "") for c in children],
             "shift_min": min(moved), "shift_max": max(moved)}
 
