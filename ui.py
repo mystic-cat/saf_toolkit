@@ -34,6 +34,7 @@ class SSF_PT_Panel(bpy.types.Panel):
         box = layout.box()
         box.label(text="Animate", icon='ACTION')
         utils.draw_target(box, context, offer_name=True)
+        sets_bl.draw_parts(box, context)
         box.operator("scene_forge.new_animation", text="New Animation...", icon='ACTION_TWEAK')
         ik_bl.draw_ik(box, context)
 

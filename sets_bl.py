@@ -264,6 +264,98 @@ def put_back(swapped):
             rig.animation_data_clear()
 
 
+PART_NAMES = {"start": "Start", "loop": "Loop", "end": "End"}
+PART_ENUM = {"start": 'START', "loop": 'LOOP', "end": 'END'}
+
+
+def show_part(context, part):
+    """Put every actor on the set's animation for this part and the timeline on its frames.
+
+    His words (12-17): "add me a way to swap all of the dopesheets at once. Some way I can swap
+    to animating on the 'start' animation so it flips the actors and timelines to the correct
+    one." The set is the one the Set fields (or the Target's animation) name. Returns (switched
+    [(actor top name, animation name)], missing [actor top names with no animation of this part],
+    (first, last) or None). Raises ValueError when no set is named."""
+    scene = context.scene
+    key, number, _part = current_set(scene)
+    if not key:
+        raise ValueError("no set: type a Set name on SF Export (or put an animation of the set, "
+                         "e.g. seed_drain_1_start, on the Target)")
+    plan, _problems = set_actions(scene, key, number)
+    from . import track_bl
+    track_bl.adopt_actions(scene)    # links not yet stamped keep the animation shown now
+    switched, first, last = [], None, None
+    for top, rig, act, p, _actor, _vco in plan:
+        if p != part:
+            continue
+        if rig.animation_data is None:
+            rig.animation_data_create()
+        rig.animation_data.action = act
+        switched.append((top.name, act.name))
+        a, b = int(round(act.frame_range[0])), int(round(act.frame_range[1]))
+        first = a if first is None else min(first, a)
+        last = b if last is None else max(last, b)
+    have = {t for t, _a in switched}
+    missing = [top.name for top, _rig, _actor, _vco in scene_actors(scene) if top.name not in have]
+    if first is not None:
+        scene.frame_start, scene.frame_end = first, last
+        scene.frame_set(first)
+        if part in PART_ENUM:
+            scene.ssf_set_part = PART_ENUM[part]
+    try:
+        from . import track_bl
+        track_bl.sync(scene)
+    except Exception:
+        pass
+    return switched, missing, (first, last) if first is not None else None
+
+
+def shown_part(scene):
+    """The part the Target's animation is (start, loop, end), or ''."""
+    top = scene.objects.get(scene.ssf_export_target or "")
+    act = _action(utils.find_armature_in_hierarchy(top)) if top else None
+    return clipsets.parse(act.name).part if act is not None else ""
+
+
+class SSF_OT_ShowPart(bpy.types.Operator):
+    """Switch every actor to this part of the set (its animation in the Dope Sheet) and the timeline to its frames. Nothing is keyed or changed in the animations"""
+    bl_idname = "scene_forge.show_part"
+    bl_label = "Show Part"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    part: bpy.props.EnumProperty(items=[('start', "Start", ""), ('loop', "Loop", ""), ('end', "End", "")])
+
+    def execute(self, context):
+        try:
+            switched, missing, frames = show_part(context, self.part)
+        except ValueError as err:
+            self.report({'WARNING'}, str(err))
+            return {'CANCELLED'}
+        name = PART_NAMES[self.part]
+        if not switched:
+            self.report({'WARNING'}, f"No {name} animation in this set yet (name it like <set>_<n>_{self.part}).")
+            return {'CANCELLED'}
+        text = f"{name}: " + ", ".join(f"{utils.actor_label(context.scene.objects[t])} on {a}" for t, a in switched)
+        text += f"; frames {frames[0]} to {frames[1]}"
+        if missing:
+            text += f". No {name} for " + ", ".join(utils.actor_label(context.scene.objects[t]) for t in missing) + \
+                " (left as it was)"
+        self.report({'WARNING'} if missing else {'INFO'}, text)
+        return {'FINISHED'}
+
+
+def draw_parts(layout, context):
+    """Start / Loop / End buttons: every actor at once (SF Model > Animate)."""
+    scene = context.scene
+    key, number, _p = current_set(scene)
+    row = layout.row(align=True)
+    row.label(text="Part:" if not key else f"{key}_{number}:")
+    now = shown_part(scene)
+    for part in ("start", "loop", "end"):
+        op = row.operator("scene_forge.show_part", text=PART_NAMES[part], depress=(now == part))
+        op.part = part
+
+
 class SSF_OT_SaveExportSet(bpy.types.Operator):
     """Write every animation of the set in this file, for every actor (Start, Loop and End, named by the set rule), then save this file as the set's source (or, with 'Save a copy', a copy in the source folder)"""
     bl_idname = "scene_forge.save_export_set"
@@ -638,7 +730,7 @@ class SSF_OT_LinkSource(bpy.types.Operator):
 
 
 classes = (SSF_OT_SaveExportSet, SSF_OT_FillSetFromAnimation, SSF_OT_NextSetNumber, SSF_OT_PickSet,
-           SSF_OT_OpenSource, SSF_OT_LinkSource)
+           SSF_OT_OpenSource, SSF_OT_LinkSource, SSF_OT_ShowPart)
 
 
 def register_props():
