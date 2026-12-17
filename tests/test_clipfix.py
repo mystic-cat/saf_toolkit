@@ -301,6 +301,14 @@ class DropControlNodesTest(unittest.TestCase):
         problems, _w = clipfix.check_gltf(self.gltf())
         self.assertTrue(any("IK control bones" in p for p in problems), problems)
 
+    def test_check_refuses_a_leaked_marker(self):
+        # 2.5.43 backstop: a contact marker that slipped into a clip fails the check.
+        g = self.gltf()
+        g["nodes"].append({"name": "L_Nipple_Marker"})
+        problems, _w = clipfix.check_gltf(g)
+        self.assertTrue(any("contact markers" in p for p in problems), problems)
+        self.assertFalse(any("contact markers" in p for p in clipfix.check_gltf(self.gltf())[0]))
+
 
 if __name__ == "__main__":
     unittest.main()

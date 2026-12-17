@@ -20,6 +20,9 @@ TMP_PREFIXES = ("SSF_TMP_", "SAF_TMP_")
 
 # IK Legs and Arms' control bones (ikrig.CONTROL_PREFIX): never in a clip.
 CONTROL_PREFIXES = ("SSF_IK_",)
+# Scene Forge's contact markers on her skin (markers.NAMES, 2.5.42): never in a clip. The export
+# leaves them unselected; the clip check refuses a clip that still carries one (2.5.43 backstop).
+MARKER_NODES = ("L_Nipple_Marker", "R_Nipple_Marker", "Front_Opening_Marker", "Back_Opening_Marker")
 
 
 class ClipError(Exception):
@@ -335,6 +338,9 @@ def check_gltf(gltf, temp_prefixes=TMP_PREFIXES, allow_physics=False):
             problems.append("the export root '%s' has a scale" % name)
         if "matrix" in node:
             problems.append("the export root '%s' has a matrix" % name)
+    marks = [n.get("name", "") for n in nodes if n.get("name", "") in MARKER_NODES]
+    if marks:
+        problems.append("contact markers are in the clip (%s); they are posing aids only" % ", ".join(marks))
     controls = [n.get("name", "") for n in nodes if n.get("name", "").startswith(CONTROL_PREFIXES)]
     if controls:
         problems.append("IK control bones are in the clip (%s)" % ", ".join(controls[:4]))

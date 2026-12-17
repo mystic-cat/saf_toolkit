@@ -2010,6 +2010,8 @@ class baked_for_export:
             pbone.rotation_mode = 'QUATERNION'
         self.copy = copy
         mute(armature, True, body=True)
+        from . import track_bl
+        self.tracks = track_bl.muted_for_bake(armature, names).__enter__()   # 2.5.43: baked in already
         armature.animation_data.action = copy
         scene.frame_set(self.cur[0], subframe=self.cur[1])
         from . import bodyrig
@@ -2027,5 +2029,6 @@ class baked_for_export:
         for name, mode in self.modes.items():
             armature.pose.bones[name].rotation_mode = mode
         mute(armature, False, body=True)
+        self.tracks.__exit__()
         self.context.scene.frame_set(self.cur[0], subframe=self.cur[1])
         return False

@@ -183,7 +183,21 @@ The offset is in her frame: x to her right, y in front of her, z up, metres; hea
 - **Clips:** markers are never in a clip.
 - **Morphs:** the game's breast and belly morphs (milk, pregnancy) are not in Blender, so no marker can follow them. Pose the latch at the fullest shape the scene is used with.
 
-### New Animation
+### Bone Track (2.5.43)
+**SF Poses > Game Poses > Bone Track** tells a bone on any rig to track a point.
+
+1. Pick the **Rig** and its **Bone**. For the grub that is usually its head handle `SSF_IK_Head`; for her hands, `SSF_IK_L_Hand` / `SSF_IK_R_Hand`.
+2. Pick the **Point**: a marker on her skin (`L_Nipple_Marker`), or another rig, then its **Point Bone** (the grub's `C_Head`).
+3. Pick **How**:
+   - **Follow** (the usual one): the bone keeps the pose it shows now and moves with the point from here on, as if held by it. Pose it as before; your moves sit on top of the hold.
+   - **Stick:** the bone's head goes onto the point.
+   - **Aim:** the bone points at the point.
+4. **Link.**
+
+- **Nothing is keyed and no key changes.** The tool only sets the link.
+- **Removing it:** each link is listed under the button with an **X**. One click takes it off, and the bone shows its own keys again.
+- **Clips:** a clip shows what the link shows. With the IK on, the IK bake writes it; without, the export samples it.
+
 
 **New Animation...** (Model Importer box, above Load Game Pose) starts a new animation on the Target's rig without losing the one it had:
 
