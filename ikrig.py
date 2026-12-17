@@ -2095,54 +2095,92 @@ class baked_for_export:
 
     def _put_back(self, failed):
         """Undo the bake, whatever stage it reached. failed: the bake itself failed, so the
-        handle keys it added are taken back too (after a finished export they stay)."""
+        handle keys it added are taken back too. Otherwise the copy of the animation as it was
+        is held until settle() says whether the clip was written (2.5.50).
+        2.5.50: every step runs even when one fails; the first error is raised at the end."""
         armature, scene = self.armature, self.context.scene
-        if armature.animation_data is not None:
-            armature.animation_data.action = self.action
-        if self.copy is not None:
-            bpy.data.actions.remove(self.copy)
-            self.copy = None
-        self.action.name = self.name
-        if self.backup is not None:
-            if failed:
-                self.action.user_remap(self.backup)
-                bpy.data.actions.remove(self.action)
-                self.action = self.backup
-                self.action.name = self.name
-                if armature.animation_data is not None:
-                    armature.animation_data.action = self.action
-            else:
-                bpy.data.actions.remove(self.backup)
-            self.backup = None
-        for name, mode in self.modes.items():
-            armature.pose.bones[name].rotation_mode = mode
-        if self.tracks is not None:
-            self.tracks.__exit__()
-            self.tracks = None
-        for p in armature.pose.bones:
-            for i, c in enumerate(p.constraints):
-                was = self.mutes.get((p.name, i))
-                if was is not None and c.mute != was:
-                    c.mute = was
-        for name, m in self.basis.items():
-            pb = armature.pose.bones.get(name)
-            if pb is not None:
-                pb.matrix_basis = m
-        scene.frame_set(self.cur[0], subframe=self.cur[1])
+        errors = []
 
-    def __exit__(self, *_exc):
+        def step(fn):
+            try:
+                _stage("put_" + fn.__name__)
+                fn()
+            except BaseException as err:   # noqa: BLE001 - collected, raised after the rest ran
+                errors.append(err)
+
+        def action():
+            if armature.animation_data is not None:
+                armature.animation_data.action = self.action
+
+        def copy():
+            if self.copy is not None:
+                bpy.data.actions.remove(self.copy)
+                self.copy = None
+
+        def name():
+            self.action.name = self.name
+
+        def backup():
+            if failed:
+                self.settle(False)
+
+        def modes():
+            for n, mode in self.modes.items():
+                armature.pose.bones[n].rotation_mode = mode
+
+        def tracks():
+            if self.tracks is not None:
+                t, self.tracks = self.tracks, None
+                t.__exit__()
+
+        def mutes():
+            for p in armature.pose.bones:
+                for i, c in enumerate(p.constraints):
+                    was = self.mutes.get((p.name, i))
+                    if was is not None and c.mute != was:
+                        c.mute = was
+
+        def pose():
+            for n, m in self.basis.items():
+                pb = armature.pose.bones.get(n)
+                if pb is not None:
+                    pb.matrix_basis = m
+
+        def frame():
+            scene.frame_set(self.cur[0], subframe=self.cur[1])
+
+        for fn in (action, copy, name, backup, modes, tracks, mutes, pose, frame):
+            step(fn)
+        if errors:
+            raise errors[0]
+
+    def settle(self, written):
+        """After the clip: written, the handle keys the bake added stay and the held copy goes;
+        not written (export or clip check failed), the animation is put back as it was."""
+        if not self.active or getattr(self, "backup", None) is None:
+            return
+        armature = self.armature
+        if written:
+            bpy.data.actions.remove(self.backup)
+        else:
+            self.action.user_remap(self.backup)
+            bpy.data.actions.remove(self.action)
+            self.action = self.backup
+            self.action.name = self.name
+            if armature.animation_data is not None and armature.animation_data.action is not self.action:
+                armature.animation_data.action = self.action
+            # The pose shown was evaluated from the keyed copy: back to the pose from before
+            # the bake, then the frame from his own animation.
+            for n, m in self.basis.items():
+                pb = armature.pose.bones.get(n)
+                if pb is not None:
+                    pb.matrix_basis = m
+            self.context.scene.frame_set(self.cur[0], subframe=self.cur[1])
+        self.backup = None
+
+    def __exit__(self, exc_type, *_exc):
         _quiet[0] -= 1
         if not self.active:
             return False
-        self._put_back(failed=False)
-        return False
-        armature = self.armature
-        armature.animation_data.action = self.action
-        bpy.data.actions.remove(self.copy)
-        self.action.name = self.name
-        for name, mode in self.modes.items():
-            armature.pose.bones[name].rotation_mode = mode
-        mute(armature, False, body=True)
-        self.tracks.__exit__()
-        self.context.scene.frame_set(self.cur[0], subframe=self.cur[1])
+        self._put_back(failed=exc_type is not None)
         return False

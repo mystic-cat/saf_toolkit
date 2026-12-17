@@ -165,6 +165,18 @@ def main():
           sorted(a["prop"] for a in acts if a["type"] == "osf.prop.destroy" and a.get("at") == "exit") == ["pump", "pump2"])
     check("Scene Builder: the chair is never written", not any("chair" in a["prop"] for a in acts))
     check("Scene Builder: no problems from the props", not [p for p in problems if "prop" in p.lower()], problems)
+    # 2.5.50 (review): a prop without a form is a problem, so the scene is not written.
+    p2[pb.FORM_KEY] = ""
+    _o, _n, problems2 = addon.scene_bl.gather(ctx)
+    check("a prop with no Form: the Scene Builder refuses (a problem naming it)",
+          any("pump2" in p and "Form" in p for p in problems2), problems2)
+    p2[pb.FORM_KEY] = "not a form"
+    check("a Form that is not Plugin.esm|0xHEX: refused", any("pump2" in p for p in addon.scene_bl.gather(ctx)[2]))
+    p2[pb.FORM_KEY] = "FertilityFramework.esm|0x0000097C"
+    _o, _n, problems3 = addon.scene_bl.gather(ctx)
+    check("FF's own pump form is taken", not [p for p in problems3 if "prop" in p.lower()]
+          and next(a for a in _o["action"] if a.get("prop") == "pump2" and a["type"] == "osf.prop.attach")["source"]
+          == {"form": "FertilityFramework.esm|0x0000097C"}, problems3)
     scene.ssf_scene_write_props = False
     check("Write props off: no prop action", not addon.scene_bl.gather(ctx)[0].get("action"))
     scene.ssf_scene_write_props = True

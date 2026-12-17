@@ -362,6 +362,7 @@ def write_clip(context, top_root, export_dir, stem):
     if had:
         os.replace(export_path, kept)
     done = False
+    baked = None
     try:
         with ikrig.baked_for_export(context, armature, TMP_PREFIX) as baked:
             result = export_actor_gltf(context, top_root, export_path)
@@ -374,6 +375,8 @@ def write_clip(context, top_root, export_dir, stem):
                                f"({'the clip from before is kept' if had else 'no file left'}): {err}")
         done = True
     finally:
+        if baked is not None:
+            baked.settle(done)    # 2.5.50: a clip not written takes back the handle keys
         if done:
             if had:
                 os.remove(kept)

@@ -19,6 +19,7 @@ her on, as a reference.
 """
 import math
 import os
+import re
 
 import bpy
 from mathutils import Matrix, Vector
@@ -99,7 +100,13 @@ def unpack(nif, cache_root, game_data=""):
         name = "meshes/" + name
     if not name.endswith(".nif"):
         raise PropProblem(f"'{nif}' is not a .nif")
-    cache_dir = os.path.join(cache_root, "props")
+    # 2.5.50 (review): keyed on the archives' names, sizes and dates, so a game update reads anew.
+    import hashlib
+    h = hashlib.sha1()
+    for a in sorted(paths):
+        st = os.stat(a)
+        h.update(f"{os.path.basename(a)}|{st.st_size}|{int(st.st_mtime)}".encode())
+    cache_dir = os.path.join(cache_root, f"props-{h.hexdigest()[:12]}")
 
     def get(n):
         out = os.path.join(cache_dir, *n.split("/"))
@@ -297,9 +304,14 @@ def role_for(rig, roles):
 RACE_STAMPS = {"xenogrub": ("xenogrub", "larvaa"), "heatleech": ("heatleech",)}
 
 
+FORM_RE = re.compile(r"^[^|]+\.(esm|esp|esl)\|0x[0-9a-fA-F]{1,8}$", re.IGNORECASE)
+
+
 def scene_props(scene, roles):
-    """([(prop id, role, entry)], notes) for every prop carried by a bone (references never)."""
-    out, notes = [], []
+    """([(prop id, role, entry)], notes, problems) for every prop carried by a bone (references
+    never). A prop without a usable Form is a problem: OSF refuses an empty source form, which
+    could fail the whole pack file (2.5.50, review)."""
+    out, notes, problems = [], [], []
     for root in props_in(scene):
         if root.get(ROLE_KEY) == 'REFERENCE':
             continue
@@ -311,10 +323,17 @@ def scene_props(scene, roles):
         role = role_for(rig, roles)
         if not role and len(roles) > 1:
             notes.append(f"prop '{pid}': no single role has {utils.actor_label(_top(rig))}'s race; it goes on the first role")
-        if not root.get(FORM_KEY):
-            notes.append(f"prop '{pid}' has no Form: set it on SF Attach > 5. Props")
+        form = str(root.get(FORM_KEY, "")).strip()
+        if not form:
+            problems.append(f"prop '{pid}' has no Form: type its item's form on SF Attach > 5. Props "
+                            f"(Plugin.esm|0xHEX; the pump's is {PRESETS['PUMP'][4]})")
+            continue
+        if not FORM_RE.match(form):
+            problems.append(f"prop '{pid}': Form '{form}' is not Plugin.esm|0xHEX")
+            continue
+        entry["source"] = {"form": form}
         out.append((pid, role, entry))
-    return out, notes
+    return out, notes, problems
 
 
 # --------------------------------------------------------------------------------------------

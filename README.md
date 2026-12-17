@@ -330,7 +330,7 @@ Remove, then Add, works too.
 
 **Remove IK Legs and Arms** takes everything off. The legs and arms are keyed as plain bone turns on every keyed frame, so those frames look as they did; the message gives the largest in-between difference. No handle, helper bone or constraint is left.
 
-**Export OSF Clip** works with the handles on. For the export only, it plays a copy of your action with the pose the viewport shows written as plain keys on every frame. The handles and helper bones never reach the clip, and your action, handles and constraints are put back as they were. The test proves the clip's bones match the viewport to 0.002 mm.
+**Export OSF Clip** works with the handles on. For the export only, it plays a copy of your action with the pose the viewport shows written as plain keys on every frame. The handles and helper bones never reach the clip, and your action, handles and constraints are put back as they were. The test proves the clip's bones match the viewport to 0.002 mm. If the export or the clip check fails, everything is put back, including the handle keys the export added to an animation that had none (2.5.50); each step of putting back runs even if another fails.
 
 Order: Switch Rig to VCO, Load Game Pose, takes and New Animation (from the rest or a game pose) come first. With the handles on, those tools refuse and say to remove the handles first. New Animation from the current pose works with them on. An SFF Body template rig has no COM bone; it is refused with the way round it (Switch Rig to VCO).
 

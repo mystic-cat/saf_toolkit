@@ -170,7 +170,13 @@ def main():
     check("renamed: the link follows its animation and stays on",
           nip.get(tr.ACTION_PROP) == "nurse_loop_renamed" and con.influence == 1.0, (nip.get(tr.ACTION_PROP), con.influence))
     check("renamed: no warning", tr.missing_action(nip) == "")
+    # Review question: does the pointer count as a user of the animation? (Reported, not judged.)
+    users_with = loop.users
+    ref = nip[tr.ACTION_REF]
     del nip[tr.ACTION_REF]
+    users_without = loop.users
+    print(f"INFO action users with the link's pointer {users_with}, without {users_without}")
+    sys.stdout.flush()
     nip[tr.ACTION_PROP] = "an_animation_deleted"
     tr._on_update(scene)
     check("an animation no longer in the file: the link warns and is off",

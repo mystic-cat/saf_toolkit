@@ -178,6 +178,71 @@ def main():
               not os.path.exists(os.path.join(out, f"fail_{stage}.gltf")) and not differ(before, snapshot(scene, rigs)),
               differ(before, snapshot(scene, rigs)) or "same")
 
+    # 2.5.50: with no handle keys, a failure AFTER the bake (the export, the clip check) takes back
+    # the handle keys the bake added; a clip written for real keeps them.
+    ops = addon.operators
+    scene.ssf_export_target = top_of(her).name
+
+    def bare_copy(tag):
+        a = src.copy()
+        a.name = "xenogrub_nurse_1_bare_" + tag
+        for fc in list(a.fcurves):
+            if fc.data_path.startswith('pose.bones["SSF_IK_'):
+                a.fcurves.remove(fc)
+        her.animation_data.action = a
+        scene.frame_set(97)
+        return a.name
+
+    def no_tmp():
+        return not [a.name for a in bpy.data.actions if a.name.startswith(ops.TMP_PREFIX)]
+
+    real_export, real_finish = ops.export_actor_gltf, ops.finish_clip
+    for label, patch in (("the export", "export"), ("the clip check", "finish")):
+        name = bare_copy(patch)
+        before = snapshot(scene, rigs)
+        if patch == "export":
+            ops.export_actor_gltf = lambda *a, **k: "forced export failure (test)"
+        else:
+            def bad_finish(*a, **k):
+                raise ops.ClipNotReady("forced clip check failure (test)")
+            ops.finish_clip = bad_finish
+        try:
+            ops.write_clip(ctx, top_of(her), out, f"fail_after_{patch}")
+            check(f"no handle keys, {label} fails: reported", False)
+        except ops.ClipNotReady as err:
+            check(f"no handle keys, {label} fails: reported", "forced" in str(err), err)
+        finally:
+            ops.export_actor_gltf, ops.finish_clip = real_export, real_finish
+        act = her.animation_data.action
+        check(f"no handle keys, {label} fails: the keys the bake added are taken back, nothing left over",
+              act.name == name and not ik.has_handle_keys(act) and no_tmp() and not differ(before, snapshot(scene, rigs)),
+              differ(before, snapshot(scene, rigs)) or [a.name for a in bpy.data.actions if a.name.startswith(ops.TMP_PREFIX)])
+    name = bare_copy("ok")
+    ops.write_clip(ctx, top_of(her), out, "ok_bare")
+    act = her.animation_data.action
+    check("no handle keys, clip written: the keyed handles stay (as before), nothing left over",
+          act.name == name and ik.has_handle_keys(act) and no_tmp())
+
+    # A put-back step that fails does not stop the others; its error still comes out.
+    her.animation_data.action = src
+    scene.frame_set(97)
+    src_name = src.name
+    mutes = {(p.name, c.name): c.mute for p in her.pose.bones for c in p.constraints}
+    ik.FAIL_AT[0] = "put_modes"
+    raised = False
+    try:
+        with ik.baked_for_export(ctx, her, ops.TMP_PREFIX):
+            pass
+    except RuntimeError as err:
+        raised = "forced" in str(err)
+    finally:
+        ik.FAIL_AT[0] = None
+    check("a put-back step fails: its error comes out", raised)
+    check("a put-back step fails: the steps after it still ran (action, no copy, mutes, frame)",
+          her.animation_data.action is src and src.name == src_name and no_tmp()
+          and mutes == {(p.name, c.name): c.mute for p in her.pose.bones for c in p.constraints}
+          and scene.frame_current == 97, (her.animation_data.action.name, scene.frame_current))
+
     # And a clip written for real still works and still leaves the scene as it was.
     for rig in rigs:
         before = snapshot(scene, rigs)

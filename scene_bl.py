@@ -360,7 +360,8 @@ def gather(context):
     if scene.ssf_scene_write_props:
         from . import props_bl
         role_races = [(item.name.strip(), race_name(item)) for item in sd.roles]
-        props, prop_notes = props_bl.scene_props(scene, role_races)
+        props, prop_notes, prop_problems = props_bl.scene_props(scene, role_races)
+        problems.extend(prop_problems)
         if props:
             scenepack.apply_props(out, props)
             notes.append("props: " + ", ".join(f"{pid} on {e['attachmentNode']}" + (f" ({r})" if r else "")
