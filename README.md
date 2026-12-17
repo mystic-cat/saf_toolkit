@@ -191,6 +191,7 @@ The offset is in her frame: x to her right, y in front of her, z up, metres; hea
 2. Pick the **Point**: a marker on her skin (`L_Nipple_Marker`), or another rig, then its **Point Bone** (the grub's `C_Head`).
 3. Pick **How**:
    - **Follow** (the usual one): the bone keeps the pose it shows now and moves with the point from here on, as if held by it. Pose it as before; your moves sit on top of the hold.
+   - **Move only (2.5.46):** the bone goes as far as the point goes, and does not turn with it. Its own keys (and its parent's) play on top, so you can still key and pull it. A bone that hangs off another (the grub's head on its body) keeps its distance to the point whatever its parent does. With Move only you can also pick an **And Point Bone**: the point is then halfway between the two (the grub's `L_Mouth1` and `R_Mouth1`).
    - **Stick:** the bone's head goes onto the point.
    - **Aim:** the bone points at the point.
 4. **Link.**
@@ -198,6 +199,8 @@ The offset is in her frame: x to her right, y in front of her, z up, metres; hea
 - **Nothing is keyed and no key changes.** The tool only sets the link.
 - **Removing it:** each link is listed under the button with an **X**. One click takes it off, and the bone shows its own keys again.
 - **Clips:** a clip shows what the link shows. With the IK on, the IK bake writes it; without, the export samples it.
+- **Physics bones (2.5.46):** a clip leaves the `TF_` physics bones out so the game's physics moves them. A physics bone you link (her `TF_Nipple_L` pulled by the grub's mouth) goes into the clip, with the `TF_` bone it hangs from (`TF_Breast_Lower_L`); in that animation the game's physics does not move those two. Every other `TF_` bone stays out. With nothing linked, clips are as before. "Keep physics bones" is not needed for this.
+- **Example, his grub (2.5.46):** SF Attach > 3. Bone Track. Rig `Xenogrub Rig`, Bone `SSF_IK_Body`, Point `HumanFemale VCO`, Point Bone `L_Wrist`, How **Move only**, Link: the grub's body goes with her hand (and her breathing). Then Rig `HumanFemale VCO`, Bone `TF_Nipple_L`, Point `Xenogrub Rig`, Point Bone `L_Mouth1`, And Point Bone `R_Mouth1`, How **Move only**, Link: pull the grub's head and her nipple comes along.
 - **Following a marker:** Follow to a marker on her skin holds the bone that carries that skin (`TF_Nipple_L` for `L_Nipple_Marker`). It is the same move, without a loop through her body mesh that Blender cannot order when her hands also hold the grub (2.5.44).
 - **Without the add-on:** links are ordinary Blender constraints named "SSF Track". They keep acting even with Scene Forge removed or switched off. To be rid of one then, delete the "SSF Track" constraint in the bone's Bone Constraints tab.
 

@@ -397,12 +397,16 @@ def finish_clip(context, top_root, export_path):
     sized = abs(size - 1.0) > 1e-4
     keep_physics = bool(getattr(scene, "ssf_clip_keep_physics", False))
     out = left_out_bones(top_root, keep_physics)
+    # 2.5.46: a physics bone a Bone Track link moves (her nipple pulled by the grub's mouth) is
+    # kept in the clip on its own, with its TF_ parents; the other physics bones stay out.
+    held = {clean_name(n) for n in ikrig.linked_physics(utils.find_armature_in_hierarchy(top_root))}
+    out["physics"] -= held
     try:
         report = clipfix.fix_gltf_file(export_path, keyed_names=keyed_bone_names(top_root),
                                        prefer=own_action_name(top_root), drop_prefix=clipfix.TMP_PREFIXES,
                                        strip_scale=sized, drop_node_prefixes=clipfix.CONTROL_PREFIXES + (
                                            () if keep_physics else (clipfix.PHYSICS_PREFIX,) + clipfix.GAME_DRIVEN_NODES),
-                                       leave_out=set().union(*out.values()))
+                                       leave_out=set().union(*out.values()), keep_nodes=held)
     except clipfix.ClipError as err:
         raise ClipNotReady(str(err))
     note = ""
@@ -414,7 +418,7 @@ def finish_clip(context, top_root, export_path):
                 note += f" (not re-rooted: {top_root.name} is the anchor; the contact point is on the other actor)"
         except (contact.ContactError, ValueError) as err:
             raise ClipNotReady(f"the contact-point pivot failed: {err}")
-    problems, warnings = clipfix.check_file(export_path, allow_physics=keep_physics)
+    problems, warnings = clipfix.check_file(export_path, allow_physics=keep_physics, linked_physics=held)
     if problems:
         raise ClipNotReady("; ".join(problems))
     gone = [n for n in report.get("dropped_nodes", []) if not n.startswith(clipfix.CONTROL_PREFIXES)]
@@ -680,6 +684,8 @@ def keyed_bone_names(top_root):
             path = fc.data_path
             if path.startswith('pose.bones["'):
                 names.add(clean_name(path.split('"')[1]))
+        # 2.5.46: a bone moved only by its Bone Track link (baked into the clip) counts as keyed.
+        names.update(clean_name(n) for n in ikrig._linked_bones(obj))
     return names
 
 

@@ -309,6 +309,36 @@ class DropControlNodesTest(unittest.TestCase):
         self.assertTrue(any("contact markers" in p for p in problems), problems)
         self.assertFalse(any("contact markers" in p for p in clipfix.check_gltf(self.gltf())[0]))
 
+    def test_linked_physics_bone_kept_alone(self):
+        # 2.5.46: a physics bone held by a Bone Track link (and its TF_ parent) stays; the other
+        # TF_ bones go, as before; with nothing linked every TF_ bone goes.
+        def tree():
+            return {"nodes": [{"name": "L_Pecs", "children": [1, 3]},
+                              {"name": "TF_Breast_Lower_L", "children": [2]},
+                              {"name": "TF_Nipple_L"},
+                              {"name": "TF_Breast_Upper_L", "children": [4]},
+                              {"name": "TF_Breast_Tip_Upper_L"}],
+                    "scenes": [{"nodes": [0]}], "animations": []}
+        g = tree()
+        gone = clipfix.drop_nodes(g, ("TF_",), keep={"TF_Breast_Lower_L", "TF_Nipple_L"})
+        self.assertEqual(sorted(gone), ["TF_Breast_Tip_Upper_L", "TF_Breast_Upper_L"])
+        self.assertEqual([n["name"] for n in g["nodes"]], ["L_Pecs", "TF_Breast_Lower_L", "TF_Nipple_L"])
+        self.assertEqual(g["nodes"][1]["children"], [2])
+        g = tree()
+        clipfix.drop_nodes(g, ("TF_",))
+        self.assertEqual([n["name"] for n in g["nodes"]], ["L_Pecs"])
+
+    def test_check_allows_only_linked_physics(self):
+        g = self.gltf()
+        g["nodes"] += [{"name": "TF_Nipple_L"}, {"name": "TF_Breast_Upper_L"}]
+        problems, warnings = clipfix.check_gltf(g, linked_physics={"TF_Nipple_L"})
+        self.assertTrue(any("TF_Breast_Upper_L" in p for p in problems), problems)
+        self.assertFalse(any("TF_Nipple_L" in p for p in problems), problems)
+        self.assertTrue(any("TF_Nipple_L" in w and "on purpose" in w for w in warnings), warnings)
+        g["nodes"].pop()
+        problems, _w = clipfix.check_gltf(g, linked_physics={"TF_Nipple_L"})
+        self.assertFalse(any("physics" in p for p in problems), problems)
+
 
 if __name__ == "__main__":
     unittest.main()

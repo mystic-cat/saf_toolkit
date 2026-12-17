@@ -1929,6 +1929,32 @@ def forget_body_keys(*_args):
     _body_keys.clear()
 
 
+def _linked_bones(armature):
+    """Game bones with a Bone Track link (not the IK handles: the IK bake carries those), and
+    the physics (TF_) bones above a linked physics bone: a clip that keeps TF_Nipple_L must keep
+    TF_Breast_Lower_L, its parent, as posed (2.5.46). Parents first."""
+    from . import track_bl
+    linked = [pb for pb in armature.pose.bones
+              if not is_control(pb.name) and any(c.name == track_bl.TRACK for c in pb.constraints)]
+    out = []
+    for pb in linked:
+        chain = [pb.name]
+        if pb.name.startswith("TF_"):
+            p = pb.parent
+            while p is not None and p.name.startswith("TF_"):
+                chain.insert(0, p.name)
+                p = p.parent
+        for n in chain:
+            if n not in out:
+                out.append(n)
+    return out
+
+
+def linked_physics(armature):
+    """The TF_ bones a clip of this rig keeps on purpose: the linked ones and their TF_ parents."""
+    return [n for n in _linked_bones(armature) if n.startswith("TF_")] if armature is not None else []
+
+
 # Tests only (2.5.45): the name of a bake stage to fail at ("key_partial", "key", "sample", "copy", "curves",
 # "modes", "mute", "swap"), to prove every way out puts the scene back.
 FAIL_AT = [None]
@@ -1946,7 +1972,12 @@ class baked_for_export:
 
     def __init__(self, context, armature, tmp_prefix):
         self.context, self.armature, self.tmp = context, armature, tmp_prefix
-        self.active = has_controls(armature) and _action(armature) is not None
+        self.ik = has_controls(armature)
+        # 2.5.46: a rig with Bone Track links is baked too: a bone moved only by its link (her
+        # TF_Nipple_L pulled by the grub's mouth) has no keys, and the glTF export writes only
+        # keyed bones.
+        self.linked = _linked_bones(armature)
+        self.active = (self.ik or bool(self.linked)) and _action(armature) is not None
         self.note = ""
         self.modes = {}
 
@@ -1982,7 +2013,7 @@ class baked_for_export:
     def _bake(self):
         context, armature = self.context, self.armature
         scene = context.scene
-        if not has_handle_keys(self.action) and keyed_frames(self.action):
+        if self.ik and not has_handle_keys(self.action) and keyed_frames(self.action):
             # An animation that never had the handles keyed (made before IK was on, or brought
             # in from another file): key them from its own poses so it shows its keys, not the
             # handles where another animation left them. Kept after the export; a copy of the
@@ -1995,7 +2026,7 @@ class baked_for_export:
         _stage("key")
         start, end = self.action.frame_range
         frames = list(range(int(math.floor(start)), int(math.ceil(end)) + 1))
-        names = chain_bones(armature)
+        names = list(dict.fromkeys((list(chain_bones(armature)) if self.ik else []) + self.linked))
         baked = {}
         for f in frames:
             scene.frame_set(f)
@@ -2051,7 +2082,12 @@ class baked_for_export:
         scene.frame_set(self.cur[0], subframe=self.cur[1])
         _stage("swap")
         from . import bodyrig
-        self.note += f" ({'IK Body Curve' if bodyrig.is_body(armature) else 'IK Legs and Arms'} baked into plain keys on {len(frames)} frames for the clip; the .blend keeps the controls)"
+        what = []
+        if self.ik:
+            what.append('IK Body Curve' if bodyrig.is_body(armature) else 'IK Legs and Arms')
+        if self.linked:
+            what.append(f"Bone Track on {', '.join(self.linked[:3])}{'...' if len(self.linked) > 3 else ''}")
+        self.note += f" ({' and '.join(what)} baked into plain keys on {len(frames)} frames for the clip; the .blend keeps the controls)"
 
     def _put_back(self, failed):
         """Undo the bake, whatever stage it reached. failed: the bake itself failed, so the

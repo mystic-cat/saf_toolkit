@@ -24,6 +24,9 @@ from . import utils
 TRACK = "SSF Track"
 MODES = [
     ('FOLLOW', "Follow: keeps its distance", "Keeps the pose and distance it shows now and moves with the point from here on, as if held by it"),
+    ('MOVE', "Move only: goes along, doesn't turn",
+     "Goes where the point goes without turning with it; your own keys play on top. A bone that hangs off "
+     "another (the grub's head on its body) keeps its distance to the point whatever its parent does"),
     ('STICK', "Stick: sits on the point", "Puts the bone's head on the point"),
     ('AIM', "Aim: points at it", "Points the bone at the point"),
 ]
@@ -47,6 +50,8 @@ def describe(con, pb=None):
     if con.target is None:
         return "nothing"
     text = con.target.name + (f" / {con.subtarget}" if getattr(con, "subtarget", "") else "")
+    if pb is not None and pb.get(POINT_PROP):
+        text = pb[POINT_PROP]
     if pb is not None and pb.get(MARKER_PROP):
         text = f"{pb[MARKER_PROP]} ({text})"
     return text
@@ -61,7 +66,7 @@ def target_matrix(context, obj, bone):
     return obj.evaluated_get(depsgraph).matrix_world.copy()
 
 
-def link(context, rig, bone, target, target_bone="", mode='FOLLOW'):
+def link(context, rig, bone, target, target_bone="", mode='FOLLOW', target_bone2=""):
     """Make (or remake) the bone's link; returns the constraint. Raises ValueError."""
     if rig is None or rig.type != 'ARMATURE' or bone not in rig.pose.bones:
         raise ValueError("pick a rig and one of its bones")
@@ -74,10 +79,17 @@ def link(context, rig, bone, target, target_bone="", mode='FOLLOW'):
             raise ValueError("a bone cannot track itself")
     else:
         target_bone = ""
+    if target_bone2 == target_bone:
+        target_bone2 = ""
+    if target_bone2:
+        if target.type != 'ARMATURE' or target_bone2 not in target.pose.bones:
+            raise ValueError(f"'{target_bone2}' is not a bone of {target.name}")
+        if mode != 'MOVE':
+            raise ValueError("And Point Bone (halfway between two bones) works with Move only")
     pb = rig.pose.bones[bone]
     unlink(rig, bone)
     marker_name = ""
-    if mode == 'FOLLOW':
+    if mode in ('FOLLOW', 'MOVE'):
         carried = skin_bone(target)
         if carried is not None:
             # A marker rides her skin, which her whole pose moves: following it from a bone her
@@ -86,6 +98,12 @@ def link(context, rig, bone, target, target_bone="", mode='FOLLOW'):
             # that skin instead, the same move without the loop (2.5.44).
             marker_name, target, target_bone = target.name, carried[0], carried[1]
     context.view_layer.update()
+    if mode == 'MOVE':
+        con = _move_only(context, rig, pb, target, target_bone, target_bone2)
+        if marker_name:
+            pb[MARKER_PROP] = marker_name
+        context.view_layer.update()
+        return con
     con = pb.constraints.new(KIND[mode])
     con.name = TRACK
     con.target = target
@@ -107,6 +125,82 @@ def link(context, rig, bone, target, target_bone="", mode='FOLLOW'):
 
 
 MARKER_PROP = "ssf_track_marker"
+PIVOT_KEY = "ssf_track_pivot"     # on the pivot empty (True), and on the bone (the pivot's name)
+POINT_PROP = "ssf_track_point"    # on the bone: what the pivot follows, for the list
+
+
+def _world_loc(context, obj, bone):
+    return target_matrix(context, obj, bone).translation.copy()
+
+
+def _move_only(context, rig, pb, target, target_bone, target_bone2=""):
+    """Move only (2.5.46). His words (12-17): "It's body would track the hands, the head tracks
+    the nipple" and "everything is overwritten instead of just it's body location".
+
+    The bone goes as far as the point has gone since now, and nothing turns: its own pose and
+    keys (and its parent's) play as before, plus that move. A bone that hangs off another also
+    takes back its parent's move since now, so the grub's head keeps its distance to her nipple
+    while its body goes with her hand.
+    A hidden pivot empty adds it up: it sits at (point now - point then) [- (parent now - parent
+    then)], and the bone adds the pivot's place to its own (Copy Location, offset, world).
+    """
+    piv = bpy.data.objects.new(f"SSF_Pivot {rig.name} {pb.name}", None)
+    piv.empty_display_size = 0.01
+    piv.hide_render = True
+    piv[PIVOT_KEY] = True
+    context.scene.collection.objects.link(piv)
+    base = -_world_loc(context, target, target_bone)
+    c = piv.constraints.new('COPY_LOCATION')
+    c.name = TRACK
+    c.target = target
+    if target_bone:
+        c.subtarget = target_bone
+    c.use_offset = True
+    if target_bone2:
+        # Halfway between two bones (the grub's mouth parts): half of each one's move.
+        base = (base - _world_loc(context, target, target_bone2)) / 2.0
+        c.influence = 0.5
+        cb = piv.constraints.new('COPY_LOCATION')
+        cb.name = TRACK + " 2"
+        cb.target, cb.subtarget = target, target_bone2
+        cb.use_offset = True
+        cb.influence = 0.5
+    if pb.parent is not None:
+        base += _world_loc(context, rig, pb.parent.name)
+        c2 = piv.constraints.new('COPY_LOCATION')
+        c2.name = TRACK + " parent"
+        c2.target, c2.subtarget = rig, pb.parent.name
+        c2.use_offset = True
+        c2.invert_x = c2.invert_y = c2.invert_z = True
+    piv.location = base
+    con = pb.constraints.new('COPY_LOCATION')
+    con.name = TRACK
+    con.target = piv
+    con.use_offset = True
+    con.target_space = con.owner_space = 'WORLD'
+    pb[PIVOT_KEY] = piv.name
+    pb[POINT_PROP] = target.name + (f" / {target_bone}" if target_bone else "") + \
+        (f" and {target_bone2}" if target_bone2 else "")
+    context.view_layer.update()
+    try:
+        piv.hide_set(True)      # hidden in the view; still worked out (a hidden-in-viewport one is not)
+    except RuntimeError:
+        pass
+    return con
+
+
+def pivot_of(pb):
+    name = pb.get(PIVOT_KEY) if pb is not None else None
+    return bpy.data.objects.get(name) if name else None
+
+
+def held_point(con, pb=None):
+    """(object, bone) the link follows: through the pivot when there is one."""
+    piv = pivot_of(pb) if pb is not None else None
+    if piv is not None and piv.constraints:
+        c = piv.constraints[0]
+        return c.target, getattr(c, "subtarget", "")
+    return con.target, getattr(con, "subtarget", "")
 
 
 def skin_bone(obj):
@@ -134,8 +228,12 @@ def unlink(rig, bone):
     gone = [c for c in pb.constraints if c.name == TRACK]
     for c in gone:
         pb.constraints.remove(c)
-    if MARKER_PROP in pb:
-        del pb[MARKER_PROP]
+    piv = pivot_of(pb)
+    if piv is not None:
+        bpy.data.objects.remove(piv)
+    for key in (MARKER_PROP, PIVOT_KEY, POINT_PROP):
+        if key in pb:
+            del pb[key]
     return bool(gone)
 
 
@@ -213,6 +311,9 @@ def register_props():
         description="What it tracks: a marker on her skin (L_Nipple_Marker), or another rig (then pick its bone)")
     S.ssf_track_target_bone = bpy.props.StringProperty(
         name="Point Bone", default="", description="The bone of that rig whose head is the point")
+    S.ssf_track_target_bone2 = bpy.props.StringProperty(
+        name="And Point Bone", default="",
+        description="With Move only: a second bone; the point is halfway between the two (the grub's L_Mouth1 and R_Mouth1)")
     S.ssf_track_mode = bpy.props.EnumProperty(name="How", items=MODES, default='FOLLOW')
     S.ssf_track_hand_rig = bpy.props.PointerProperty(
         name="Her Rig", type=bpy.types.Object, poll=_armature_poll,
@@ -223,7 +324,7 @@ def register_props():
 
 
 def unregister_props():
-    for p in ("ssf_track_rig", "ssf_track_bone", "ssf_track_target", "ssf_track_target_bone", "ssf_track_mode",
+    for p in ("ssf_track_rig", "ssf_track_bone", "ssf_track_target", "ssf_track_target_bone", "ssf_track_target_bone2", "ssf_track_mode",
               "ssf_track_hand_rig", "ssf_track_hold_rig"):
         if hasattr(bpy.types.Scene, p):
             delattr(bpy.types.Scene, p)
@@ -239,7 +340,7 @@ class SSF_OT_TrackLink(bpy.types.Operator):
         s = context.scene
         try:
             con = link(context, s.ssf_track_rig, s.ssf_track_bone, s.ssf_track_target, s.ssf_track_target_bone,
-                       s.ssf_track_mode)
+                       s.ssf_track_mode, s.ssf_track_target_bone2 if s.ssf_track_mode == 'MOVE' else "")
         except ValueError as err:
             self.report({'WARNING'}, str(err).capitalize() + ".")
             return {'CANCELLED'}
@@ -324,12 +425,15 @@ def draw_track(box, context):
     box.prop(s, "ssf_track_target")
     if s.ssf_track_target is not None and s.ssf_track_target.type == 'ARMATURE':
         box.prop_search(s, "ssf_track_target_bone", s.ssf_track_target.pose, "bones", text="Point Bone")
+        if s.ssf_track_mode == 'MOVE':
+            box.prop_search(s, "ssf_track_target_bone2", s.ssf_track_target.pose, "bones", text="And Point Bone")
     box.column(align=True).prop(s, "ssf_track_mode", expand=True)
     box.operator("scene_forge.track_link", icon='LINKED')
     for rig, pb, con in links(s):
         row = box.row(align=True)
         row.prop(con, "mute", text="", invert_checkbox=True)
-        how = {'CHILD_OF': "follows", 'COPY_LOCATION': "sticks to", 'DAMPED_TRACK': "aims at"}.get(con.type, "tracks")
+        how = "moves with" if pb.get(PIVOT_KEY) else \
+            {'CHILD_OF': "follows", 'COPY_LOCATION': "sticks to", 'DAMPED_TRACK': "aims at"}.get(con.type, "tracks")
         row.label(text=f"{utils.actor_label(utils_top(rig))}: {pb.name} {how} {describe(con, pb)}")
         op = row.operator("scene_forge.track_unlink", text="", icon='X')
         op.rig, op.bone = rig.name, pb.name

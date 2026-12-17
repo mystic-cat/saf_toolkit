@@ -238,19 +238,20 @@ def physics_nodes(gltf):
     return sorted(n.get("name", "") for n in gltf.get("nodes") or [] if n.get("name", "").startswith(PHYSICS_PREFIX))
 
 
-def drop_nodes(gltf, prefixes):
+def drop_nodes(gltf, prefixes, keep=()):
     """Remove the nodes whose name starts with one of prefixes, with everything under them
     and every channel that drives them (IK Legs and Arms' control bones live only in the
     .blend). Node indices are renumbered everywhere; returns the names removed."""
     nodes = gltf.get("nodes") or []
     gone = set()
-    stack = [i for i, n in enumerate(nodes) if n.get("name", "").startswith(tuple(prefixes))]
+    keep = set(keep)
+    stack = [i for i, n in enumerate(nodes) if n.get("name", "").startswith(tuple(prefixes)) and n.get("name", "") not in keep]
     while stack:
         i = stack.pop()
         if i in gone:
             continue
         gone.add(i)
-        stack.extend(nodes[i].get("children") or [])
+        stack.extend(c for c in (nodes[i].get("children") or []) if nodes[c].get("name", "") not in keep)
     if not gone:
         return []
     remap, kept = {}, []
@@ -289,19 +290,20 @@ def drop_nodes(gltf, prefixes):
 
 
 def fix_gltf_file(path, keyed_names=None, prefer=None, drop_prefix=None, strip_scale=False, drop_node_prefixes=(),
-                  leave_out=()):
+                  leave_out=(), keep_nodes=()):
     """Fix a .gltf file on disk in place. Returns the report dict.
 
     keyed_names: bone names the author keyed; when given, unkeyed physics bones lose
     their channels (drop_unkeyed_physics).
     drop_node_prefixes: nodes named so are removed first (drop_nodes).
     leave_out: bone names whose channels are removed (physics, helper and still face bones).
+    keep_nodes: names drop_node_prefixes spares (a physics bone held by a Bone Track link, 2.5.46).
     """
     if not path.lower().endswith(".gltf"):
         raise ClipError("only .gltf files are fixed: %s" % path)
     with open(path, "r", encoding="utf-8") as fh:
         gltf = json.load(fh)
-    dropped_nodes = drop_nodes(gltf, drop_node_prefixes) if drop_node_prefixes else []
+    dropped_nodes = drop_nodes(gltf, drop_node_prefixes, keep_nodes) if drop_node_prefixes else []
     report = fix_gltf_data(gltf, prefer=prefer, drop_prefix=drop_prefix, strip_scale=strip_scale)
     report["dropped_nodes"] = dropped_nodes
     report["physics_channels_dropped"] = drop_unkeyed_physics(gltf, keyed_names) if keyed_names is not None else 0
@@ -311,7 +313,7 @@ def fix_gltf_file(path, keyed_names=None, prefer=None, drop_prefix=None, strip_s
     return report
 
 
-def check_gltf(gltf, temp_prefixes=TMP_PREFIXES, allow_physics=False):
+def check_gltf(gltf, temp_prefixes=TMP_PREFIXES, allow_physics=False, linked_physics=()):
     """Check a clip the way OSF will play it. Returns (problems, warnings), lists of text.
 
     Problems stop the clip playing right: the export root turned or scaled (the actor
@@ -345,6 +347,11 @@ def check_gltf(gltf, temp_prefixes=TMP_PREFIXES, allow_physics=False):
     if controls:
         problems.append("IK control bones are in the clip (%s)" % ", ".join(controls[:4]))
     physics = physics_nodes(gltf)
+    held = [n for n in physics if n in set(linked_physics)]
+    physics = [n for n in physics if n not in set(linked_physics)]
+    if held:
+        warnings.append("physics bone(s) %s held by the clip on purpose (Bone Track links): the game's physics "
+                        "does not move them in this animation" % ", ".join(held))
     if physics:
         text = ("%d TF_ physics bones are in the clip (%s...): OSF holds every bone the clip names, keyed or "
                 "not, so the game's physics cannot move them and the body goes stiff; re-export with Scene Forge "
@@ -367,12 +374,12 @@ def check_gltf(gltf, temp_prefixes=TMP_PREFIXES, allow_physics=False):
     return problems, warnings
 
 
-def check_file(path, allow_physics=False):
+def check_file(path, allow_physics=False, linked_physics=()):
     """check_gltf on a .gltf file on disk."""
     if not path.lower().endswith(".gltf"):
         return ["only .gltf clips are checked"], []
     with open(path, "r", encoding="utf-8") as fh:
-        return check_gltf(json.load(fh), allow_physics=allow_physics)
+        return check_gltf(json.load(fh), allow_physics=allow_physics, linked_physics=linked_physics)
 
 
 def _root_node_indices(gltf):
