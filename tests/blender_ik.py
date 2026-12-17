@@ -333,8 +333,9 @@ def main():
               f"hand twist changed {hand_bend:.2f} deg; " + ", ".join(f"{n} {bend[n]:.2f}" for n, _s in tw))
         t.matrix = keep
         ctx.view_layer.update()
-    check("the legs have no twist bone on the calf (nothing to drive)",
-          ik.twist_bones(arm, ik.LIMBS[0]) == [] and ik.twist_bones(arm, ik.LIMBS[1]) == [])
+    check("the legs have no twist bone on the calf (nothing to drive); their thigh twist bones are "
+          "tests/blender_ikthigh.py's",
+          ik.hand_twists(arm, ik.LIMBS[0]) == [] and ik.hand_twists(arm, ik.LIMBS[1]) == [])
 
     posed = snapshot(arm, names)
     r = bpy.ops.scene_forge.ik_remove()
@@ -483,8 +484,8 @@ def main():
             ctx.view_layer.update()
             pole.keyframe_insert("location", frame=f, group=pole.name)
             pole.keyframe_insert("rotation_quaternion", frame=f, group=pole.name)
-    for l in ik.LIMBS:     # 2.5.21 to 2.5.23 had no twist constraint
-        for n, _s in ik.twist_bones(arm, l):
+    for l in ik.LIMBS:     # 2.5.21 to 2.5.23 had no forearm twist constraint (the thighs' own
+        for n, _s in ik.hand_twists(arm, l):   # update, 2.5.40, is tests/blender_ikthigh.py's)
             for c in [c for c in pb[n].constraints if c.name == ik.CONSTRAINT_TWIST]:
                 pb[n].constraints.remove(c)
     for f in frames_all:   # the old file's look, which the update must keep

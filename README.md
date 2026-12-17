@@ -254,6 +254,7 @@ New Animation, the IK, the pose tools, the cues and the export all work on one a
   3. Click to drop, then press I and pick Rotation (or Location & Rotation) to key it.
   The hand turns at the wrist. The shoulder, upper arm, elbow and forearm do not move. When the hand twists (turns about the forearm), the forearm's three twist bones turn with it, so the skin twists along the forearm instead of pinching at the wrist. Only the twist goes to them, not the hand's bend. Elbow to wrist they take 28%, 46% and 84% of the hand's twist: the shares the game itself uses, measured on its own captured poses. The exported clip has the same turns.
 - **Turn the foot** the same way with SSF_IK_L_Foot or SSF_IK_R_Foot: the foot turns at the ankle, and the hip, thigh, knee and calf do not move. The VCO calf has no twist bone, so nothing else turns.
+- **The thigh twist bones (2.5.40).** When the thigh turns about its length (the knees out in a cross-legged sit), its two twist bones turn back as the game turns them: L/R_Thigh_Twist (at the hip) by 90% and L/R_Thigh_Twist1 (mid thigh) by 50% of the thigh's turn. These are the game's own shares, measured on its captured poses. Before 2.5.40 they turned with the whole thigh, so the skin wrung and tore at the hip. The exported clip has the same turns.
 - Key the handles and COM like any bone (select them, I, Location & Rotation).
 
 Nothing moves when you add it. The handles are keyed on every frame that has a key, and on the current frame too if you posed it without a key. Each keyed frame then looks exactly as before. Between keys the limbs follow the handles, so in-betweens can differ from the old ones; the message gives the largest difference.
@@ -264,6 +265,8 @@ Nothing moves when you add it. The handles are keyed on every frame that has a k
 - between keys, a hand that was keyed twisted can look a little different, because the twist bones and elbow handles now follow the hand the new way;
 - save the file to keep the update.
 Remove, then Add, works too.
+
+**Files with IK from before 2.5.40** get the thigh twist bones when opened. This is the fix, so it changes their look: on every keyed frame they take the game's share of the thigh's turn and none of their own, so a sit that tore at the hip shows right. Nothing else moves. The IK box says "The thigh twist bones now turn with the thigh as in the game"; save to keep it. With the IK off (never added, or removed) the rig has no constraint of ours: the twist bones show their own keys, as before.
 
 **Remove IK Legs and Arms** takes everything off. The legs and arms are keyed as plain bone turns on every keyed frame, so those frames look as they did; the message gives the largest in-between difference. No handle, helper bone or constraint is left.
 

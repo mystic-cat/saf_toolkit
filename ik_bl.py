@@ -311,6 +311,7 @@ class SSF_OT_IkGrabHips(bpy.types.Operator):
 
 
 NOTE_KEY = "ssf_ik_note"
+THIGH_NOTE = "The thigh twist bones now turn with the thigh as in the game (the hip no longer wrings). "
 
 
 def upgrade_all(context):
@@ -323,10 +324,12 @@ def upgrade_all(context):
         unkeyed = [a for a in ikrig.own_actions(context, obj)
                    if not ikrig.has_handle_keys(a) and ikrig.keyed_frames(a) and a is not ikrig._action(obj)]
         if not (ikrig.old_poles(obj) or ikrig.missing_twists(obj) or unkeyed
-                or not ikrig.has_scale_drivers(obj) or ikrig.size_unready(obj)):
+                or not ikrig.has_scale_drivers(obj) or ikrig.size_unready(obj)
+                or ikrig.missing_thigh_twists(obj)):
             continue
         what = []
         worst = 0.0
+        thighs = None
         try:
             for fix, label in ((ikrig.upgrade_poles, "knee and elbow handles"),
                                (ikrig.upgrade_twists, "forearm twist")):
@@ -336,6 +339,10 @@ def upgrade_all(context):
                     worst = max(worst, rep["keyed_move_m"])
                     done.append((obj.name, rep))
                     print(f"Scene Forge: IK {label} of {obj.name} updated: {rep}")
+            thighs = ikrig.upgrade_thigh_twists(context, obj)
+            if thighs:
+                done.append((obj.name, thighs))
+                print(f"Scene Forge: IK thigh twist of {obj.name} updated: {thighs}")
             if ikrig.upgrade_size(context, obj):
                 what.append("sizing with the IK on")
                 print(f"Scene Forge: IK of {obj.name} now follows the actor's size")
@@ -354,7 +361,9 @@ def upgrade_all(context):
             continue
         if what:
             obj[NOTE_KEY] = (f"IK updated ({' and '.join(what)}), keyed poses kept ({worst * 1000:.2f} mm). "
-                             "Save to keep it.")
+                             + (THIGH_NOTE if thighs else "") + "Save to keep it.")
+        elif thighs:
+            obj[NOTE_KEY] = "IK updated: " + THIGH_NOTE + "Save to keep it."
     return done
 
 
