@@ -125,6 +125,20 @@ class SSF_StageItem(bpy.types.PropertyGroup):
     timer: bpy.props.FloatProperty(name="Seconds", default=0.0, min=0.0, precision=2, step=50,
                                    description="Seconds; with Times or Hold, 0 = no time limit")
     raw: bpy.props.StringProperty(default="")
+    follow_chest: bpy.props.BoolProperty(
+        name="Hands follow chest", default=False,
+        description="In this part her hands follow her chest when her body morphs (a bigger chest moves them out): "
+                    "Write Scene to Pack lists the part's clip in ffa.morphfollow.json, and FF bends her arms in game")
+
+
+NODE_IDS = ("in", "loop", "out")   # a Start, Loop, End scene's node ids, in part order
+
+
+def chest_parts(sd):
+    """The node ids of the parts ticked Hands follow chest (Start, Loop, End scenes only)."""
+    if sd.shape != 'THREE':
+        return []
+    return [NODE_IDS[i] for i, st in enumerate(sd.stages) if i < 3 and st.follow_chest]
 
 
 SHAPE_ITEMS = [
@@ -468,10 +482,22 @@ class SSF_OT_SceneLoad(bpy.types.Operator):
                                    "it edits stage lists and Start, Loop, End scenes. Nothing loaded")
             return {'CANCELLED'}
         fill_scene(sd, found, path)
+        load_chest_ticks(sd, path, found.get("id", ""))
         folders.add_recent_pack(path)
         pack_clips(sd)   # reads each clip's race and length once, so the panel can show them
         self.report({'INFO'}, f"Loaded {found['id']} from {os.path.basename(path)}")
         return {'FINISHED'}
+
+
+def load_chest_ticks(sd, pack, scene_id):
+    """Tick Hands follow chest on the parts the Morph Follow file lists for this scene (2.5.54)."""
+    from . import morphfollow
+    try:
+        parts = ((morphfollow.read(morphfollow.file_for(pack)).get("scenes") or {}).get(scene_id) or {}).get("parts", [])
+    except (ValueError, OSError):
+        parts = []
+    for i, st in enumerate(sd.stages):
+        st.follow_chest = sd.shape == 'THREE' and i < 3 and NODE_IDS[i] in parts
 
 
 class SSF_OT_SceneNew(bpy.types.Operator):
@@ -850,6 +876,16 @@ class SSF_OT_SceneWrite(bpy.types.Operator):
         lines = [head]
         if report["backup"]:
             lines.append(f"Backup of the file before: {report['backup']}")
+        # 2.5.54: the clips whose props ride her nipple bones, and the morph table, for FF.
+        from . import morphfollow_bl
+        try:
+            mf_lines, mf_problem = morphfollow_bl.write_for_scene(context, path, out, chest_parts(sd),
+                                                                  game_data_folder(context))
+        except Exception as err:   # the pack is written; Morph Follow never undoes that
+            mf_lines, mf_problem = [], f"Morph Follow not written: {err}"
+        lines += mf_lines
+        if mf_problem:
+            warnings.append(mf_problem)
         lines += [f"WARNING: {w}" for w in warnings] + [f"NOTE: {n}" for n in notes]
         lines += ["", "Written scene:", report["scene_text"]]
         show_text(lines)
@@ -1063,6 +1099,8 @@ class SSF_PT_SceneData(bpy.types.Panel):
                 draw_clip_row(sb, sd, s, n, c)
             if not three:
                 draw_timing(sb, st)
+            else:
+                sb.prop(st, "follow_chest")
             sb.prop(st, "cue_source")
             notes = []
             lane, fallback = cue_choice(scene, st, notes)

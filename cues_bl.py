@@ -227,13 +227,125 @@ class SSF_PT_Cues(bpy.types.Panel):
             layout.label(text="* moved: lead clamp or clip end", icon='INFO')
 
 
+def _record(scene, clip, lane):
+    try:
+        last = json.loads(scene.get(LAST_KEY, "{}"))
+    except ValueError:
+        last = {}
+    last[clip] = lane
+    scene[LAST_KEY] = json.dumps(last)
+
+
+# 2.5.54: cue markers belong to an animation. The timeline shows the cue markers of the animation on
+# the Target's rig; switching it (Start / Loop / End, or the Action editor) keeps the timeline's
+# markers on the animation left and shows the new one's. His words (12-17): "The cues should only be
+# in the loop. I don't know why it's showing on start or end." The End was written while the
+# timeline still showed the Loop's markers, so the End clip took the Loop's cues.
+OWNER_KEY = "ssf_cue_owner"         # scene: the animation whose cue markers the timeline shows
+KEPT_KEY = "ssf_cue_markers"        # action: its own cue markers, JSON [[name, frame]] (gamepose_bl)
+
+
+def _shown_action(scene):
+    rig = None
+    target = scene.objects.get(getattr(scene, "ssf_export_target", "") or "")
+    if target is not None:
+        rig = utils.find_armature_in_hierarchy(target)
+    if rig is None or rig.animation_data is None or rig.animation_data.action is None:
+        rig = next((o for o in scene.objects if o.type == 'ARMATURE' and o.animation_data
+                    and o.animation_data.action), None)
+    return rig.animation_data.action if rig is not None else None
+
+
+def _kept(action):
+    try:
+        return [(str(n), int(f)) for n, f in json.loads(action.get(KEPT_KEY, "[]"))]
+    except (ValueError, TypeError):
+        return []
+
+
+def _loop_of(action):
+    """The Loop animation of the action's set (seed_drain_1_start -> seed_drain_1_loop), or None."""
+    from . import clipsets
+    p = clipsets.parse(action.name)
+    if not p.set or p.part == "loop":
+        return None
+    for a in bpy.data.actions:
+        q = clipsets.parse(a.name)
+        if q.set == p.set and q.number == p.number and q.part == "loop" and q.actor == p.actor:
+            return a
+    return None
+
+
+def _drop_copied(scene, loop):
+    """Clips of the Loop's set other than the Loop whose recorded cues are exactly the Loop clip's
+    were written while the timeline showed the Loop's markers (before 2.5.54): they record none."""
+    from . import clipsets
+    try:
+        last = json.loads(scene.get(LAST_KEY, "{}"))
+    except ValueError:
+        return
+    lp = clipsets.parse(loop.name)
+    loops = [v for k, v in last.items() if clipsets.parse(k).part == "loop" and clipsets.parse(k).set == lp.set
+             and clipsets.parse(k).number == lp.number and v]
+    changed = False
+    for k, v in last.items():
+        q = clipsets.parse(k)
+        if q.set == lp.set and q.number == lp.number and q.part in ("start", "end") and v and v in loops:
+            last[k] = []
+            changed = True
+    if changed:
+        scene[LAST_KEY] = json.dumps(last)
+
+
+def sync_markers(scene):
+    """Show the cue markers of the animation on the Target's rig. True when the timeline changed.
+    Not while a clip is written (the export shows each part's own) or Play Set plays."""
+    from . import props_bl, track_bl
+    if props_bl.held() or track_bl._playing:
+        return False
+    act = _shown_action(scene)
+    if act is None or act.name.startswith(("SSF_TMP_", "SAF_TMP_", "ssf_tmp_")):
+        return False
+    owner = scene.get(OWNER_KEY)
+    if owner == act.name:
+        return False
+    markers = scene.timeline_markers
+    mine = [(m.name, m.frame) for m in markers if cues.cue_id(m.name)]
+    if owner is None:
+        # First time in this file: cue markers made before 2.5.54 sit on the timeline for every part.
+        # Every-loop cues are the Loop's; the rest stay with the animation shown.
+        loop = _loop_of(act)
+        give = [(n, f) for n, f in mine if cues.cue_repeat(n) == "loop"] if loop is not None else []
+        if give:
+            loop[KEPT_KEY] = json.dumps(_kept(loop) + [[n, f] for n, f in give])
+            for m in [m for m in markers if (m.name, m.frame) in give]:
+                markers.remove(m)
+        if give:
+            _drop_copied(scene, loop)
+        scene[OWNER_KEY] = act.name
+        return bool(give)
+    old = bpy.data.actions.get(owner)
+    if old is not None:
+        old[KEPT_KEY] = json.dumps([[n, f] for n, f in mine])
+    for m in [m for m in markers if cues.cue_id(m.name)]:
+        markers.remove(m)
+    for n, f in _kept(act):
+        markers.new(n, frame=f)
+    scene[OWNER_KEY] = act.name
+    return True
+
+
 def export_cues(context, top_root, export_path, action, first_time, last_time):
     """Work out the cue list for a written clip, record it, and return the export note."""
     scene = context.scene
     if not scene.ssf_cues_on_export:
         return ""
     markers = [(m.name, m.frame) for m in scene.timeline_markers]
+    clip = export_path.replace("\\", "/").rsplit("/", 1)[-1]
     if not any(cues.cue_id(n) for n, _f in markers):
+        # 2.5.54: a clip written without cues records none, so a list from an older export of the
+        # same clip is not used by the Scene Builder (his End kept the Loop's cues, 12-17).
+        _record(scene, clip, [])
         return ""
     if action:
         start, end = action.frame_range
@@ -241,16 +353,10 @@ def export_cues(context, top_root, export_path, action, first_time, last_time):
         start, end = scene.frame_start, scene.frame_end
     fps = scene_fps(scene)
     found, skipped = cues.cues_from_markers(markers, start, end, fps, first_time, last_time, scene.ssf_cue_lead)
-    clip = export_path.replace("\\", "/").rsplit("/", 1)[-1]
     lines = cues.report_lines(clip, found, skipped, scene.ssf_cue_lead, fps)
     block = bpy.data.texts.get(TEXT_NAME) or bpy.data.texts.new(TEXT_NAME)
     block.write("\n".join(lines) + "\n\n")
-    try:
-        last = json.loads(scene.get(LAST_KEY, "{}"))
-    except ValueError:
-        last = {}
-    last[clip] = cues.lane(found)
-    scene[LAST_KEY] = json.dumps(last)
+    _record(scene, clip, cues.lane(found))
     note = f" ({len(found)} cue(s): " + ", ".join(f"{c['id']} at {c['at']}" for c in found)
     if skipped:
         note += f"; {len(skipped)} marker(s) NOT written, see the '{TEXT_NAME}' text"

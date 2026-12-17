@@ -594,6 +594,8 @@ def take_cue_markers(scene, action):
         action[CUES_KEPT_KEY] = json.dumps(taken)
     for m in [m for m in scene.timeline_markers if cues.cue_id(m.name) is not None]:
         scene.timeline_markers.remove(m)
+    if "ssf_cue_owner" in scene:   # 2.5.54 (cues_bl.OWNER_KEY): the new animation shows its own
+        del scene["ssf_cue_owner"]
     return len(taken)
 
 

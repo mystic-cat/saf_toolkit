@@ -236,6 +236,8 @@ def sync(scene):
                     changed = True
     from . import props_bl   # 2.5.52: props ride the bone of the part shown
     changed = props_bl.sync_parts(scene) or changed
+    from . import cues_bl    # 2.5.54: the timeline shows the cue markers of the animation shown
+    changed = cues_bl.sync_markers(scene) or changed
     return changed
 
 
