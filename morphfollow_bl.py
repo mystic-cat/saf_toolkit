@@ -248,7 +248,137 @@ def weight_curves(context, rig, clips):
     return curves, notes
 
 
-def write_for_scene(context, pack_path, scene_dict, chest_parts=(), game_data="", now=None):
+def young_link(scene, her):
+    """(young rig, point object, point bone, nipple bone) for her TF_Nipple link that follows another
+    rig (the grub's mouth, the leech's head; through the link's pivot when it has one), else None."""
+    from . import track_bl
+    if her is None:
+        return None
+    for rig, pb, con in track_bl.links(scene):
+        if rig is not her or not pb.name.startswith("TF_Nipple_"):
+            continue
+        obj, bone = track_bl.held_point(con, pb)
+        young = obj if obj is not None and obj.type == 'ARMATURE' else (
+            utils.find_armature_in_hierarchy(obj) if obj is not None else None)
+        if young is not None and young is not her:
+            return young, obj, bone, pb.name
+    return None
+
+
+def chest_chain(rig, pec):
+    """Her bones from under Root down to the pec's parent, in order (COM .. C_Chest on her VCO rig)."""
+    out, b = [], rig.data.bones[pec].parent
+    while b is not None:
+        out.insert(0, b.name)
+        b = b.parent
+    return [n for n in out if n != "Root"]
+
+
+def young_bone(pack_path, scene_dict, young_idx):
+    """(bone, parents): the young's top bone under Root in its written clip (COM), else "COM", and its
+    bones between Root and it (none: it is the top bone)."""
+    import json
+    for node in scene_dict.get("nodes", []) or []:
+        stages = node.get("stages") or []
+        cl = (stages[0].get("clips") if stages and isinstance(stages[0], dict) else None) or []
+        if young_idx >= len(cl):
+            continue
+        ref = morphfollow._clip_path(cl[young_idx])
+        try:
+            with open(scenepack.clip_file(pack_path, ref), encoding="utf-8") as fh:
+                g = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        names = [n.get("name", "") for n in g.get("nodes", [])]
+        if "Root" in names:
+            kids = g["nodes"][names.index("Root")].get("children", [])
+            if len(kids) == 1:
+                return names[kids[0]], []
+    return "COM", []
+
+
+def role_indices(scene_dict, young):
+    """(her role index, the young's role index): the young's role is the one whose clips are named for
+    the young's animations (actor suffix _x), hers the first other one."""
+    from . import clipsets
+    ad = young.animation_data
+    actor = clipsets.parse(ad.action.name).actor if ad and ad.action else ""
+    roles = scene_dict.get("roles", []) or []
+    for node in scene_dict.get("nodes", []) or []:
+        stages = node.get("stages") or []
+        cl = (stages[0].get("clips") if stages and isinstance(stages[0], dict) else None) or []
+        for i, c in enumerate(cl):
+            stem = os.path.splitext(os.path.basename(morphfollow._clip_path(c)))[0]
+            if actor and clipsets.parse(stem).actor == actor:
+                her = next((j for j in range(len(roles) or len(cl)) if j != i), 0)
+                return her, i
+    return 0, (1 if len(roles) > 1 else -1)
+
+
+def young_curves(context, her, link, clips):
+    """({young clip spec: weights}, notes) for the young's Start and End clips: 1 where its linked point
+    is on her nipple, 0 at 10 cm or more, smoothstep between (FF, 12-18), measured against the Loop's
+    first frame (the seat, where the link holds her nipple on it). The part and frame are put back."""
+    from . import sets_bl, track_bl
+    scene = context.scene
+    young, obj, bone, nip = link
+    want = {spec: c for spec, c in clips.items() if "young" in c and c.get("part") in ("in", "out")}
+    if not want:
+        return {}, []
+    notes, curves = [], {}
+    shown, frame = sets_bl.shown_part(scene) or "loop", scene.frame_current
+    fps = scene.render.fps / scene.render.fps_base
+
+    def nipple():
+        return track_bl.target_matrix(context, her, nip).translation
+
+    def point():
+        return track_bl.target_matrix(context, obj, bone)
+
+    def show(part):
+        sets_bl.show_part(context, part)
+        track_bl.sync(scene)
+        context.view_layer.update()
+
+    try:
+        show("loop")
+        loop_act = young.animation_data.action if young.animation_data else None
+        if loop_act is None or morphfollow.clipsets_part(loop_act.name) != "loop":
+            return {}, ["no Loop animation on the young: its Start and End have no weight curve (1 throughout)"]
+        scene.frame_set(int(round(loop_act.frame_range[0])))
+        context.view_layer.update()
+        seat = point().inverted() @ nipple()
+        for spec, c in want.items():
+            part = morphfollow.PART_OF_NODE[c["part"]]
+            show(part)
+            act = young.animation_data.action
+            a, b = int(round(act.frame_range[0])), int(round(act.frame_range[1]))
+            frames = list(range(a, b + 1, morphfollow.STEP_FRAMES))
+            if frames[-1] != b:
+                frames.append(b)
+            samples, meet = [], 0.0
+            for f in frames:
+                scene.frame_set(f)
+                context.view_layer.update()
+                d = (nipple() - point() @ seat).length
+                samples.append(((f - a) / fps, morphfollow.weight_of(d)))
+                if f == (b if c["part"] == "in" else a):
+                    meet = d
+            curves[spec] = morphfollow.curve(samples, c["part"])
+            if meet > morphfollow.NEAR_M:
+                where = "last" if c["part"] == "in" else "first"
+                notes.append(f"{part}: the young is {meet * 100:.1f} cm from her nipple on the {where} frame; "
+                             "the curve is set to 1 there to meet the Loop")
+    finally:
+        try:
+            show(shown)
+        except ValueError:
+            pass
+        scene.frame_set(frame)
+    return curves, notes
+
+
+def write_for_scene(context, pack_path, scene_dict, chest_parts=(), young_parts=(), game_data="", now=None):
     """Write (or update) the Morph Follow file for this scene. Returns (lines for the report,
     problem or ''). Nothing is written when nothing changes."""
     path = morphfollow.file_for(pack_path)
@@ -256,6 +386,25 @@ def write_for_scene(context, pack_path, scene_dict, chest_parts=(), game_data=""
         return [], "the Morph Follow file would be in the game folder; write the repo's pack instead"
     rig = her_rig(context)
     entry, clips, notes = morphfollow.follows(scene_dict, arms(rig), chest_parts)
+    link, y_entry = None, {}
+    if young_parts:
+        link = young_link(context.scene, rig)
+        if link is None:
+            notes.append("Young follows chest is ticked but her TF_Nipple bones have no Bone Track link to "
+                         "another rig; the young does not follow")
+        else:
+            nip = link[3]
+            pec = f"{nip[-1]}_Pecs"
+            if pec not in rig.data.bones:
+                notes.append(f"{rig.name} has no {pec}; the young does not follow")
+                link = None
+            else:
+                her_i, young_i = role_indices(scene_dict, link[0])
+                ybone, yparents = young_bone(pack_path, scene_dict, young_i)
+                y_entry, y_clips, y_notes = morphfollow.young_follows(
+                    scene_dict, list(young_parts), her_i, young_i, pec, chest_chain(rig, pec), ybone, yparents)
+                notes += y_notes
+                entry, clips = morphfollow.join(entry, clips, y_entry, y_clips)
     try:
         old = morphfollow.read(path)
     except (ValueError, OSError) as err:
@@ -271,14 +420,26 @@ def write_for_scene(context, pack_path, scene_dict, chest_parts=(), game_data=""
             bones, source = measure(context, rig, morphfollow.chest_points(entry))
         except MorphProblem as err:
             return [f"NOTE: {n}" for n in notes], f"Morph Follow not written: {err}"
-        curves, cnotes = weight_curves(context, rig, clips)
+        arm_clips = {k: v for k, v in clips.items() if v.get("arms")}
+        curves, cnotes = weight_curves(context, rig, arm_clips) if arm_clips else ({}, [])
         notes += cnotes
+        if link is not None and y_entry:
+            ycurves, ynotes = young_curves(context, rig, link, clips)
+            notes += ynotes
+            curves.update(ycurves)
         for spec, w in curves.items():
             clips[spec]["weights"] = w
         new = morphfollow.merged(old, scene_id, entry, clips, bones=bones, body=rig.name, source=source)
         counts = ", ".join(f"{b} {len(t)} morphs" for b, t in bones.items())
-        arm_txt = ", ".join(f"{a['chain'][-1]} with {a['with']}" for a in entry["arms"])
-        lines = [f"Morph Follow: {', '.join(sorted(clips))}: her arms follow her chest ({arm_txt}; {counts}) in {path}"]
+        lines = []
+        if entry.get("arms"):
+            arm_txt = ", ".join(f"{a['chain'][-1]} with {a['with']}" for a in entry["arms"])
+            hand_clips = sorted(k for k, v in clips.items() if v.get("arms"))
+            lines.append(f"Morph Follow: {', '.join(hand_clips)}: her arms follow her chest ({arm_txt}; {counts}) in {path}")
+        if y_entry:
+            y = entry["young"]
+            lines.append(f"Morph Follow: in {', '.join(y['parts'])} the young ({link[0].name}) follows her {nip} "
+                         f"(its {y['bone']} moves with {y['with']}; {counts}) in {path}")
         for spec in sorted(curves):
             w = curves[spec]
             lines.append(f"Morph Follow: {spec.rsplit('/', 1)[-1]} fades: " + ", ".join(f"{t:g}s {v:g}" for t, v in w))

@@ -151,5 +151,39 @@ class FileTests(unittest.TestCase):
             self.assertEqual(morphfollow.read(p), data)
 
 
+
+class YoungFollowsTests(unittest.TestCase):
+    """2.5.59: the young nursing on her follows her nipple's morph shift (FF, MARS 0.4.7)."""
+
+    SCENE = {"id": "ffa.xenogrub.nurse.01", "roles": [{"name": "human"}, {"name": "xeno"}],
+             "nodes": [{"id": n, "stages": [{"clips": [f"OSF/FFA/clips/g_{p}_f_vco.gltf", f"OSF/FFA/clips/g_{p}_x.gltf"]}]}
+                       for n, p in (("in", "start"), ("loop", "loop"), ("out", "end"))]}
+    CHAIN = ["COM", "C_Spine", "C_Spine1", "C_Spine2", "C_Chest"]
+
+    def test_her_clip_gets_chest_and_the_young_gets_its_bone(self):
+        entry, clips, notes = morphfollow.young_follows(self.SCENE, ["in", "loop", "out"], 0, 1, "L_Pecs", self.CHAIN, "COM")
+        self.assertEqual(entry, {"parts": ["in", "loop", "out"], "with": "L_Pecs", "bone": "COM"})
+        self.assertEqual(clips["OSF/FFA/clips/g_loop_f_vco.gltf"]["chest"], [{"with": "L_Pecs", "chain": self.CHAIN}])
+        self.assertEqual(clips["OSF/FFA/clips/g_start_x.gltf"]["young"], {"with": "L_Pecs", "bone": "COM", "parents": []})
+        self.assertEqual(len(clips), 6)
+        self.assertEqual(notes, [])
+
+    def test_only_ticked_parts(self):
+        entry, clips, _n = morphfollow.young_follows(self.SCENE, ["loop"], 0, 1, "L_Pecs", self.CHAIN, "COM")
+        self.assertEqual(entry["parts"], ["loop"])
+        self.assertEqual(sorted(clips), ["OSF/FFA/clips/g_loop_f_vco.gltf", "OSF/FFA/clips/g_loop_x.gltf"])
+        self.assertEqual(morphfollow.young_follows(self.SCENE, [], 0, 1, "L_Pecs", self.CHAIN, "COM"), ({}, {}, []))
+
+    def test_a_clip_with_arms_and_chest_keeps_both(self):
+        arms = {"g": {"scene": "s", "part": "loop", "arms": [{"with": "R_Pecs"}]}}
+        y = {"g": {"scene": "s", "part": "loop", "chest": [{"with": "L_Pecs", "chain": []}]},
+             "y": {"scene": "s", "part": "loop", "young": {"with": "L_Pecs", "bone": "COM"}}}
+        entry, clips = morphfollow.join({"parts": ["loop"], "arms": [{"with": "R_Pecs"}]}, arms, {"parts": ["loop"], "with": "L_Pecs"}, y)
+        self.assertIn("arms", clips["g"])
+        self.assertIn("chest", clips["g"])
+        self.assertEqual(entry["young"]["with"], "L_Pecs")
+        self.assertEqual(morphfollow.chest_points(entry), ["L_Pecs", "R_Pecs"])
+
+
 if __name__ == "__main__":
     unittest.main()

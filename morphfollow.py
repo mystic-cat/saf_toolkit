@@ -162,9 +162,60 @@ def curve(samples, node, tol=0.01):
     return out
 
 
+def young_follows(scene, parts, her_idx, young_idx, with_, chain, bone, parents=()):
+    """(scene entry part, {clip spec: clip entry}, notes) for the parts where the young nursing on her
+    follows her chest (2.5.59, FF for MARS 0.4.7; his words: "the dynamic offset of the young during
+    nursing with IK like the pumps").
+
+    Her clip of each part gets "chest": [{"with": the pec on the linked nipple's side, "chain": her
+    bones from under Root down to the pec's parent}]; MARS composes them for the nipple's morph shift
+    in her model space. The young's clip gets "young": {"with", "bone"}: MARS adds the shift to that
+    bone's local translation; "parents" are the young's bones from under Root down to that bone's parent
+    (MARS 0.4.7 composes them; [] for COM). ({}, {}, notes) when no part is ticked."""
+    notes, clips, done = [], {}, []
+    if not parts:
+        return {}, {}, notes
+    for node in scene.get("nodes", []) or []:
+        if not isinstance(node, dict) or node.get("id") not in parts:
+            continue
+        nid = node["id"]
+        stages = node.get("stages") or []
+        stage_clips = (stages[0].get("clips") if stages and isinstance(stages[0], dict) else None) or []
+        her = _clip_path(stage_clips[her_idx]) if her_idx < len(stage_clips) else ""
+        young = _clip_path(stage_clips[young_idx]) if 0 <= young_idx < len(stage_clips) else ""
+        if not her or not young:
+            notes.append(f"{nid}: no clip for {'her' if not her else 'the young'}; the young does not follow there")
+            continue
+        clips[her] = {"scene": scene.get("id", ""), "part": nid, "chest": [{"with": with_, "chain": list(chain)}]}
+        clips[young] = {"scene": scene.get("id", ""), "part": nid,
+                        "young": {"with": with_, "bone": bone, "parents": list(parents)}}
+        done.append(nid)
+    if not done:
+        return {}, {}, notes
+    return {"parts": done, "with": with_, "bone": bone}, clips, notes
+
+
+def join(entry, clips, y_entry, y_clips):
+    """The hands' (follows) and the young's (young_follows) entries in one: a clip in both keeps both."""
+    out_entry = dict(entry or {})
+    if y_entry:
+        out_entry["young"] = y_entry
+    out = {k: dict(v) for k, v in (clips or {}).items()}
+    for spec, c in (y_clips or {}).items():
+        if spec in out:
+            out[spec].update({k: v for k, v in c.items() if k not in ("scene", "part")})
+        else:
+            out[spec] = dict(c)
+    return out_entry, out
+
+
 def chest_points(scene_entry):
-    """The chest bones the table is measured for: every arm's "with"."""
-    return sorted({a["with"] for a in (scene_entry or {}).get("arms", [])})
+    """The chest bones the table is measured for: every arm's "with", and the young's."""
+    e = scene_entry or {}
+    pts = {a["with"] for a in e.get("arms", [])}
+    if (e.get("young") or {}).get("with"):
+        pts.add(e["young"]["with"])
+    return sorted(pts)
 
 
 def merged(old, scene_id, scene_entry, clips, bones=None, body="", source=None):

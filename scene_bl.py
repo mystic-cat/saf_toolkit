@@ -129,6 +129,11 @@ class SSF_StageItem(bpy.types.PropertyGroup):
         name="Hands follow chest", default=False,
         description="In this part her hands follow her chest when her body morphs (a bigger chest moves them out): "
                     "Write Scene to Pack lists the part's clip in ffa.morphfollow.json, and FF bends her arms in game")
+    follow_young: bpy.props.BoolProperty(
+        name="Young follows chest", default=False,
+        description="In this part the young nursing on her (the rig her nipple's Bone Track link follows) moves "
+                    "with her nipple when her body morphs: Write Scene to Pack lists her clip and the young's in "
+                    "ffa.morphfollow.json, and MARS moves the young in game (2.5.59)")
 
 
 NODE_IDS = ("in", "loop", "out")   # a Start, Loop, End scene's node ids, in part order
@@ -139,6 +144,13 @@ def chest_parts(sd):
     if sd.shape != 'THREE':
         return []
     return [NODE_IDS[i] for i, st in enumerate(sd.stages) if i < 3 and st.follow_chest]
+
+
+def young_parts(sd):
+    """The node ids of the parts ticked Young follows chest (Start, Loop, End scenes only; 2.5.59)."""
+    if sd.shape != 'THREE':
+        return []
+    return [NODE_IDS[i] for i, st in enumerate(sd.stages) if i < 3 and st.follow_young]
 
 
 SHAPE_ITEMS = [
@@ -493,11 +505,14 @@ def load_chest_ticks(sd, pack, scene_id):
     """Tick Hands follow chest on the parts the Morph Follow file lists for this scene (2.5.54)."""
     from . import morphfollow
     try:
-        parts = ((morphfollow.read(morphfollow.file_for(pack)).get("scenes") or {}).get(scene_id) or {}).get("parts", [])
+        entry = (morphfollow.read(morphfollow.file_for(pack)).get("scenes") or {}).get(scene_id) or {}
     except (ValueError, OSError):
-        parts = []
+        entry = {}
+    parts = entry.get("parts", [])
+    young = (entry.get("young") or {}).get("parts", [])
     for i, st in enumerate(sd.stages):
         st.follow_chest = sd.shape == 'THREE' and i < 3 and NODE_IDS[i] in parts
+        st.follow_young = sd.shape == 'THREE' and i < 3 and NODE_IDS[i] in young
 
 
 class SSF_OT_SceneNew(bpy.types.Operator):
@@ -932,7 +947,7 @@ class SSF_OT_SceneWrite(bpy.types.Operator):
         # 2.5.54: the clips whose props ride her nipple bones, and the morph table, for FF.
         from . import morphfollow_bl
         try:
-            mf_lines, mf_problem = morphfollow_bl.write_for_scene(context, path, out, chest_parts(sd),
+            mf_lines, mf_problem = morphfollow_bl.write_for_scene(context, path, out, chest_parts(sd), young_parts(sd),
                                                                   game_data_folder(context))
         except Exception as err:   # the pack is written; Morph Follow never undoes that
             mf_lines, mf_problem = [], f"Morph Follow not written: {err}"
@@ -1153,7 +1168,9 @@ class SSF_PT_SceneData(bpy.types.Panel):
             if not three:
                 draw_timing(sb, st)
             else:
-                sb.prop(st, "follow_chest")
+                row = sb.row()
+                row.prop(st, "follow_chest")
+                row.prop(st, "follow_young")
             sb.prop(st, "cue_source")
             notes = []
             lane, fallback = cue_choice(scene, st, notes)

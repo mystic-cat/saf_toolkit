@@ -61,6 +61,12 @@ def main():
     for f in os.listdir(os.path.join(FFA, "clips")):
         if f.startswith("xenogrub_nurse_1_"):
             shutil.copy2(os.path.join(FFA, "clips", f), os.path.join(root, "clips", f))
+            # As exported before 2.5.58 (his game run): no pivot mark; the grub is found by its mouth.
+            dst = os.path.join(root, "clips", f)
+            if f.endswith(".gltf"):
+                g = json.load(open(dst, encoding="utf-8"))
+                if g.get("asset", {}).get("extras", {}).pop("ssf_pivot", None) is not None:
+                    json.dump(g, open(dst, "w", encoding="utf-8"))
     # His game run's state: the xeno role without an offset (he has since set one in the real pack).
     data = json.load(open(pack, encoding="utf-8"))
     for x in data["scenes"]:
