@@ -18,7 +18,6 @@ PART_ITEMS = [('START', "Start", "The Start part: plays once"),
               ('WHOLE', "Whole", "A clip that is the whole scene (no part in the file name)")]
 PART_OF = {'START': "start", 'LOOP': "loop", 'END': "end", 'WHOLE': ""}
 ENUM_OF = {v: k for k, v in PART_OF.items()}
-CUES_KEPT_KEY = "ssf_cue_markers"   # gamepose_bl.CUES_KEPT_KEY: an action's own cue markers
 DEFAULT_SOURCES = r"D:\Dev\Starfield\work\animation\Animations\FFA"
 _pending = {}          # Open Source: what to pick once the file is open
 _sidecar_cache = {}
@@ -197,35 +196,50 @@ def clipsets_tmp():
     return clipfix.TMP_PREFIXES[0]
 
 
-class cue_markers_of:
-    """While an animation that is not on the rig is written, the timeline shows its own cue
-    markers (kept on it by New Animation); the timeline's cue markers come back after."""
+def cues_of_part(scene, plan, action, part):
+    """[(marker name, frame)] for an animation's clip: its own cue markers, else those of another
+    actor's animation of the same part. The cues are the scene's: they are placed on one actor.
 
-    def __init__(self, scene, action, current):
-        self.scene, self.action, self.active = scene, action, action is not current
+    2.5.63 (his juvenile release, 12-18): it was written with the Heatleech as the Target, so the
+    timeline showed the leech's empty list and her clip, on her rig, was written without its cues."""
+    from . import cues_bl
+    owner = scene.get(cues_bl.OWNER_KEY)
+
+    def own(act):
+        if act.name == owner:
+            return [(m.name, m.frame) for m in scene.timeline_markers if cues.cue_id(m.name)]
+        return cues_bl._kept(act)
+    found = own(action)
+    for _top, _rig, other, other_part, _actor, _vco in plan:
+        if found:
+            break
+        if other is not action and other_part == part:
+            found = own(other)
+    return found
+
+
+class cue_markers_of:
+    """While an animation is written, the timeline shows the cue markers `own`; the timeline's
+    cue markers come back after."""
+
+    def __init__(self, scene, own):
+        self.scene, self.own = scene, own
 
     def __enter__(self):
-        if not self.active:
-            return self
         markers = self.scene.timeline_markers
         self.saved = [(m.name, m.frame) for m in markers if cues.cue_id(m.name)]
         for m in [m for m in markers if cues.cue_id(m.name)]:
             markers.remove(m)
-        try:
-            own = json.loads(self.action.get(CUES_KEPT_KEY, "[]"))
-        except ValueError:
-            own = []
-        for name, frame in own:
+        for name, frame in self.own:
             markers.new(name, frame=int(frame))
         return self
 
     def __exit__(self, *_exc):
-        if self.active:
-            markers = self.scene.timeline_markers
-            for m in [m for m in markers if cues.cue_id(m.name)]:
-                markers.remove(m)
-            for name, frame in self.saved:
-                markers.new(name, frame=frame)
+        markers = self.scene.timeline_markers
+        for m in [m for m in markers if cues.cue_id(m.name)]:
+            markers.remove(m)
+        for name, frame in self.saved:
+            markers.new(name, frame=frame)
         return False
 
 
@@ -464,6 +478,9 @@ class SSF_OT_SaveExportSet(bpy.types.Operator):
         if context.active_object is not None and context.active_object.mode != 'OBJECT':
             bpy.ops.object.mode_set(mode='OBJECT')
         keep_frame = scene.frame_current
+        from . import cues_bl
+        cues_bl.sync_markers(scene)   # the timeline belongs to the Target's animation from here on
+        part_cues = [cues_of_part(scene, plan, p[2], p[3]) for p in plan]
         written, notes, failed = [], [], []
         from . import props_bl
         # 2.5.53: props keep the part he sees while every part is written
@@ -474,7 +491,7 @@ class SSF_OT_SaveExportSet(bpy.types.Operator):
         from . import sizesets_bl   # 2.5.61: a size set is written at its own size
         with props_bl.parts_held(), sizesets_bl.held_size(context, key) as held_size:
           try:
-            for top, rig, action, part, actor, vco in plan:
+            for (top, rig, action, part, actor, vco), own_cues in zip(plan, part_cues):
                 current = _action(rig)
                 made = rig.animation_data is None   # an actor with no animation yet
                 stem = clipsets.compose(key, number, part, actor, vco)
@@ -486,7 +503,7 @@ class SSF_OT_SaveExportSet(bpy.types.Operator):
                     if made:
                         rig.animation_data_create()
                     rig.animation_data.action = action
-                    with cue_markers_of(scene, action, current):
+                    with cue_markers_of(scene, own_cues):
                         path, note = operators.write_clip(context, top, export_dir, stem)
                     written.append(path)
                     by_actor.setdefault(top.name, []).append((part, path))

@@ -289,6 +289,7 @@ The model stays as it is. Save the .blend yourself to keep the work; every actio
 
 **Save/Export Set** writes every animation of the set in this file, for every actor, without switching animations by hand.
 - Name the animations like New Animation does: `seed_drain_1_start`, `seed_drain_1_loop`, `seed_drain_1_end`. A second actor's get its token: `seed_drain_1_start_x`.
+- Cues do not depend on the Target (2.5.63): an animation with no cue markers of its own is written with those of the other actor's animation of the same part, so the cues can sit on either actor.
 - An animation without an actor token goes to the actor whose rig it fits. Each clip gets that animation's own cue markers (New Animation keeps them on it); the timeline and the rig are put back afterwards.
 - Then it saves the set's source. **Save this file** (the default from 2.5.32) is one file per set:
   - the open file is saved (a plain Ctrl+S save) and recorded as the set's source; no copy is made;
