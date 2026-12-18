@@ -310,6 +310,67 @@ class SSF_OT_IkGrabHips(bpy.types.Operator):
         return {'FINISHED'}
 
 
+class SSF_OT_IkSections(bpy.types.Operator):
+    """Make scale work by body part: S on a body bone shrinks that part only, and pulls its bones together too. Scale keys you already have keep every bone's size on their frames, and their gaps close. Works in every animation of this rig"""
+    bl_idname = "scene_forge.ik_sections"
+    bl_label = "Turn On Shrink"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    def execute(self, context):
+        armature = ik_rig(context)
+        try:
+            uneven = bodyrig.uneven_handles(context, armature) if bodyrig.is_body(armature) else []
+            done = bodyrig.add_sections(context, armature)
+        except ikrig.IkProblem as err:
+            self.report({'WARNING'}, str(err))
+            return {'CANCELLED'}
+        text = f"Shrink is on for {armature.name}: scaling a body bone shrinks that part and closes its gaps"
+        if done:
+            text += ". Scale keys kept their size in " + ", ".join(f"{a} ({n} frames)" for a, n in done)
+        if uneven:
+            text += (". Look at the size there again, the handle is scaled unevenly: " + ", ".join(uneven))
+        self.report({'WARNING' if uneven else 'INFO'}, text + ".")
+        return {'FINISHED'}
+
+
+class SSF_OT_IkShrink(bpy.types.Operator):
+    """Set the picked body parts to this size on this frame, gaps included, and key it. Pick body bones, or a handle for its whole part (Head, Tail, a tip; Body for all)"""
+    bl_idname = "scene_forge.ik_shrink"
+    bl_label = "Shrink Picked"
+    bl_options = {'REGISTER', 'UNDO'}
+    normal: bpy.props.BoolProperty(default=False, options={'SKIP_SAVE', 'HIDDEN'})
+
+    def execute(self, context):
+        armature = ik_rig(context)
+        if not bodyrig.sections_on(armature):
+            self.report({'WARNING'}, "Click Turn On Shrink first.")
+            return {'CANCELLED'}
+        names = bodyrig.shrink_names(armature)
+        if not names:
+            self.report({'WARNING'}, f"Pick body bones (or an orange handle) of {armature.name} in Pose mode first.")
+            return {'CANCELLED'}
+        size = 1.0 if self.normal else context.scene.ssf_shrink_size
+        start = bodyrig.shrink(context, armature, names, size)
+        frame = context.scene.frame_current
+        text = f"{len(names)} bone(s) at {size:.2f}, "
+        text += f"keyed on frame {frame}" if ikrig._action(armature) is not None else "not keyed (no animation)"
+        if start is not None:
+            text += f"; their size before is keyed on frame {start}, so the change runs from there"
+        self.report({'INFO'}, text + ".")
+        return {'FINISHED'}
+
+
+def draw_shrink(layout, context, armature):
+    col = layout.column(align=True)
+    if not bodyrig.sections_on(armature):
+        col.operator("scene_forge.ik_sections", icon='FULLSCREEN_EXIT')
+        return
+    col.prop(context.scene, "ssf_shrink_size", slider=True)
+    row = col.row(align=True)
+    row.operator("scene_forge.ik_shrink", icon='FULLSCREEN_EXIT')
+    row.operator("scene_forge.ik_shrink", text="Back to 1.0", icon='LOOP_BACK').normal = True
+
+
 NOTE_KEY = "ssf_ik_note"
 THIGH_NOTE = "The thigh twist bones now turn with the thigh as in the game (the hip no longer wrings). "
 
@@ -385,6 +446,9 @@ def register_handlers():
         bpy.app.handlers.depsgraph_update_post.append(ikrig.autokey_handles)
     if ikrig.forget_body_keys not in bpy.app.handlers.load_pre:
         bpy.app.handlers.load_pre.append(ikrig.forget_body_keys)
+    bpy.types.Scene.ssf_shrink_size = bpy.props.FloatProperty(
+        name="Part Size", default=0.7, min=0.05, max=2.0, precision=2,
+        description="Size Shrink Picked gives the picked body parts (1.0 is their normal size)")
     bpy.types.Scene.ssf_ik_keep_between = bpy.props.BoolProperty(
         name="Keep the in-between look", default=False,
         description="Remove keys the legs and arms on every frame of each animation (not only its "
@@ -401,6 +465,8 @@ def unregister_handlers():
     for h in list(bpy.app.handlers.load_pre):
         if getattr(h, "__name__", "") == "forget_body_keys":
             bpy.app.handlers.load_pre.remove(h)
+    if hasattr(bpy.types.Scene, "ssf_shrink_size"):
+        del bpy.types.Scene.ssf_shrink_size
     if hasattr(bpy.types.Scene, "ssf_ik_keep_between"):
         del bpy.types.Scene.ssf_ik_keep_between
     if _after_load in bpy.app.handlers.load_post:
@@ -428,6 +494,7 @@ def draw_ik(layout, context):
             row.operator("scene_forge.ik_remove", text="Remove IK Body Curve", icon='X')
             layout.prop(context.scene, "ssf_ik_keep_between")
             unkeyed_line(layout, armature)
+            draw_shrink(layout, context, armature)
             layout.label(text="Orange handles: Body moves it all; Head and Tail bend the body.", icon='INFO')
             layout.label(text="Mid handles shape the curve. R on Head or Tail turns only that end.", icon='INFO')
         else:
@@ -469,4 +536,5 @@ def draw_ik(layout, context):
         layout.operator("scene_forge.ik_add", text="Add IK Legs and Arms", icon='CON_KINEMATIC')
 
 
-classes = (SSF_OT_IkAdd, SSF_OT_IkRemove, SSF_OT_IkKeyAnimation, SSF_OT_IkKeyAsShown, SSF_OT_IkGrabHips)
+classes = (SSF_OT_IkAdd, SSF_OT_IkRemove, SSF_OT_IkKeyAnimation, SSF_OT_IkKeyAsShown, SSF_OT_IkGrabHips,
+           SSF_OT_IkSections, SSF_OT_IkShrink)

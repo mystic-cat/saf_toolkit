@@ -17,6 +17,8 @@ their own, starting where they leave the tail.
 """
 import math
 
+import re
+
 import bpy
 from mathutils import Matrix, Vector
 
@@ -521,6 +523,8 @@ def match_pose(context, armature, basis, key_frame=None):
     ikrig._update(context)
     want = {n: pb[n].matrix.copy() for n in names}
     _place(context, armature, segs, want, key_frame=key_frame)
+    if sections_on(armature):
+        set_sections(armature, want, key_frame)
     ikrig.mute(armature, False)
     _fit_riders(context, armature, segs, want, key_frame=key_frame)
     return ikrig._deviation(armature, want, names)
@@ -565,3 +569,230 @@ def remove_curves(armature):
         bpy.data.objects.remove(obj, do_unlink=True)
         if data is not None and data.users == 0:
             bpy.data.curves.remove(data)
+
+
+# --------------------------------------------------------------------------------------------
+# Shrink by section (2.5.62). His words (12-18): "The tools needs to be able to shrink bones and
+# the distance between bones ... just shrink parts of their body on frames and return it to the
+# normal scale (1.0)." Before, the Spline IK laid the chain out at full length whatever the
+# bones' scale, and S on a bone shrank everything after it.
+# With sections on, a body bone's own scale is the size of its section alone: its neighbours
+# keep theirs, and the helper to the next joint carries the same scale, so the gap closes too
+# (Spline IK's own "bone original" mode). Nothing compensates with a second key, so in-between
+# frames are exact. Blender keeps it all: ordinary drivers and constraint settings.
+# --------------------------------------------------------------------------------------------
+
+def sections_on(armature):
+    if not is_body(armature):
+        return False
+    spline = [c for p in armature.pose.bones if ikrig.is_control(p.name)
+              for c in p.constraints if c.type == 'SPLINE_IK']
+    return bool(spline) and all(c.y_scale_mode == 'BONE_ORIGINAL' for c in spline)
+
+
+def _factors(segs, seg, index):
+    """(expression, {var: handle}): what the handles' scale does to the joint at `index`."""
+    n = len(seg["groups"])
+    ramp = index / (n - 1) if n > 1 else 1.0
+    handles = {"e": end_name(seg), "m": mid_name(seg), "b": BODY}
+    expr = f"*(1+(e-1)*{ramp:.6g})*m*b"
+    if seg["anchor"]:            # a tail tip goes with the end of the half it leaves
+        host = next(s for s in segs if seg["anchor"] in s["bones"])
+        handles.update({"t": end_name(host), "u": mid_name(host)})
+        expr += "*t*u"
+    return expr, handles
+
+
+def section_drivers(armature):
+    segs = find(armature)
+    pb = armature.pose.bones
+
+    def drive(bone, i, setup, expr, handles):
+        fc = pb[bone].driver_add("scale", i)
+        for mod in list(fc.modifiers):
+            fc.modifiers.remove(mod)
+        d = fc.driver
+        d.type = 'SCRIPTED'
+        setup(d)
+        for var, handle in handles.items():
+            ikrig._prop_var(d, var, armature, f'pose.bones["{handle}"].scale[{i}]')
+        d.expression = expr
+
+    for seg in segs:
+        for j in range(len(seg["groups"]) - 1):
+            helper, game = helper_name(seg, j), seg["groups"][j][-1]
+            extra, handles = _factors(segs, seg, j)
+            pb[helper].driver_remove("scale")
+
+            # One even scale on the helper (an uneven one would skew the bone on it); a handle
+            # he scaled on one axis only counts by its mean here, by its axes on the riders.
+            def own(d, game=game, handles=handles):
+                for var, bone in {"o": game, **handles}.items():
+                    for k in range(3):
+                        ikrig._prop_var(d, f"{var}{k}", armature, f'pose.bones["{bone}"].scale[{k}]')
+            even = "(o0+o1+o2)/3" + re.sub(r"[a-z]", lambda v: f"({v[0]}0+{v[0]}1+{v[0]}2)/3", extra)
+            for i in range(3):
+                drive(helper, i, own, even, {})
+        where = {b: gi for gi, g in enumerate(seg["groups"]) for b in g}
+        for j, game in _riders(seg):
+            extra, handles = _factors(segs, seg, where[game])
+            rider = rider_name(game)
+            pb[rider].driver_remove("scale")
+            for i in range(3):
+                def shown(d, game=game, i=i, j=j):
+                    ikrig._prop_var(d, "o", armature, f'pose.bones["{game}"].scale[{i}]')
+                    ikrig._transform_var(d, "p", armature, "")
+                    ikrig._transform_var(d, "h", armature, helper_name(seg, j))
+                drive(rider, i, shown, "o*p/h" + extra, handles)
+
+
+def _mean(scale):
+    return (abs(scale[0] * scale[1] * scale[2])) ** (1 / 3)
+
+
+def _to_sections(armature, read):
+    """{bone: section scale} from inherited scales: read(name) gives a bone's own scale."""
+    bones, every = armature.data.bones, set(game_bones(armature))
+    out = {}
+    for n in game_bones(armature):
+        s = Vector(read(n))
+        p = bones[n].parent
+        while p is not None and p.name in every:
+            s *= _mean(read(p.name))
+            p = p.parent
+        out[n] = s
+    return out
+
+
+def _convert_action(armature, action):
+    """Rewrite the action's scale keys from inherited to section scale: each keyed frame shows
+    every bone at the size it had. Returns the frames rewritten."""
+    every = game_bones(armature)
+    curves = {n: [action.fcurves.find(f'pose.bones["{n}"].scale', index=i) for i in range(3)] for n in every}
+    frames = sorted({k.co.x for cs in curves.values() for c in cs if c is not None for k in c.keyframe_points})
+    got = {f: _to_sections(armature, lambda n, f=f: [c.evaluate(f) if c is not None else 1.0 for c in curves[n]])
+           for f in frames}
+    if all(abs(v - 1.0) < 1e-6 for by in got.values() for s in by.values() for v in s):
+        return 0
+    for n in every:
+        if not any(curves[n]) and all(abs(v - 1.0) < 1e-6 for f in frames for v in got[f][n]):
+            continue
+        for i in range(3):
+            c = curves[n][i] or action.fcurves.new(f'pose.bones["{n}"].scale', index=i, action_group=n)
+            for f in frames:
+                c.keyframe_points.insert(f, got[f][n][i], options={'FAST'})
+            c.update()
+    return len(frames)
+
+
+def uneven_handles(context, armature):
+    """The rig's animations that scale a handle by different amounts per axis: their sizes
+    change a little when sections go on (the handle's own numbers then show exactly)."""
+    out = []
+    for act in ikrig.own_actions(context, armature):
+        for h in ikrig.handle_names(armature):
+            cs = [act.fcurves.find(f'pose.bones["{h}"].scale', index=i) for i in range(3)]
+            frames = {k.co.x for c in cs if c is not None for k in c.keyframe_points}
+            if any(max(v) - min(v) > 1e-3 for v in
+                   ([c.evaluate(f) if c is not None else 1.0 for c in cs] for f in frames)):
+                out.append(f"{h} in {act.name}")
+    return out
+
+
+def add_sections(context, armature):
+    """Turn sections on for this rig, in every animation of it. Returns [(animation, frames)]
+    whose scale keys were rewritten."""
+    if not is_body(armature):
+        raise ikrig.IkProblem("Add IK Body Curve first (Xenogrub and Heatleech).")
+    if sections_on(armature):
+        return []
+    scene = context.scene
+    pb = armature.pose.bones
+    action = ikrig._action(armature)
+    with ikrig.quiet():
+        now = _to_sections(armature, lambda n: tuple(pb[n].scale))
+        actions = ikrig.own_actions(context, armature)
+        done = [(a.name, f) for a in actions for f in [_convert_action(armature, a)] if f]
+        for n, s in now.items():
+            pb[n].scale = s
+        for seg in find(armature):
+            for j in range(len(seg["groups"]) - 1):
+                armature.data.bones[helper_name(seg, j)].inherit_scale = 'NONE'
+                for c in pb[helper_name(seg, j)].constraints:
+                    if c.type == 'SPLINE_IK':
+                        c.y_scale_mode = c.xz_scale_mode = 'BONE_ORIGINAL'
+        section_drivers(armature)
+        ikrig._update(context)
+        if action is not None and done:
+            scene.frame_set(scene.frame_current, subframe=scene.frame_subframe)
+    return done
+
+
+def set_sections(armature, want, key_frame=None):
+    """Sections on: give each body bone the section scale that shows it at its size in `want`
+    (the handles' own scale is 1, as _set leaves it)."""
+    pb = armature.pose.bones
+    action = ikrig._action(armature)
+    for n in game_bones(armature):
+        s = want[n].to_scale()
+        pb[n].scale = s
+        if key_frame is not None and (any(abs(v - 1.0) > 1e-5 for v in s) or (
+                action is not None and action.fcurves.find(f'pose.bones["{n}"].scale', index=0) is not None)):
+            pb[n].keyframe_insert("scale", frame=key_frame, group=n)
+
+
+def shrink_names(armature):
+    """The bones Shrink works on from what is picked: a handle counts as its part of the body; a
+    bone off the curve under a picked one goes with it already."""
+    out = set()
+    for b in armature.data.bones:
+        if b.select and not b.hide:
+            out |= picked(armature, b.name) if ikrig.is_control(b.name) else {b.name}
+    every = set(game_bones(armature))
+
+    def carried(name):
+        p = armature.data.bones[name].parent
+        while p is not None:
+            if p.name in out:
+                return True
+            p = p.parent
+        return False
+    return sorted(n for n in out if n in every or not carried(n))
+
+
+def _hold_scale(action, pbone, frame):
+    """Key the bone's scale on `frame` at the value it has there. False when it has a key there."""
+    path = f'pose.bones["{pbone.name}"].scale'
+    curves = [action.fcurves.find(path, index=i) for i in range(3)]
+    if all(c is not None and any(abs(k.co.x - frame) < 0.01 for k in c.keyframe_points) for c in curves):
+        return False
+    for i, c in enumerate(curves):
+        value = c.evaluate(frame) if c is not None else pbone.scale[i]
+        c = c or action.fcurves.new(path, index=i, action_group=pbone.name)
+        c.keyframe_points.insert(frame, value)
+        c.update()
+    return True
+
+
+def shrink(context, armature, names, size, key=True):
+    """Set the bones' section size, keyed on the current frame. Their size on the keyed frame
+    before is keyed there first, so the change runs from that frame and not from further back.
+    Returns the frame the change starts from, or None."""
+    pb = armature.pose.bones
+    frame = context.scene.frame_current
+    action = ikrig._action(armature)
+    earlier = [f for f in ikrig.keyed_frames(action) if f < frame]
+    start = None
+    with ikrig.quiet():
+        for n in names:
+            if key and action is not None:
+                if earlier and _hold_scale(action, pb[n], earlier[-1]):
+                    start = earlier[-1]
+                pb[n].scale = (size, size, size)
+                pb[n].keyframe_insert("scale", frame=frame, group=n)
+            else:
+                pb[n].scale = (size, size, size)
+        ikrig._update(context)
+        if key and action is not None and frame in ikrig.unkeyed_handle_frames(armature, action):
+            ikrig.key_controls_now(armature, frame)
+    return start

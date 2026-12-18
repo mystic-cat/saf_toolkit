@@ -1035,6 +1035,10 @@ def _prop_var(drv, name, armature, path):
 def add_scale_drivers(armature):
     """Drive every rider's scale from its game bone's own scale (and the handles' scale on a
     body curve). Simple expressions only: no Python scripts need to run."""
+    from . import bodyrig
+    if bodyrig.sections_on(armature):      # 2.5.62: shrink by section has its own
+        bodyrig.section_drivers(armature)
+        return True
     bones = armature.data.bones
     pb = armature.pose.bones
     for game, rider, extra, handles in scale_pairs(armature):
@@ -1392,10 +1396,9 @@ def _remove_controls(context, armature, every_frame=False):
         if cur in frames:
             pb[n].keyframe_insert("location", frame=cur, group=n)
             pb[n].keyframe_insert("rotation_quaternion", frame=cur, group=n)
-        if n in action_scaled:
-            pb[n].scale = now[n].to_scale()
-            if cur in frames:
-                pb[n].keyframe_insert("scale", frame=cur, group=n)
+        pb[n].scale = now[n].to_scale()
+        if n in action_scaled and cur in frames:
+            pb[n].keyframe_insert("scale", frame=cur, group=n)
     dropped = drop_control_keys(armature, [a for a, _f, _b in plans] + [
         a for a in own_actions(context, armature) if a not in [p[0] for p in plans]])
     _delete_bones(context, armature)
@@ -1770,12 +1773,14 @@ def _key_action(context, armature, action):
     if has_fingers(armature) and not any(fc.data_path.startswith(f'pose.bones["{FINGERS}"]') for fc in action.fcurves):
         pb[FINGERS].matrix_basis = Matrix()
     try:
+        # Every frame's own pose first: match_pose rewrites scale keys when sections are on (2.5.62)
+        plain = {}
         for f in frames:
             scene.frame_set(f)
-            mute(armature, True)
-            _update(context)
-            plain = {p.name: p.matrix_basis.copy() for p in pb if not is_control(p.name)}
-            worst = _most(worst, match_pose(context, armature, plain, key_frame=f))
+            plain[f] = {p.name: p.matrix_basis.copy() for p in pb if not is_control(p.name)}
+        for f in frames:
+            scene.frame_set(f)
+            worst = _most(worst, match_pose(context, armature, plain[f], key_frame=f))
             _stage("key_partial")
     finally:
         mute(armature, False)

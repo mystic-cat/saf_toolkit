@@ -165,6 +165,20 @@ For a scene that plays at one creature size (e.g. a Xenogrub nurse version at 0.
 - Move the young with its bones or its Body handle, not its top object: the top object's place is shared by every size.
 - The scene's size tags are not written yet; each size needs its own scene in the Scene Builder.
 
+### Shrink a body part, gaps included (2.5.62)
+With **IK Body Curve** on (Xenogrub and Heatleech), scaling a bone made the skin smaller but the curve kept the bones as far apart as before, and everything after the bone shrank with it. **Turn On Shrink**, in the IK box, changes that for the rig: a body bone's scale is the size of that part alone, and its bones pull together by the same amount.
+
+1. Click **Turn On Shrink** once per rig. It works in every animation of the rig.
+2. Go to a frame. In Pose mode pick the body bones, or an orange handle for its whole part (Head, Tail, a tip; Body for all).
+3. Set **Part Size** and click **Shrink Picked**. It is keyed on that frame, and the size before is keyed on the keyed frame before, so the change runs between those two.
+4. Later, with the same bones picked, go to the frame where it should be normal and click **Back to 1.0**. To hold a size for a while, click Shrink Picked on the last frame of the hold too.
+
+- S and I on a body bone do the same by hand.
+- Scale keys from before keep every bone's size on their keyed frames, but their gaps close now, so look at those frames again. With a handle scaled unevenly (different X, Y and Z) the sizes there change a little too; the button names those animations.
+- The rest of the half slides along the curve to close the gap; the handles stay where they are.
+- Remove takes it off with the IK and keeps the look as plain keys. After adding IK again, click Turn On Shrink again.
+- IK Legs and Arms (VCO bodies, Terrormorph, Quadrupeds) does not have it yet.
+
 ### Pivot at Contact Point (creatures that must meet her at any size)
 OSF places each actor's origin at the scene anchor plus the role's `offset` (metres, not scaled), and the actor's scale shrinks the clip's own travel. A grub at scale 0.6 that travels 50 cm to her chest in the clip only travels 30 cm and misses. Re-rooted, its contact point sits at its origin and the role's offset puts that point on her, so newborn, juvenile and adult all meet at the same place.
 
