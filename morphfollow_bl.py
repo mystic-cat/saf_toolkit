@@ -297,6 +297,26 @@ def young_bone(pack_path, scene_dict, young_idx):
     return "COM", []
 
 
+def unkeyed_young(pack_path, y_clips):
+    """The young's clip specs whose written file has no translation keys on its follow bone (2.5.60)."""
+    import json
+    from . import contact
+    out = []
+    for spec, c in sorted(y_clips.items()):
+        y = c.get("young")
+        if not y:
+            continue
+        try:
+            with open(scenepack.clip_file(pack_path, spec), encoding="utf-8") as fh:
+                g = json.load(fh)
+        except (OSError, ValueError):
+            out.append(spec)
+            continue
+        if not contact.keyed(g, y["bone"]):
+            out.append(spec)
+    return out
+
+
 def role_indices(scene_dict, young):
     """(her role index, the young's role index): the young's role is the one whose clips are named for
     the young's animations (actor suffix _x), hers the first other one."""
@@ -386,7 +406,7 @@ def write_for_scene(context, pack_path, scene_dict, chest_parts=(), young_parts=
         return [], "the Morph Follow file would be in the game folder; write the repo's pack instead"
     rig = her_rig(context)
     entry, clips, notes = morphfollow.follows(scene_dict, arms(rig), chest_parts)
-    link, y_entry = None, {}
+    link, y_entry, unkeyed = None, {}, []
     if young_parts:
         link = young_link(context.scene, rig)
         if link is None:
@@ -405,6 +425,7 @@ def write_for_scene(context, pack_path, scene_dict, chest_parts=(), young_parts=
                     scene_dict, list(young_parts), her_i, young_i, pec, chest_chain(rig, pec), ybone, yparents)
                 notes += y_notes
                 entry, clips = morphfollow.join(entry, clips, y_entry, y_clips)
+                unkeyed = unkeyed_young(pack_path, y_clips)
     try:
         old = morphfollow.read(path)
     except (ValueError, OSError) as err:
@@ -440,6 +461,10 @@ def write_for_scene(context, pack_path, scene_dict, chest_parts=(), young_parts=
             y = entry["young"]
             lines.append(f"Morph Follow: in {', '.join(y['parts'])} the young ({link[0].name}) follows her {nip} "
                          f"(its {y['bone']} moves with {y['with']}; {counts}) in {path}")
+            for spec in unkeyed:
+                lines.append(f"WARNING: {spec.rsplit('/', 1)[-1]} does not key {y['bone']}, so the game cannot move "
+                             f"the young there: export the set again (Save/Export Set) with Young follows chest "
+                             f"ticked, then Write Scene to Pack")
         for spec in sorted(curves):
             w = curves[spec]
             lines.append(f"Morph Follow: {spec.rsplit('/', 1)[-1]} fades: " + ", ".join(f"{t:g}s {v:g}" for t, v in w))

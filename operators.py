@@ -402,6 +402,21 @@ class ClipNotReady(Exception):
     """A written clip failed the fix, the contact pivot or the final check."""
 
 
+def young_follows_here(context, top_root):
+    """True when this actor is the young her TF_Nipple link follows and the Scene Builder has Young
+    follows chest ticked on this clip's part (2.5.60)."""
+    from . import clipsets, morphfollow_bl, scene_bl
+    sd = getattr(context.scene, "ssf_scene", None)
+    parts = scene_bl.young_parts(sd) if sd is not None else []
+    if not parts:
+        return False
+    part = clipsets.parse(own_action_name(top_root) or "").part
+    if {"start": "in", "loop": "loop", "end": "out"}.get(part) not in parts:
+        return False
+    link = morphfollow_bl.young_link(context.scene, morphfollow_bl.her_rig(context))
+    return link is not None and link[0] is utils.find_armature_in_hierarchy(top_root)
+
+
 def finish_clip(context, top_root, export_path):
     """Every clip writer ends here: clip fix, contact pivot if on, then a check of the file.
 
@@ -437,6 +452,17 @@ def finish_clip(context, top_root, export_path):
                 note += f" (not re-rooted: {top_root.name} is the anchor; the contact point is on the other actor)"
         except (contact.ContactError, ValueError) as err:
             raise ClipNotReady(f"the contact-point pivot failed: {err}")
+    if young_follows_here(context, top_root):
+        # 2.5.60: MARS moves the young's top bone (COM) with her nipple's morph shift; OSF gives it a
+        # slot only when the clip keys it. The leech's clips did not key COM.
+        with open(export_path, "r", encoding="utf-8") as fh:
+            gltf = json.load(fh)
+        bone = contact.top_bone(gltf)
+        got = contact.hold_keys(gltf, [bone]) if bone else []
+        if got:
+            with open(export_path, "w", encoding="utf-8") as fh:
+                json.dump(gltf, fh)
+            note += f" ({', '.join(got)} keyed at rest so the young can follow her chest in game)"
     problems, warnings = clipfix.check_file(export_path, allow_physics=keep_physics, linked_physics=held)
     if problems:
         raise ClipNotReady("; ".join(problems))

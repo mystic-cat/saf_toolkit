@@ -147,6 +147,41 @@ def main():
           (her.animation_data.action.name, scene.frame_current))
     check("the report names the young", f"the young ({young_name}) follows her TF_Nipple_L" in report)
 
+    # 2.5.60: OSF gives MARS no slot for an unkeyed joint. The pack's leech clips do not key COM: warned.
+    src_keyed = {p: addon.contact.keyed(json.load(open(os.path.join(out, "clips", f"{kind}_nurse_1_{p}_x.gltf"),
+                                                         encoding="utf-8")), "COM") for p in ("start", "loop", "end")}
+    print("COM keyed in his pack's young clips:", src_keyed)
+    warned = [l for l in report.splitlines() if l.startswith("WARNING:") and "does not key COM" in l]
+    check("a warning for each young clip of his pack that does not key COM",
+          len(warned) == sum(not v for v in src_keyed.values()), warned)
+    # Save/Export Set with the ticks on writes COM keys into the young's clips; then no warning.
+    top = her
+    while top.parent is not None:
+        top = top.parent
+    scene.ssf_export_target = top.name
+    scene.ssf_set_name, scene.ssf_set_number = f"{kind}_nurse", 1
+    scene.ssf_custom_export_path = os.path.join(out, "clips")
+    os.makedirs(os.path.join(root, "sources"), exist_ok=True)
+    scene.ssf_source_folder = os.path.join(root, "sources")
+    scene.ssf_set_part = 'WHOLE'
+    scene.ssf_set_save_mode = 'COPY'
+    r = bpy.ops.scene_forge.save_export_set()
+    sets_text = "\n".join(l.body for l in bpy.data.texts["Scene Forge sets"].lines)
+    check("Save/Export Set", r == {'FINISHED'})
+    after = {}
+    for p in ("start", "loop", "end"):
+        g = json.load(open(os.path.join(out, "clips", f"{kind}_nurse_1_{p}_x.gltf"), encoding="utf-8"))
+        after[p] = addon.contact.keyed(g, "COM")
+    check("after the export every young clip keys COM", all(after.values()), after)
+    check("the export note says COM was keyed only where it was not before",
+          ("keyed at rest so the young can follow" in sets_text) == (not all(src_keyed.values())))
+    her_com = json.load(open(os.path.join(out, "clips", f"{kind}_nurse_1_loop_f_vco.gltf"), encoding="utf-8"))
+    check("her clips are written as before (no young keys note on her)",
+          "HumanFemale VCO" not in [l.split(":")[0] for l in sets_text.splitlines() if "keyed at rest" in l])
+    bpy.ops.scene_forge.scene_write('EXEC_DEFAULT')
+    report2 = "\n".join(l.body for l in bpy.data.texts["Scene Forge scene"].lines)
+    check("Write Scene to Pack again: no COM warning", "does not key COM" not in report2)
+
     # Reload: the ticks come back from the file.
     for st in sd.stages:
         st.follow_young = False

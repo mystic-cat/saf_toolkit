@@ -353,3 +353,58 @@ def pivot_info(gltf, points=KNOWN_POINTS, near=0.01):
         if min(math.sqrt(sum(c * c for c in m)) for m in mids) < near:
             return {"bone": " and ".join(pair), "offset": None, "how": "found"}
     return None
+
+
+def top_bone(gltf):
+    """The single node under Root (COM), or None."""
+    nodes = gltf.get("nodes") or []
+    names = [n.get("name", "") for n in nodes]
+    if "Root" not in names:
+        return None
+    kids = nodes[names.index("Root")].get("children", [])
+    return names[kids[0]] if len(kids) == 1 else None
+
+
+def keyed(gltf, name):
+    """True when the first animation has a translation channel on the named node."""
+    nodes = gltf.get("nodes") or []
+    idx = [i for i, n in enumerate(nodes) if n.get("name") == name]
+    anim = (gltf.get("animations") or [{}])[0]
+    return bool(idx) and any(c["target"].get("node") == idx[0] and c["target"].get("path") == "translation"
+                             for c in anim.get("channels", []))
+
+
+def hold_keys(gltf, names):
+    """Key each named node's translation and rotation at its rest value over the clip, when the first
+    animation has no channel at all for it (2.5.60: OSF gives MARS no slot for a joint the clip does not key, so
+    an unkeyed COM on the leech could not follow her chest). Returns the names keyed."""
+    nodes = gltf.get("nodes") or []
+    anims = gltf.get("animations") or []
+    if not anims:
+        return []
+    anim, cache, done = anims[0], {}, []
+    t0, t1 = time_range(gltf)
+    times = [t0, t1] if t1 > t0 else [t0]
+    times_acc = None
+    for name in names:
+        idx = next((i for i, n in enumerate(nodes) if n.get("name") == name), None)
+        if idx is None:
+            continue
+        if any(c["target"].get("node") == idx for c in anim["channels"]):
+            continue    # keyed already: it has its slot (the grub's COM, moved by the pivot)
+        added = False
+        for path, rest, kind in (("translation", (0.0, 0.0, 0.0), "VEC3"), ("rotation", (0.0, 0.0, 0.0, 1.0), "VEC4")):
+            if any(c["target"].get("node") == idx and c["target"].get("path") == path for c in anim["channels"]):
+                continue
+            if times_acc is None:
+                times_acc = append_accessor(gltf, times, "SCALAR", cache)
+            value = tuple(nodes[idx].get(path, rest))
+            anim["samplers"].append({"input": times_acc, "interpolation": "LINEAR",
+                                     "output": append_accessor(gltf, [value] * len(times), kind, cache)})
+            anim["channels"].append({"sampler": len(anim["samplers"]) - 1, "target": {"node": idx, "path": path}})
+            added = True
+        if added:
+            done.append(name)
+    if done:
+        _flush(gltf, cache)
+    return done
