@@ -301,8 +301,7 @@ class SSF_OT_SetActorSize(bpy.types.Operator):
                 fc.data_path == "scale" for fc in top.animation_data.action.fcurves):
             self.report({'WARNING'}, f"{top.name} has scale keys; remove them first so the size holds.")
             return {'CANCELLED'}
-        top.scale = (size, size, size)
-        top["ssf_size"] = size
+        utils.set_actor_size(top, size)
         self.report({'INFO'}, f"{top.name} shown at size {size:.2f}. Pose and export at this size; "
                               f"the game must show this actor at {size:.2f} for the clip to line up.")
         return {'FINISHED'}
@@ -337,7 +336,12 @@ class SSF_OT_ExportClip(bpy.types.Operator):
             return {'CANCELLED'}
         folders.remember("clips", export_dir)
         try:
-            export_path, note = write_clip(context, top_root, export_dir, custom_name)
+            # 2.5.61: a size set's clip is written at that size, whatever the view shows
+            from . import clipsets, sizesets_bl
+            with sizesets_bl.held_size(context, clipsets.parse(own_action_name(top_root) or "").set) as held:
+                export_path, note = write_clip(context, top_root, export_dir, custom_name)
+            if held.note:
+                note += f" ({held.note})"
         except ClipNotReady as err:
             self.report({'ERROR'}, str(err))
             return {'CANCELLED'}

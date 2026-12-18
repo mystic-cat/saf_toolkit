@@ -5,6 +5,7 @@ from . import ik_bl
 from . import poselib_bl
 from . import playset
 from . import sets_bl
+from . import sizesets_bl
 from . import props_bl
 from . import utils
 
@@ -35,6 +36,7 @@ class SSF_PT_Panel(bpy.types.Panel):
         box = layout.box()
         box.label(text="Animate", icon='ACTION')
         utils.draw_target(box, context, offer_name=True)
+        sizesets_bl.draw_sizes(box, context)
         sets_bl.draw_parts(box, context)
         box.operator("scene_forge.new_animation", text="New Animation...", icon='ACTION_TWEAK')
         box.operator("scene_forge.copy_animation_from_file", text="Copy Animation From File...", icon='APPEND_BLEND')

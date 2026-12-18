@@ -20,6 +20,16 @@ class Clip:
 
 
 class ParseTest(unittest.TestCase):
+    def test_stage_is_the_last_set_word(self):
+        self.assertEqual(clipsets.split_stage("heatleech_carry_newborn"), ("heatleech_carry", "newborn"))
+        self.assertEqual(clipsets.split_stage("heatleech_carry"), ("heatleech_carry", ""))
+        self.assertEqual(clipsets.split_stage("adult"), ("adult", ""))
+        p = clipsets.parse("heatleech_carry_juvenile_1_start_f_vco")
+        self.assertEqual((clipsets.split_stage(p.set), p.number, p.part),
+                         (("heatleech_carry", "juvenile"), 1, "start"))
+        names = [f"heatleech_carry_{s}_1" for s in clipsets.STAGES]
+        self.assertEqual(clipsets.near_misses(names, "heatleech_carry_newborn", 1), [])
+
     def test_rule_names(self):
         p = clipsets.parse("seed_drain_1_start_f.gltf")
         self.assertEqual((p.set, p.number, p.part, p.actor, p.vco), ("seed_drain", 1, "start", "f", False))

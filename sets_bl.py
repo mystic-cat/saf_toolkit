@@ -471,7 +471,8 @@ class SSF_OT_SaveExportSet(bpy.types.Operator):
         operators.SET_HELD.clear()
         operators.SET_HELD.update(held_by_top)
         by_actor = {}
-        with props_bl.parts_held():
+        from . import sizesets_bl   # 2.5.61: a size set is written at its own size
+        with props_bl.parts_held(), sizesets_bl.held_size(context, key) as held_size:
           try:
             for top, rig, action, part, actor, vco in plan:
                 current = _action(rig)
@@ -506,6 +507,8 @@ class SSF_OT_SaveExportSet(bpy.types.Operator):
         for top_name, bones in sorted(held_by_top.items()):
             notes.append(f"{top_name}: every part keeps {', '.join(sorted(bones))} (a Bone Track link moves "
                          "it in one part), so the parts blend into each other in game")
+        if held_size.note:
+            notes.append(held_size.note)
         folders.remember("clips", export_dir)
         pack = pack_of(scene)
         refs = [scenepack.clip_ref(pack, p) for p in written] if pack else []

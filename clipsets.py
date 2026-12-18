@@ -19,6 +19,7 @@ import os
 import re
 
 PARTS = ("start", "loop", "end")
+STAGES = ("newborn", "juvenile", "adolescent", "adult")   # a size set's last set word (2.5.61)
 _ACTOR = re.compile(r"^([fmx])(\d?)$")
 _SPLIT = re.compile(r"[_\-. ]+")
 SIDECAR_SUFFIX = ".sceneforge.json"
@@ -80,6 +81,16 @@ def compose(set_key, number, part="", actor="", vco=False):
     if vco:
         bits.append("vco")
     return "_".join(b for b in bits if b)
+
+
+def split_stage(set_key):
+    """(base, stage): heatleech_carry_newborn -> (heatleech_carry, newborn); stage '' without one."""
+    base, _sep, last = set_key.rpartition("_")
+    return (base, last) if base and last in STAGES else (set_key, "")
+
+
+def join_stage(base, stage):
+    return f"{base}_{stage}" if stage else base
 
 
 def action_stem(set_key, number, part=""):

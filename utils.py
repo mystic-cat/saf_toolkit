@@ -365,6 +365,24 @@ SIZE_STAGES = (
 CUSTOM_NUMBER = 4
 
 
+# The race stamp's rows in SIZE_STAGES; any other race takes OTHER (FF's StageScale goes by race).
+STAGE_RACES = {"LarvaA": "XENO", "ParasiteA": "HEAT", "Terrormorph": "TERROR"}
+
+
+def stage_row(top, stage):
+    """(SIZE_STAGES key, size) of a growth stage (newborn, juvenile, adolescent, adult) for this creature."""
+    race = get_race_stamp(top)
+    race = race[:-4] if race.endswith("Race") else race
+    key = "ADULT" if stage == "adult" else f"{STAGE_RACES.get(race, 'OTHER')}_{stage.upper()}"
+    return key, next(size for k, _label, size, _n in SIZE_STAGES if k == key)
+
+
+def set_actor_size(top, size):
+    """Scale the actor's top object evenly, and remember the size on it."""
+    top.scale = (size, size, size)
+    top["ssf_size"] = size
+
+
 def size_stage_items(_self=None, _context=None):
     items = [(key, label, f"Scale {size:.2f}", number) for key, label, size, number in SIZE_STAGES]
     items.append(("CUSTOM", "Custom", "Type any size", CUSTOM_NUMBER))

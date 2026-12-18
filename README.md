@@ -150,6 +150,21 @@ For a scene that plays at one creature size (e.g. a Xenogrub nurse version at 0.
 - **Before 2.5.39** the actor broke when sized. The Body handle's hold on COM dropped the size, and the body curve stayed at the size it had when the IK was added.
 - **Files with IK from before:** they mend themselves when opened. The IK box then says "IK updated (sizing with the IK on)"; save to keep it. No key changes.
 
+### One .blend, a set per size (2.5.61)
+**SF Model > Animate** has a button per size of the young, with FF's sizes for its race: Newborn, Juvenile, Adolescent, Adult. One click works on that size: every actor goes on its animations, the young is shown at its size, and the Set name, Part, cue markers and timeline follow. A button with a + has no set yet; it asks, then makes one.
+
+1. Name the first set as usual (`heatleech_carry_1`) and pose it at its size.
+2. Click that size's button. With the young already at that size the box offers **Use these**: the animations are renamed `heatleech_carry_newborn_1`, with no copy.
+3. Click the next size and OK. Every animation of the set is copied (`heatleech_carry_juvenile_1`, `..._x`), with its keys, cue markers and contact settings. Adjust the poses for the new size; the other sizes' animations are not touched.
+4. **Save/Export Set** writes the size you are on. A size's clips are always written with the young at that size, whatever the view shows, and the view's size is put back.
+
+- The size comes from the name, so a set named by hand with the stage as its last word works the same.
+- The creature is the Target when it is one, else the only creature in the file. With two creatures, pick the young as the Target.
+- Red lines say when an actor is on another set's animation or the young is at another size; click the size's button to put both right.
+- A bone holds one Bone Track link in the whole file, so links stay with the set they were made in.
+- Move the young with its bones or its Body handle, not its top object: the top object's place is shared by every size.
+- The scene's size tags are not written yet; each size needs its own scene in the Scene Builder.
+
 ### Pivot at Contact Point (creatures that must meet her at any size)
 OSF places each actor's origin at the scene anchor plus the role's `offset` (metres, not scaled), and the actor's scale shrinks the clip's own travel. A grub at scale 0.6 that travels 50 cm to her chest in the clip only travels 30 cm and misses. Re-rooted, its contact point sits at its origin and the role's offset puts that point on her, so newborn, juvenile and adult all meet at the same place.
 
