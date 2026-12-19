@@ -109,7 +109,7 @@ def main():
     bpy.ops.scene_forge.cue_delete(index=latch)
     check("delete", not any(m.name.startswith("sif.latch") for m in scene.timeline_markers))
     scene.ssf_cue_value = "nope"
-    scene.ssf_cue_beat = 'BITE'
+    scene.ssf_cue_beat = 'SEED'
     check("bad value refused", 'CANCELLED' in bpy.ops.scene_forge.cue_add())
     scene.frame_set(1)
 
@@ -124,6 +124,7 @@ def main():
                 if name == "operator":
                     group, op = args[0].split(".")
                     assert hasattr(getattr(bpy.ops, group), op), args[0]
+                    seen.append(("text", kw.get("text")))
                 seen.append((name, args[1] if name == "prop" else args[0] if args else kw.get("text")))
                 return Layout()
             return call
@@ -131,7 +132,7 @@ def main():
     class Panel:
         layout = Layout()
     addon.cues_bl.SSF_PT_Cues.draw(Panel(), bpy.context)
-    labels = [a for n, a in seen if n == "label"]
+    labels = [a for n, a in seen if n == "text"]
     check("panel draws, rows show the at", any("sif.seed=0.5  at" in (a or "") for a in labels), labels)
 
     # A marker outside the clip is reported, not written.

@@ -7,15 +7,40 @@ import bpy
 
 from . import cues
 from . import utils
+from . import vocab
 
 TEXT_NAME = "Scene Forge cues"
 LAST_KEY = "ssf_last_cues"   # scene property: JSON {clip file name: [{"at", "id"}]}
 
 
+_keep = {"items": []}   # Blender needs the enum item strings kept alive while a dropdown is open
+
+
+def beat_key(cid):
+    """The dropdown's key for a cue id: sif.seed_gut -> SEED_GUT."""
+    return (cid[len(cues.PREFIX):] if cid.startswith(cues.PREFIX) else cid).upper()
+
+
 def beat_items(_self, _context):
-    items = [(b.upper(), b, f"SIF beat '{b}'") for b in cues.BEATS]
-    items.append(('OTHER', "Other id...", "Type any cue id (e.g. mymod.flash)"))
-    return items
+    """Every cue in SIF's list with its hover text (2.5.64), then any typed id. The first twelve keep
+    their old numbers, so a file saved before still shows the cue it was left on."""
+    old = {b.upper(): i for i, b in enumerate(cues.BEATS)}
+    items = []
+    for i, e in enumerate(vocab.get().cues):
+        key = beat_key(e["id"])
+        items.append((key, vocab.label(e["id"], e), vocab.hover(e), old.get(key, 100 + i)))
+    have = {it[0] for it in items}
+    items += [(b.upper(), "sif." + b, f"SIF beat '{b}'", old[b.upper()]) for b in cues.BEATS if b.upper() not in have]
+    items.append(('OTHER', "Other id...", "Type any cue id (e.g. mymod.flash). SIF reads only the cues in this list",
+                  len(cues.BEATS)))
+    if _keep["items"] != items:
+        _keep["items"] = items
+    return _keep["items"]
+
+
+def picked_entry(scene):
+    """The list's entry for the picked cue, or None (Other id, or a cue the list does not have)."""
+    return next((e for e in vocab.get().cues if beat_key(e["id"]) == scene.ssf_cue_beat), None)
 
 
 def cue_markers(scene):
@@ -29,9 +54,17 @@ def cue_markers(scene):
     return out
 
 
-def picked_name(scene):
+def picked_name(scene, stop=False):
+    """The marker name for the picked cue; stop: its =0, where the change stops."""
+    entry = picked_entry(scene)
     if scene.ssf_cue_beat == 'OTHER':
         name = cues.make_other_name(scene.ssf_cue_other)
+    elif entry is not None:
+        value = "0" if stop and vocab.grouped(entry) else ""
+        if not value and vocab.takes_value(entry):
+            value = scene.ssf_cue_value.strip() or vocab.fixed_value(entry)
+        name = (cues.make_marker_name(entry["id"][len(cues.PREFIX):], value) if entry["id"].startswith(cues.PREFIX)
+                else cues.make_other_name(entry["id"]))
     else:
         name = cues.make_marker_name(scene.ssf_cue_beat.lower(), scene.ssf_cue_value)
     return cues.with_loop(name, scene.ssf_cue_every_loop)
@@ -58,15 +91,21 @@ def _marker(scene, index):
 
 
 class SSF_OT_CueAdd(bpy.types.Operator):
-    """Put a cue marker on the current frame, named from the beat and value above"""
     bl_idname = "scene_forge.cue_add"
     bl_label = "Add Cue Here"
     bl_options = {'REGISTER', 'UNDO'}
+    stop: bpy.props.BoolProperty(default=False, options={'HIDDEN', 'SKIP_SAVE'})
+
+    @classmethod
+    def description(cls, _context, properties):
+        if properties.stop:
+            return "Put this cue's =0 on the current frame: the change its last start began stops here"
+        return "Put the cue picked above on the current frame"
 
     def execute(self, context):
         scene = context.scene
         try:
-            name = picked_name(scene)
+            name = picked_name(scene, self.stop)
         except cues.CueError as err:
             self.report({'WARNING'}, str(err))
             return {'CANCELLED'}
@@ -76,10 +115,15 @@ class SSF_OT_CueAdd(bpy.types.Operator):
 
 
 class SSF_OT_CueJump(bpy.types.Operator):
-    """Go to this cue's frame"""
     bl_idname = "scene_forge.cue_jump"
     bl_label = "Go to Cue"
     index: bpy.props.IntProperty()
+
+    @classmethod
+    def description(cls, context, properties):
+        m = _marker(context.scene, properties.index)
+        cid = cues.cue_id(m.name) if m is not None else None
+        return (vocab.cue_hover(vocab.get(), cid) + "\n" if cid else "") + "Click to go to this cue's frame"
 
     def execute(self, context):
         m = _marker(context.scene, self.index)
@@ -189,15 +233,27 @@ class SSF_PT_Cues(bpy.types.Panel):
         scene = context.scene
         utils.draw_target(layout, context)
         box = layout.box()
-        box.prop(scene, "ssf_cue_beat", text="Beat")
+        v = vocab.get()
+        if v.problem:
+            box.label(text=v.problem, icon='ERROR')
+        entry = picked_entry(scene)
+        pairs = entry is not None and vocab.grouped(entry)
+        box.prop(scene, "ssf_cue_beat", text="Cue")
         if scene.ssf_cue_beat == 'OTHER':
             box.prop(scene, "ssf_cue_other", text="Id")
-        else:
-            box.prop(scene, "ssf_cue_value", text="Value")
+        elif entry is None or vocab.takes_value(entry):
+            box.prop(scene, "ssf_cue_value", text="Share" if pairs else "Value")
             if not scene.ssf_cue_value.strip():
-                box.label(text="Blank = equal share (needs the new SIF.dll)", icon='INFO')
+                fixed = vocab.fixed_value(entry) if entry is not None else ""
+                box.label(text=f"Blank = {fixed}" if fixed else
+                          "Blank = one steady change, first cue to last" if pairs else "Blank = equal share", icon='INFO')
         box.prop(scene, "ssf_cue_every_loop")
-        box.operator("scene_forge.cue_add", icon='MARKER_HLT')
+        if pairs:
+            row = box.row(align=True)
+            row.operator("scene_forge.cue_add", text="Add Start Here", icon='MARKER_HLT').stop = False
+            row.operator("scene_forge.cue_add", text="Add Stop (=0) Here", icon='MARKER').stop = True
+        else:
+            box.operator("scene_forge.cue_add", icon='MARKER_HLT').stop = False
 
         start, end = target_range(scene)
         fps = scene_fps(scene)
@@ -214,13 +270,19 @@ class SSF_PT_Cues(bpy.types.Panel):
                 where = "outside"
             op = row.operator("scene_forge.cue_jump", text=f"{m.frame}", emboss=True)
             op.index = index
-            row.label(text=f"{cid}  at {where}")
+            row.operator("scene_forge.cue_jump", text=f"{cid}  at {where}", emboss=False).index = index
             loop = cues.cue_repeat(m.name) == "loop"
             row.operator("scene_forge.cue_toggle_loop", text="", icon='FILE_REFRESH',
                          depress=loop).index = index
             row.operator("scene_forge.cue_set_value", text="", icon='GREASEPENCIL').index = index
             row.operator("scene_forge.cue_move_here", text="", icon='TRIA_DOWN_BAR').index = index
             row.operator("scene_forge.cue_delete", text="", icon='X').index = index
+        ids = [cid for _i, _m, cid in found]
+        for name, total in vocab.shares(v, ids).items():
+            layout.label(text=f"{name} shares add up to {total:g}" + ("" if abs(total - 1) <= 0.011 else " (should be 1)"),
+                         icon='CHECKMARK' if abs(total - 1) <= 0.011 else 'INFO')
+        from . import scene_bl
+        scene_bl.draw_warnings(layout, vocab.check_cues(v, ids, whole=False), width=48)
         layout.prop(scene, "ssf_cue_lead")
         layout.prop(scene, "ssf_cues_on_export")
         if found:
@@ -371,7 +433,7 @@ PROPS = ("ssf_cue_beat", "ssf_cue_value", "ssf_cue_other", "ssf_cue_lead", "ssf_
 
 def register_props():
     S = bpy.types.Scene
-    S.ssf_cue_beat = bpy.props.EnumProperty(name="Beat", description="The SIF beat this cue fires", items=beat_items)
+    S.ssf_cue_beat = bpy.props.EnumProperty(name="Cue", description="The cue to place; hover over one in the list for what it does", items=beat_items)
     S.ssf_cue_value = bpy.props.StringProperty(
         name="Value", description="The beat's share, e.g. 0.5. Blank = an equal share of the scene's cues of this beat (needs the new SIF.dll)",
         default="")

@@ -163,7 +163,7 @@ For a scene that plays at one creature size (e.g. a Xenogrub nurse version at 0.
 - Red lines say when an actor is on another set's animation or the young is at another size; click the size's button to put both right.
 - A bone holds one Bone Track link in the whole file, so links stay with the set they were made in.
 - Move the young with its bones or its Body handle, not its top object: the top object's place is shared by every size.
-- The scene's size tags are not written yet; each size needs its own scene in the Scene Builder.
+- Each size needs its own scene in the Scene Builder; its size buttons put the size tags on.
 
 ### Shrink a body part, gaps included (2.5.62)
 With **IK Body Curve** on (Xenogrub and Heatleech), scaling a bone made the skin smaller but the curve kept the bones as far apart as before, and everything after the bone shrank with it. **Turn On Shrink**, in the IK box, changes that for the rig: a body bone's scale is the size of that part alone, and its bones pull together by the same amount.
@@ -514,9 +514,9 @@ The curve objects (`SSF_IK_curve_<rig>_Head` and the others) are hidden in the o
 
 Cues are timeline markers. The **Cues** panel (SF Cues tab) places them so nothing is typed:
 
-1. Pick a **Beat** (seed, implant, contact, latch, deliver, bite, struggle_start, escaped, failed, suckle, seed_gut, born; the last two need SIF 2.3.4) and a **Value** such as `0.5`. A blank value means an equal share of the scene's cues of that beat (needs the SIF.dll with cue counts). **Other id...** takes any id. **Every Loop** makes the new cue fire on every pass of a looping stage (marker name ending ` @loop`, written `"repeat": "loop"`); without it OSF fires a cue on the first pass only.
-2. Go to the frame and click **Add Cue Here**. The marker is named for the cue (`sif.seed=0.5`). You can also drag markers in the timeline.
-3. Each row lists the frame (click to go there), the cue and its `at`. The buttons switch Every Loop on or off for that cue, give it the Value field's value, move it to the current frame, or delete it.
+1. Pick a **Cue**. The list holds every cue SIF reads; hover over one for what it does. One marked **(not live yet)** is agreed but no installed mod reads it. A cue that takes a number shows a **Value** box (a blank one means an equal share). `sif.implant` and `sif.deliver` work in pairs and get two buttons: **Add Start Here** with the share in the box, and **Add Stop (=0) Here** where that share is done; the shares add up to 1, and the panel shows the total. **Other id...** takes any id. **Every Loop** makes the new cue fire on every pass of a looping stage (marker name ending ` @loop`, written `"repeat": "loop"`); without it OSF fires a cue on the first pass only.
+2. Go to the frame and click **Add Cue Here** (or the start and stop buttons). The marker is named for the cue (`sif.seed=0.5`). You can also drag markers in the timeline.
+3. Each row lists the frame (click to go there), the cue and its `at`; hover over the cue for what it does. Under the rows the panel names a cue SIF would ignore or play wrong. The buttons switch Every Loop on or off for that cue, give it the Value field's value, move it to the current frame, or delete it.
 4. **Lead (s)** fires every cue that much earlier on export, never before the clip's first frame.
 5. **Export OSF Clip.** With **Write Cues on Export** on, the message lists each cue and its `at`, and the text block "Scene Forge cues" holds the full list with the scene line to paste, e.g. `"cue": [ { "at": 0.5, "id": "sif.seed=0.5" } ]`. A marker outside the clip is named there as not written.
 
@@ -528,7 +528,14 @@ The **Scene Builder** (SF Scene > **Open Scene Builder**, or the Scene tab of an
 
 1. **Pack File**: the pack's `.osf.json` in your repo. Blank = the FFA pack in the repo. A file in the game folder is refused. The arrow beside it lists the packs used lately (newest first); the folder button opens the file browser.
 2. Pick a scene and click **Load**, or **New** for a new one.
-3. Edit the **Id**, **Name**, **Shape** (Stage list, or Start, Loop, End) and **Tags**. Known tags are ticked or unticked (including `drain`, `pump`, `sif.word.drain` and `sif.word.pump`); type others (separated by commas) and click **+**.
+3. Edit the **Id**, **Name**, **Shape** (Stage list, or Start, Loop, End) and **Tags**. Hover over any tag for what it does:
+   - **Tags on this scene**: click one to take it off.
+   - **Size of xeno** (each creature role has a row): **Any**, **Newborn**, **Juvenile**, **Adolescent** or **Adult** replaces that role's size tags with the right ones for its race.
+   - **Add a tag**: pick the **Kind**, then the word, or the role (from this scene's roles), fact and number; the tag is shown as it will be written. **Add This Tag** puts it on.
+   - **Other tags**: click one to put it on. **Type Tags** still takes any tags, separated by commas.
+
+   The list is SIF's own `docs/pack-vocabulary.json`, read from `D:\Dev\Starfield\mods\sif*` when it is there (the newest one, so a tag added to SIF shows up by itself), else the copy in `templates/`.
+   **Check before writing**, at the bottom, names what SIF would ignore or play wrong: a cue or tag it does not know, a tag for a role the scene does not have, a stop with no start, shares that do not add up to 1, and size tags that shut out the size the clips are named for. It never stops the write.
 4. **Roles**: the name, the race (Human, Xenogrub, Heatleech, or Other... for any `Plugin.esm|0xID`, several separated by commas), and the **Offset**. **From Export** fills the offset worked out when that role's clip was exported with Pivot at Contact Point.
 5. **Stages**: one clip per role, as the pack lists it (`OSF/FFA/clips/x.gltf`). Beside each clip:
    - the **arrow** lists the clips found next to the pack (its `clips` folder, and every folder its scenes already use), only this role's race (clips whose race cannot be told are listed last, marked; **Show All Clips** above the parts lists every race), each by a friendly name and its length: `heatleech_birth_f_1.gltf` reads **Heatleech Birth 1** (the role letters `f`, `m`, `x` and `vco` are dropped, words capitalised; hover for the file name). The race comes from the clip's own bones (matched against the race's template), else from its file name (`_x` with a creature name first is that creature; `_f`, `_m`, `vco` are Human). A Human role's **Clips For** (Any body, Female, Male, VCO) narrows its lists by the file name (`_vco`, `_m`, `_f`; the skeletons are the same, so the bones cannot tell); it is not written to the pack. Male and VCO clips read e.g. **Xenogrub Birth 1 (VCO)**;

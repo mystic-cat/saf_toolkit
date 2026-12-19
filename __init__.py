@@ -1,7 +1,7 @@
 bl_info = {
     "name": "Stellar Scene Forge",
     "author": "Mystic_Cat",
-    "version": (2, 5, 63),
+    "version": (2, 5, 64),
     "blender": (3, 6, 0),
     "location": "View3D > Sidebar > Scene Forge",
     "description": "Author Starfield animations for OSF Animation: race rigs and VCO bodies, OSF-ready glTF clips.",
@@ -17,7 +17,7 @@ from bpy.app.handlers import persistent
 # Load (or, after a reinstall in the same Blender session, reload) every part in
 # dependency order. Without the reload Blender keeps the previous version's parts in
 # memory and a reinstall fails until Blender is restarted.
-_PARTS = ("folders", "clipfix", "contact", "markers", "rigswitch", "ba2", "rigbuild", "gamepose", "takeloop", "vco", "utils", "cues", "cues_bl", "scenepack", "clipcat", "clipsets", "scene_bl", "vco_import", "ikrig", "bodyrig", "ik_bl", "sets_bl", "sizesets_bl", "playset", "gamepose_bl", "poselib", "poselib_bl", "track_bl", "props_bl", "copyanim_bl", "operators", "ui")
+_PARTS = ("folders", "clipfix", "contact", "markers", "rigswitch", "ba2", "rigbuild", "gamepose", "takeloop", "vco", "utils", "cues", "clipsets", "vocab", "cues_bl", "scenepack", "clipcat", "scene_bl", "vco_import", "ikrig", "bodyrig", "ik_bl", "sets_bl", "sizesets_bl", "playset", "gamepose_bl", "poselib", "poselib_bl", "track_bl", "props_bl", "copyanim_bl", "operators", "ui")
 for _part in _PARTS:
     _full = f"{__name__}.{_part}"
     if _full in sys.modules:
@@ -36,6 +36,8 @@ from . import takeloop  # noqa: E402,F401
 from . import vco  # noqa: E402
 from . import utils  # noqa: E402
 from . import cues  # noqa: E402
+from . import clipsets  # noqa: E402,F401
+from . import vocab  # noqa: E402,F401
 from . import cues_bl  # noqa: E402
 from . import scenepack  # noqa: E402
 from . import scene_bl  # noqa: E402
@@ -44,7 +46,6 @@ from . import vco_import  # noqa: E402
 from . import ikrig  # noqa: E402,F401
 from . import ik_bl  # noqa: E402
 from . import poselib_bl  # noqa: E402
-from . import clipsets  # noqa: E402,F401
 from . import sets_bl  # noqa: E402
 from . import sizesets_bl  # noqa: E402
 from . import playset  # noqa: E402

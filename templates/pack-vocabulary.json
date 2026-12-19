@@ -1,0 +1,103 @@
+{
+  "sifPackVocabulary": 1,
+  "note": "Every tag and cue that SIF, Fertility Framework (FF) or M.A.R.S. reads from an OSF scene pack. Made for pick-lists and hover text in scene tools. status: built = read by installed code today; planned = agreed, not built yet; unread = appears in packs but nothing reads it. Checked against SIF 2.4.1 scripts, FF c1ce0f0 and MARS 0.5.1 on 2026-12-18. M.A.R.S. reads no tags and no cues; it reads only its own follow file (ffa.morphfollow.json).",
+  "placeholders": {
+    "<role>": "A role name from the scene's roles (for example human, xeno), or its number counted from 1.",
+    "<condition>": "name (the fact is present), name=v, name!=v, name>=n, name<=n, name>n or name<n.",
+    "<n>": "A number. For cue shares, 0 to 1 (for example .25)."
+  },
+  "tagRules": [
+    "All tags are lower case. OSF copies tags without acting on them; SIF does the matching.",
+    "A scene needs at least one sif.word tag or SIF never finds it.",
+    "Several fact tags on one role must all hold. Several keyword tags on one role mean any of them.",
+    "Keep OSF's own role filters (race, keyword, gender) as well: OSF checks them again when SIF starts the scene.",
+    "The most specific fitting scene wins: per role 3 for a SIF keyword tag, 2 for an OSF race filter, 1 for an OSF keyword filter, plus 1 for every fact condition. Ties are drawn at random."
+  ],
+  "tags": [
+    { "pattern": "sif.word.<word>", "status": "built", "reader": "SIF", "use": "The scene plays this interaction word. Required, one or more. Pick <word> from the words list.", "example": "sif.word.nurse" },
+    { "pattern": "sif.role.<role>.keyword.<plugin>|0x<id>", "status": "built", "reader": "SIF", "use": "The actor in that role must carry this keyword, read from the placed actor so creature variants count. Use it to tie a scene to one species.", "example": "sif.role.xeno.keyword.starfield.esm|0x0009eb73" },
+    { "pattern": "sif.role.<role>.fact.<condition>", "status": "built", "reader": "SIF", "use": "A fact the calling mod passed for that actor must hold. Pick the fact from actorFacts.", "example": "sif.role.xeno.fact.bond>=4" },
+    { "pattern": "sif.role.<role>.not.<condition>", "status": "built", "reader": "SIF", "use": "That fact must NOT hold for that actor. Size bands are written this way.", "example": "sif.role.xeno.not.size>0.58" },
+    { "pattern": "sif.fact.<condition>", "status": "built", "reader": "SIF", "use": "A fact about the whole scene that the caller passed must hold. Pick from sceneFacts.", "example": "sif.fact.drain=hold" },
+    { "pattern": "sif.not.<condition>", "status": "built", "reader": "SIF", "use": "A fact about the whole scene must NOT hold.", "example": "sif.not.location=ship" },
+    { "pattern": "sif.role.<role>.expose.<zone>", "status": "planned", "reader": "SIF", "use": "That actor needs this body zone bare; SIF takes off only the pieces that cover it. Several allowed. A scene with no expose tag strips everything, as today. Creature roles ignore it. Pick <zone> from zones.", "example": "sif.role.human.expose.nipple" }
+  ],
+  "words": [
+    { "word": "mate", "status": "built", "use": "A mating scene between her and a partner." },
+    { "word": "sleep_mate", "status": "built", "use": "A mating scene that starts while she sleeps." },
+    { "word": "nurse", "status": "built", "use": "She nurses a young. Use sif.suckle cues for the pulses." },
+    { "word": "pump", "status": "built", "use": "She pumps milk, alone. FF paces it from its own clock." },
+    { "word": "birth", "status": "built", "use": "A birth. Use sif.deliver cues for the belly and sif.born for each young leaving." },
+    { "word": "birth_vco", "status": "built", "use": "A birth scene authored for the VCO body." },
+    { "word": "tame", "status": "built", "use": "She tames a creature." },
+    { "word": "womb_carry", "status": "built", "use": "A young climbs into her womb. Use sif.implant cues for the belly." },
+    { "word": "womb_release", "status": "built", "use": "A carried young leaves her womb. Use sif.deliver cues for the belly." },
+    { "word": "drain", "status": "built", "use": "A seed drain, alone. Pair with sif.fact.drain=hold (start, loop, end) or sif.fact.drain=fail (one fail clip)." },
+    { "word": "undress", "status": "planned", "use": "She takes clothes off before a scene, alone. Pair with sif.fact.part and a sif.strip cue." },
+    { "word": "reject", "status": "built", "use": "Known to SIF; no FF scene uses it yet." },
+    { "word": "restrain", "status": "built", "use": "Known to SIF; for the struggle system. No FF scene uses it yet." },
+    { "word": "implant", "status": "built", "use": "Known to SIF; eggs or a parasite laid into her. No FF scene uses it yet." },
+    { "word": "feed_request", "status": "built", "use": "Known to SIF; a young asks to be fed. No FF scene uses it yet." },
+    { "word": "carry", "status": "built", "use": "Known to SIF; carrying in the arms. FF's womb scenes use womb_carry instead." },
+    { "word": "release", "status": "built", "use": "Known to SIF. FF's womb scenes use womb_release instead." },
+    { "word": "defeated_attack", "status": "built", "use": "Known to SIF; an attack on a defeated actor. No FF scene uses it yet." },
+    { "word": "defeated_mate", "status": "built", "use": "Known to SIF; mating with a defeated actor. No FF scene uses it yet." }
+  ],
+  "actorFacts": [
+    { "fact": "bond=<n>", "status": "built", "passedBy": "FF", "use": "The actor's bond rank with her, 0 for none. Test with >=, <=, =.", "example": "sif.role.xeno.fact.bond>=2" },
+    { "fact": "size=<n>", "status": "built", "passedBy": "FF", "use": "The actor's shown scale, for example 0.60 for a newborn. Size bands use two not tags.", "example": "sif.role.xeno.not.size<0.59" },
+    { "fact": "young", "status": "built", "passedBy": "FF", "use": "The actor is one of her young, not grown.", "example": "sif.role.xeno.fact.young" },
+    { "fact": "adult", "status": "built", "passedBy": "FF", "use": "The actor is a grown member of the family.", "example": "sif.role.xeno.not.adult" },
+    { "fact": "sex=f", "status": "built", "passedBy": "FF", "use": "The actor is female in FF's records.", "example": "sif.role.human.fact.sex=f" },
+    { "fact": "sex=m", "status": "built", "passedBy": "FF", "use": "The actor is male in FF's records.", "example": "sif.role.human.fact.sex=m" }
+  ],
+  "sceneFacts": [
+    { "fact": "drain=hold", "status": "built", "passedBy": "FF", "use": "The real seed drain: a node scene with a loop FF ends when the drain is done.", "example": "sif.fact.drain=hold" },
+    { "fact": "drain=fail", "status": "built", "passedBy": "FF", "use": "The failed drain: one clip played once.", "example": "sif.fact.drain=fail" },
+    { "fact": "pump=hold", "status": "built", "passedBy": "FF", "use": "FF asks for a pump scene with a loop it can end.", "example": "sif.fact.pump=hold" },
+    { "fact": "part=top", "status": "planned", "passedBy": "SIF", "use": "An undress scene for pieces on the chest.", "example": "sif.fact.part=top" },
+    { "fact": "part=bottom", "status": "planned", "passedBy": "SIF", "use": "An undress scene for pieces on the groin, rear or legs.", "example": "sif.fact.part=bottom" },
+    { "fact": "part=any", "status": "planned", "passedBy": "SIF", "use": "A generic undress scene for anything else.", "example": "sif.fact.part=any" }
+  ],
+  "zones": {
+    "status": "planned",
+    "use": "Body zones for expose tags and for clothing coverage. Flat and independent: no zone implies another.",
+    "values": [ "chest", "nipple", "belly", "groin", "vagina", "rear", "anus", "legs", "hands", "feet", "mouth" ],
+    "note": "vagina and anus are working names, not ratified."
+  },
+  "cueRules": [
+    "A cue's id must start with sif. and use a name from this list, or SIF ignores it.",
+    "at is a fraction of the stage, 0 to 1: frame 40 of a 60 frame clip is 0.6667.",
+    "On a looping node add \"repeat\": \"loop\" so the cue fires every pass.",
+    "Plain cues (no value) of one name: the change is paced from the first to the last, complete at the last.",
+    "Groups: a start cue with a share (sif.implant=.20) and the very next cue of that name =0. The change moves by that share between the two and holds between groups. Shares in a scene add to 1.",
+    "Never mix plain and valued cues of one name in one scene."
+  ],
+  "cues": [
+    { "id": "sif.seed", "value": "optional share, for example sif.seed=0.5", "status": "built", "reader": "SIF, acted on by FF", "use": "Seed delivered into the womb (into the gut for a male carrier). Each cue adds its share of the act's volume; plain cues split it evenly." },
+    { "id": "sif.seed_gut", "value": "optional share", "status": "built", "reader": "SIF, acted on by FF", "use": "Seed delivered into the gut." },
+    { "id": "sif.implant", "value": "plain, or grouped shares (=.20 then =0)", "status": "built", "reader": "SIF, acted on by FF", "use": "Womb carry: the belly grows as the young goes in. Plain cues pace it first to last; groups move it by a share between a start cue and the next =0." },
+    { "id": "sif.deliver", "value": "plain, or grouped shares (=.33 then =0)", "status": "built", "reader": "SIF, acted on by FF", "use": "Womb release and births: the belly goes down as the young comes out. Same plain and group rules as sif.implant." },
+    { "id": "sif.born", "value": "=1", "status": "built", "reader": "SIF, acted on by FF", "use": "One young has left the body in a birth scene." },
+    { "id": "sif.suckle", "value": "none", "status": "built", "reader": "SIF, acted on by FF", "use": "One nursing pulse. Put on the loop with repeat loop." },
+    { "id": "sif.contact", "value": "none", "status": "built", "reader": "SIF (no FF action yet)", "use": "The moment two actors touch. In SIF's list; nothing in FF acts on it yet." },
+    { "id": "sif.latch", "value": "none", "status": "built", "reader": "SIF (no FF action yet)", "use": "A creature latches on. In SIF's list; nothing in FF acts on it yet." },
+    { "id": "sif.bite", "value": "none", "status": "built", "reader": "SIF (no FF action yet)", "use": "A bite lands. In SIF's list; nothing in FF acts on it yet." },
+    { "id": "sif.struggle_start", "value": "none", "status": "built", "reader": "SIF (no FF action yet)", "use": "The struggle begins. For the struggle system." },
+    { "id": "sif.escaped", "value": "none", "status": "built", "reader": "SIF (no FF action yet)", "use": "She got free. For the struggle system." },
+    { "id": "sif.failed", "value": "none", "status": "built", "reader": "SIF (no FF action yet)", "use": "The struggle was lost. For the struggle system." },
+    { "id": "sif.strip_top", "value": "none", "status": "planned", "reader": "SIF", "use": "Undress clip: the frame the chest pieces leave her body. One per top clip." },
+    { "id": "sif.strip_bottom", "value": "none", "status": "planned", "reader": "SIF", "use": "Undress clip: the frame the groin, rear and leg pieces leave her body. One per bottom clip." },
+    { "id": "sif.strip_any", "value": "none", "status": "planned", "reader": "SIF", "use": "Undress clip: the frame any other pieces leave her body. One per generic clip." },
+    { "id": "milk_pump", "value": "none", "status": "unread", "reader": "nothing", "use": "In the pump scene today. No script reads it; the pump is paced by FF's clock. Harmless." }
+  ],
+  "plainTags": {
+    "status": "unread",
+    "use": "Free words for finding scenes in the OSF browser. SIF, FF and M.A.R.S. do not read them.",
+    "values": [ "ff", "xeno", "vco", "social", "intimate", "sleep", "furniture", "birth", "nurse", "pump", "drain", "tame", "undress", "test" ]
+  },
+  "osfActions": {
+    "note": "Read by OSF itself, listed here only because FF's pack uses them.",
+    "values": [ "osf.prop.attach", "osf.prop.destroy" ]
+  }
+}

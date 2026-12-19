@@ -49,7 +49,8 @@ KNOWN_RACES = (
 KNOWN_TAGS = ("ff", "social", "intimate", "furniture", "sleep", "birth", "nurse", "tame", "drain", "pump",
               "xeno", "vco",
               "sif.word.mate", "sif.word.sleep_mate", "sif.word.birth", "sif.word.birth_vco",
-              "sif.word.nurse", "sif.word.tame", "sif.word.drain", "sif.word.pump", "sif.word.greet")
+              "sif.word.nurse", "sif.word.tame", "sif.word.drain", "sif.word.pump", "sif.word.womb_carry",
+              "sif.word.womb_release")
 OFFSET_KEYS = ("x", "y", "z", "heading")
 # Folders a pack must never be written into (the game's own Data folder).
 GAME_MARKERS = ("steamapps/common/starfield", "/starfield/data/")

@@ -11,6 +11,7 @@ from . import clipcat
 from . import folders
 from . import scenepack
 from . import utils
+from . import vocab
 
 DEFAULT_PACK = r"D:\Dev\Starfield\mods\fertility-framework-animations\OSF\FFA\ffa.osf.json"
 PREVIEW_TEXT = "Scene Forge scene"
@@ -181,7 +182,102 @@ def on_shape(self, _context):
                 st.clips.add()
 
 
+# ---------------------------------------------------------------------------------------------
+# The tag picker's lists (2.5.64; vocab.py holds the list and the hover text)
+# ---------------------------------------------------------------------------------------------
+
+_tag_keep = {}   # Blender needs the enum item strings kept alive while a dropdown is open
+
+
+def _kept_items(name, items):
+    if _tag_keep.get(name) != items:
+        _tag_keep[name] = items
+    return _tag_keep[name]
+
+
+def tag_kinds(v):
+    """[(pattern, label, hover)]: every tag pattern SIF reads, then the free browse tags."""
+    out = [(e["pattern"], vocab.label(vocab.KIND_NAMES.get(e["pattern"], e["pattern"]), e), vocab.hover(e))
+           for e in v.tags]
+    if v.plain.get("values"):
+        out.append((vocab.PLAIN, "Browse tag", vocab.hover(v.plain)))
+    return out
+
+
+def tag_kind_items(_self, _context):
+    items = [(p, text, tip, i) for i, (p, text, tip) in enumerate(tag_kinds(vocab.get()))]
+    return _kept_items("kind", items or [('NONE', "(no list)", "", 0)])
+
+
+def tag_word_items(_self, _context):
+    items = [(w["word"], vocab.label(w["word"], w), vocab.hover(w), i) for i, w in enumerate(vocab.get().words)]
+    return _kept_items("word", items or [('NONE', "(no words)", "", 0)])
+
+
+def tag_fact_items(self, _context):
+    v = vocab.get()
+    items = [(f["fact"], vocab.label(vocab.fact_parts(f["fact"])[0], f), vocab.hover(f), i)
+             for i, f in enumerate(vocab.facts_for(v, self.tag_kind))]
+    return _kept_items("fact" if "<role>" in self.tag_kind else "scene_fact", items or [('NONE', "(no facts)", "", 0)])
+
+
+def tag_zone_items(_self, _context):
+    z = vocab.get().zones
+    items = [(n, n, vocab.hover(z), i) for i, n in enumerate(z.get("values") or [])]
+    return _kept_items("zone", items or [('NONE', "(no zones)", "", 0)])
+
+
+def tag_plain_items(_self, _context):
+    p = vocab.get().plain
+    items = [(n, n, vocab.tag_hover(vocab.get(), n), i) for i, n in enumerate(p.get("values") or [])]
+    return _kept_items("plain", items or [('NONE', "(none)", "", 0)])
+
+
+def tag_role_items(self, _context):
+    items = [(str(i), r.name or f"role {i + 1}", "This scene's role the tag is about", i)
+             for i, r in enumerate(self.roles)]
+    return _kept_items("role", items or [('NONE', "(no role yet)", "", 0)])
+
+
+OP_ITEMS = [('>=', "at least", ">="), ('<=', "at most", "<="), ('=', "exactly", "="), ('>', "above", ">"),
+            ('<', "below", "<"), ('!=', "not", "!=")]
+
+
+def picked_role(sd):
+    i = int(sd.tag_role) if sd.tag_role.isdigit() else -1
+    return sd.roles[i].name.strip() if 0 <= i < len(sd.roles) else ""
+
+
+def picked_tag(sd):
+    """The tag the picker stands for; raises vocab.VocabError while something is missing."""
+    if sd.tag_kind in ("", 'NONE'):
+        raise vocab.VocabError("the tag list is missing")
+    if sd.tag_kind == vocab.PLAIN:
+        return sd.tag_plain
+    slots = vocab.slots(sd.tag_kind)
+    values = {"role": picked_role(sd), "word": sd.tag_word, "zone": sd.tag_zone, "plugin": sd.tag_plugin,
+              "id": sd.tag_form}
+    if "condition" in slots:
+        values["condition"] = vocab.condition(sd.tag_fact, sd.tag_op, sd.tag_value)
+    for s in slots:
+        if s not in values:       # a slot a newer list brought: typed
+            values[s] = sd.tag_value
+    return vocab.fill(sd.tag_kind, values)
+
+
 class SSF_SceneData(bpy.types.PropertyGroup):
+    tag_kind: bpy.props.EnumProperty(name="Kind", description="What the tag says", items=tag_kind_items)
+    tag_word: bpy.props.EnumProperty(name="Word", description="The interaction this scene plays", items=tag_word_items)
+    tag_role: bpy.props.EnumProperty(name="Role", description="Which of this scene's roles the tag is about",
+                                     items=tag_role_items)
+    tag_fact: bpy.props.EnumProperty(name="Fact", description="What the calling mod tells SIF", items=tag_fact_items)
+    tag_op: bpy.props.EnumProperty(name="Is", description="How the fact compares with the number", items=OP_ITEMS)
+    tag_value: bpy.props.StringProperty(name="Number", description="The number to compare with, e.g. 2 or 0.58")
+    tag_zone: bpy.props.EnumProperty(name="Zone", description="The body zone", items=tag_zone_items)
+    tag_plain: bpy.props.EnumProperty(name="Tag", description="A free tag for the OSF browser", items=tag_plain_items)
+    tag_plugin: bpy.props.StringProperty(name="Plugin", description="The plugin the keyword is in, e.g. starfield.esm",
+                                         default="starfield.esm")
+    tag_form: bpy.props.StringProperty(name="Keyword Id", description="The keyword's form id, e.g. 0x0009eb73")
     pack_path: bpy.props.StringProperty(
         name="Pack File", default="",
         update=folders.path_updater("pack", "pack_path"),
@@ -412,6 +508,33 @@ def scene_warnings(out):
     return [part_words(w) for w in scenepack.graph_warnings(out)] if "nodes" in out else scenepack.timing_warnings(out)
 
 
+def sif_warnings(sd, out):
+    """What SIF would ignore or play wrong in the scene as it would be written (2.5.64)."""
+    v = vocab.get()
+    tags = out.get("tags") or []
+    parts = out.get("nodes") or out.get("stages") or []
+    cids = [str(c.get("id", "")) for p in parts if isinstance(p, dict) for c in p.get("cue") or [] if isinstance(c, dict)]
+    roles = [(r.name.strip(), race_name(r)) for r in sd.roles]
+    return (vocab.check_tags(v, tags, [n for n, _race in roles])
+            + vocab.check_sizes(tags, roles, scene_clip_lists(out)) + vocab.check_cues(v, cids))
+
+
+def panel_warnings(scene):
+    """The same checks from the panel's fields, for drawing (writes nothing, reads no clip)."""
+    sd = scene.ssf_scene
+    out = {"tags": [t.name for t in sd.tags if t.on],
+           "stages": [{"clips": [c.path.strip() for c in st.clips][:len(sd.roles)], "cue": cue_choice(scene, st, [])[0]}
+                      for st in sd.stages]}
+    return sif_warnings(sd, out)
+
+
+def draw_warnings(layout, lines, width=75):
+    import textwrap
+    for w in lines:
+        for i, line in enumerate(textwrap.wrap(w, width) or [""]):
+            layout.label(text=line, icon='ERROR' if not i else 'BLANK1')
+
+
 def clip_lengths(path, clip_lists):
     """{clip ref: seconds or None} for the clips, read from the pack's data folder."""
     from . import contact
@@ -534,14 +657,160 @@ class SSF_OT_TagAdd(bpy.types.Operator):
 
     def execute(self, context):
         sd = context.scene.ssf_scene
-        for t in [p.strip() for p in sd.extra_tag.split(",") if p.strip()]:
-            item = next((x for x in sd.tags if x.name == t), None)
-            if item is None:
-                item = sd.tags.add()
-                item.name = t
-            item.on = True
+        put_tags(sd, [p.strip() for p in sd.extra_tag.split(",") if p.strip()])
         sd.extra_tag = ""
         return {'FINISHED'}
+
+
+def put_tags(sd, tags):
+    """Tick these tags, adding the ones not in the list yet."""
+    for t in tags:
+        item = next((x for x in sd.tags if x.name == t), None)
+        if item is None:
+            item = sd.tags.add()
+            item.name = t
+        item.on = True
+
+
+class SSF_OT_TagPick(bpy.types.Operator):
+    """Add the tag made above, ticked"""
+    bl_idname = "scene_forge.tag_pick"
+    bl_label = "Add This Tag"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    def execute(self, context):
+        sd = context.scene.ssf_scene
+        try:
+            tag = picked_tag(sd)
+        except vocab.VocabError as err:
+            self.report({'WARNING'}, f"No tag added: {err}")
+            return {'CANCELLED'}
+        put_tags(sd, [tag])
+        self.report({'INFO'}, f"Added {tag}")
+        return {'FINISHED'}
+
+
+class SSF_OT_TagToggle(bpy.types.Operator):
+    bl_idname = "scene_forge.tag_toggle"
+    bl_label = "Tag"
+    bl_options = {'REGISTER', 'UNDO', 'INTERNAL'}
+    tag: bpy.props.StringProperty(options={'HIDDEN'})
+
+    @classmethod
+    def description(cls, _context, properties):
+        return vocab.tag_hover(vocab.get(), properties.tag)
+
+    def execute(self, context):
+        item = next((x for x in context.scene.ssf_scene.tags if x.name == self.tag), None)
+        if item is None:
+            return {'CANCELLED'}
+        item.on = not item.on
+        return {'FINISHED'}
+
+
+class SSF_OT_SizeTags(bpy.types.Operator):
+    bl_idname = "scene_forge.size_tags"
+    bl_label = "Size Tags"
+    bl_options = {'REGISTER', 'UNDO', 'INTERNAL'}
+    role: bpy.props.IntProperty(options={'HIDDEN'})
+    stage: bpy.props.StringProperty(options={'HIDDEN'})
+
+    @classmethod
+    def description(cls, context, properties):
+        roles = context.scene.ssf_scene.roles
+        if not 0 <= properties.role < len(roles):
+            return ""
+        role = roles[properties.role]
+        group = vocab.size_group(race_name(role))
+        if not properties.stage or group is None:
+            return "Take this role's size tags off: the scene plays at every size"
+        return (f"Play this scene only for a {properties.stage} ({vocab.stage_size(group, properties.stage):.2f}). "
+                "Replaces this role's size tags with:\n"
+                + "\n".join(vocab.size_tags(role.name.strip(), group, properties.stage)))
+
+    def execute(self, context):
+        sd = context.scene.ssf_scene
+        if not 0 <= self.role < len(sd.roles):
+            return {'CANCELLED'}
+        name, group = sd.roles[self.role].name.strip(), vocab.size_group(race_name(sd.roles[self.role]))
+        if not name or group is None or self.stage not in ("",) + vocab.STAGES:
+            self.report({'WARNING'}, "Size tags need a named creature role")
+            return {'CANCELLED'}
+        for i in reversed(range(len(sd.tags))):
+            if vocab.is_size_tag(sd.tags[i].name, name, self.role + 1):
+                sd.tags.remove(i)
+        if self.stage:
+            put_tags(sd, vocab.size_tags(name, group, self.stage))
+        self.report({'INFO'}, f"{name}: {self.stage or 'every size'}")
+        return {'FINISHED'}
+
+
+def size_stage(sd, index):
+    """The stage whose size tags this role has now, "" for none, or None for other size tags."""
+    name, group = sd.roles[index].name.strip(), vocab.size_group(race_name(sd.roles[index]))
+    have = {t.name for t in sd.tags if t.on and vocab.is_size_tag(t.name, name, index + 1)}
+    if not have:
+        return ""
+    return next((s for s in vocab.STAGES if set(vocab.size_tags(name, group, s)) == have), None)
+
+
+def draw_tag_picker(layout, sd):
+    v = vocab.get()
+    box = layout.box()
+    box.label(text="Add a tag (hover for what each one does)", icon='ADD')
+    if v.problem:
+        box.label(text=v.problem, icon='ERROR')
+    box.prop(sd, "tag_kind")
+    if sd.tag_kind == vocab.PLAIN:
+        box.prop(sd, "tag_plain")
+    else:
+        fields = {"role": ("tag_role",), "word": ("tag_word",), "zone": ("tag_zone",), "plugin": ("tag_plugin",),
+                  "id": ("tag_form",), "condition": ("tag_fact",)}
+        for slot in vocab.slots(sd.tag_kind):
+            for attr in fields.get(slot, ("tag_value",)):
+                box.prop(sd, attr)
+            if slot == "condition" and vocab.fact_parts(sd.tag_fact)[1]:
+                row = box.row(align=True)
+                row.prop(sd, "tag_op", text="")
+                row.prop(sd, "tag_value", text="")
+    try:
+        text, icon = picked_tag(sd), 'CHECKMARK'
+    except vocab.VocabError as err:
+        text, icon = str(err), 'INFO'
+    box.label(text=text, icon=icon)
+    box.operator("scene_forge.tag_pick", icon='ADD')
+
+
+def draw_tags(layout, sd):
+    """The scene's tags, the size buttons, the picker, and the known tags not used."""
+    on = [t for t in sd.tags if t.on]
+    layout.label(text=f"Tags on this scene ({len(on)}); click one to take it off", icon='CHECKBOX_HLT')
+    col = layout.column(align=True)
+    for t in on:
+        col.operator("scene_forge.tag_toggle", text=t.name, icon='CHECKBOX_HLT', depress=True).tag = t.name
+    for i, r in enumerate(sd.roles):
+        if r.name.strip() and vocab.size_group(race_name(r)) is not None:
+            now = size_stage(sd, i)
+            layout.label(text=f"Size of {r.name}" + (": its own size tags" if now is None else ""))
+            row = layout.row(align=True)
+            for stage, text in [("", "Any")] + [(s, s.capitalize()) for s in vocab.STAGES]:
+                op = row.operator("scene_forge.size_tags", text=text, depress=now == stage)
+                op.role, op.stage = i, stage
+    draw_tag_picker(layout, sd)
+    layout.label(text="Other tags; click one to put it on")
+    grid = layout.grid_flow(columns=2, even_columns=True, align=True)
+    for t in sd.tags:
+        if not t.on:
+            grid.operator("scene_forge.tag_toggle", text=t.name, icon='CHECKBOX_DEHLT', depress=False).tag = t.name
+    row = layout.row(align=True)
+    row.prop(sd, "extra_tag", text="Type Tags")
+    row.operator("scene_forge.tag_add", text="", icon='ADD')
+
+
+def new_role_name(sd, human):
+    """human, xeno, then human2, xeno2 ...: the names FF's scenes use (role1 was one SIF tags never matched)."""
+    base, used = "human" if human else "xeno", {r.name.strip().lower() for r in sd.roles}
+    return next(n for n in [base] + [f"{base}{i}" for i in range(2, 99)] if n not in used)
 
 
 class SSF_OT_RoleAdd(bpy.types.Operator):
@@ -552,9 +821,11 @@ class SSF_OT_RoleAdd(bpy.types.Operator):
 
     def execute(self, context):
         sd = context.scene.ssf_scene
+        human = not len(sd.roles)
+        name = new_role_name(sd, human)
         role = sd.roles.add()
-        role.name = "xeno" if len(sd.roles) == 2 else f"role{len(sd.roles)}"
-        role.race_pick = 'XENOGRUB' if len(sd.roles) > 1 else 'HUMAN'
+        role.name = name
+        role.race_pick = 'HUMAN' if human else 'XENOGRUB'
         for st in sd.stages:
             while len(st.clips) < len(sd.roles):
                 st.clips.add()
@@ -897,7 +1168,7 @@ class SSF_OT_ScenePreview(bpy.types.Operator):
         lines = [scenepack.render_scene(out)]
         lists = scene_clip_lists(out)
         warnings = scenepack.length_warnings(lists, clip_lengths(pack_path(context.scene.ssf_scene), lists))
-        warnings += scene_warnings(out)
+        warnings += scene_warnings(out) + sif_warnings(context.scene.ssf_scene, out)
         lines += [""] + [f"PROBLEM: {p}" for p in problems] + [f"WARNING: {w}" for w in warnings] + [f"NOTE: {n}" for n in notes]
         show_text(lines)
         if problems:
@@ -929,7 +1200,7 @@ class SSF_OT_SceneWrite(bpy.types.Operator):
             return {'CANCELLED'}
         lists = scene_clip_lists(out)
         warnings = scenepack.length_warnings(lists, clip_lengths(path, lists))
-        warnings += scene_warnings(out)
+        warnings += scene_warnings(out) + sif_warnings(context.scene.ssf_scene, out)
         try:
             report = scenepack.write_scene(path, out, game_data=game_data_folder(context))
         except scenepack.PackError as err:
@@ -1075,6 +1346,9 @@ class SSF_PT_SceneSummary(bpy.types.Panel):
         row = layout.row(align=True)
         row.operator("scene_forge.scene_preview", icon='TEXT')
         row.operator("scene_forge.scene_write", icon='FILE_TICK')
+        warned = panel_warnings(context.scene) if sd.scene_id else []
+        if warned:
+            layout.label(text=f"{len(warned)} thing(s) to check: see the Scene Builder", icon='ERROR')
         from . import playset
         playset.draw_play(layout, context)
 
@@ -1107,13 +1381,7 @@ class SSF_PT_SceneData(bpy.types.Panel):
         box.prop(sd, "scene_id")
         box.prop(sd, "scene_name")
         box.prop(sd, "shape")
-        box.label(text="Tags")
-        grid = box.grid_flow(columns=2, even_columns=True, align=True)
-        for t in sd.tags:
-            grid.prop(t, "on", text=t.name)
-        row = box.row(align=True)
-        row.prop(sd, "extra_tag", text="")
-        row.operator("scene_forge.tag_add", text="", icon='ADD')
+        draw_tags(box, sd)
 
         box = layout.box()
         box.label(text=f"Roles ({len(sd.roles)})", icon='USER')
@@ -1182,6 +1450,11 @@ class SSF_PT_SceneData(bpy.types.Panel):
             else:
                 for c in lane:
                     sb.label(text=f"  {c.get('id')}  at {c.get('at')}" + ("  every loop" if c.get("repeat") == "loop" else ""))
+        warned = panel_warnings(scene)
+        if warned:
+            wb = layout.box()
+            wb.label(text=f"Check before writing ({len(warned)}); the scene can still be written", icon='INFO')
+            draw_warnings(wb, warned)
         if not three:
             box.operator("scene_forge.stage_add", icon='ADD')
         row = layout.row(align=True)
@@ -1190,7 +1463,8 @@ class SSF_PT_SceneData(bpy.types.Panel):
 
 
 classes = (SSF_TagItem, SSF_RoleItem, SSF_ClipItem, SSF_StageItem, SSF_SceneData,
-           SSF_OT_SceneLoad, SSF_OT_SceneNew, SSF_OT_TagAdd, SSF_OT_RoleAdd, SSF_OT_RoleRemove,
+           SSF_OT_SceneLoad, SSF_OT_SceneNew, SSF_OT_TagAdd, SSF_OT_TagPick, SSF_OT_TagToggle,
+           SSF_OT_SizeTags, SSF_OT_RoleAdd, SSF_OT_RoleRemove,
            SSF_OT_StageAdd, SSF_OT_StageRemove, SSF_OT_ClipFromExport, SSF_OT_ClipPick, SSF_OT_ClipBrowse,
            SSF_OT_PackRecent, SSF_OT_OffsetFromExport,
            SSF_OT_ScenePreview, SSF_OT_SceneWrite, SSF_OT_OpenSceneBuilder, SSF_PT_SceneSummary,
