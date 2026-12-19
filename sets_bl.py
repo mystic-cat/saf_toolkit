@@ -377,7 +377,8 @@ def carry_pose(scene, key, number, part, now):
     (2.5.67): its first pose is keyed again from that part's last frame, every actor's at once."""
     from . import gamepose_bl
     CARRIED.clear()
-    if not now or not all(gamepose_bl.untouched(x[2]) for x in now):
+    now = [x for x in now if gamepose_bl.untouched(x[2])]   # each actor for itself (2.5.69)
+    if not now:
         return
     before = _before(scene, key, number, part)
     if not before:

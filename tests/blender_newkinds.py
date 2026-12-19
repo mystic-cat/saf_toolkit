@@ -129,7 +129,7 @@ def main():
         move(hers, 30, 0.6)
         show(part='start')
         show(part='loop')
-        check("a Loop he has animated is never changed", where(hers) == 0.5 and not sb.CARRIED, where(hers))
+        check("a Loop he has animated is never changed", where(hers) == 0.5, where(hers))
         show(part='end')
         check("End starts where Loop ended", where(hers) == 0.6, where(hers))
         n_end = sorted({k.co[0] for fc in hers.animation_data.action.fcurves for k in fc.keyframe_points})

@@ -49,6 +49,7 @@ class SSF_PT_Panel(bpy.types.Panel):
         row = look.buttons(body)
         row.operator("scene_forge.new_animation", text="New...", icon='ADD')
         row.operator("scene_forge.copy_animation_from_file", text="Copy From File...", icon='APPEND_BLEND')
+        look.button(body, "scene_forge.sequence_save", "Save Sequence...", 'ASSET_MANAGER')
 
         body = look.section(layout, "Pose with Handles (IK)", 'CON_KINEMATIC')
         ik_bl.draw_ik(body, context)

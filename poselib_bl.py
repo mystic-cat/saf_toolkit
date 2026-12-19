@@ -243,6 +243,8 @@ def draw_library(left, right, context):
     if armature is None:
         look.note(box, context, "Pick an actor with a rig as the Target", 'INFO')
         return
+    from . import sequence_bl
+    sequence_bl.draw_library(left, context)
     kind, label = rig_kind(top, armature)
     row = look.buttons(box, main=True)
     row.operator("scene_forge.pose_save", text="Save Pose...", icon='ADD')

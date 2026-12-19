@@ -665,6 +665,7 @@ KINDS = (
     ('ONE', "One clip", "One clip per actor that plays once from beginning to end"),
     ('EMOTE', "Emote", "One clip for the Target alone, for the player's animation wheel. It must end by itself"),
     ('PART', "Add a part", "Add a Start, a Loop, an End or the next stage to a set already in this file"),
+    ('SAVED', "From saved", "A Start, Loop and End you saved before, copied into this set to tweak"),
     ('OWN', "Own name", "One clip per actor, named as you type it"),
 )
 
@@ -732,10 +733,19 @@ def _parts_in_file(key, number):
             if p.set == key and p.number == number and p.part}
 
 
+def _saved_items(self, context):
+    from . import sequence_bl
+    return sequence_bl.items(self, context)
+
+
 def _refill(self, context):
     """The box's Number (and the part to add) whenever the kind or the set name changes."""
     key = _set_key(self.set_name)
     if not key or self.kind == 'OWN':
+        return
+    if self.kind == 'SAVED' and key == clipsets.clean_set(context.scene.ssf_set_name) and any(
+            untouched(x[2]) for x in sets_bl.set_actions(context.scene, key, context.scene.ssf_set_number)[0]):
+        self.number = context.scene.ssf_set_number     # the set he is on still has empty parts to fill
         return
     if self.kind != 'PART':
         self.number = free_number(context.scene, key)
@@ -766,6 +776,12 @@ class SSF_OT_NewAnimation(bpy.types.Operator):
     part: bpy.props.EnumProperty(name="Part", default='LOOP', items=(
         ('START', "Start", "Getting into it"), ('LOOP', "Loop", "Repeats until the mod ends it"),
         ('END', "End", "Getting out of it"), ('STAGE', "Next stage", "One more stage after the last one")))
+    saved: bpy.props.EnumProperty(name="Saved sequence", items=_saved_items)
+    use_start: bpy.props.BoolProperty(name="Start", default=True)
+    use_loop: bpy.props.BoolProperty(name="Loop", default=True)
+    use_end: bpy.props.BoolProperty(name="End", default=True)
+    with_cues: bpy.props.BoolProperty(name="With its cues", default=True,
+                                      description="Bring the cue markers saved with it (you can move or delete them after)")
     stages: bpy.props.IntProperty(name="How many stages", default=3, min=2, max=20)
     start_frames: bpy.props.IntProperty(name="Start length", default=60, min=2, max=100000)
     loop_frames: bpy.props.IntProperty(name="Loop length", default=60, min=2, max=100000)
@@ -839,6 +855,9 @@ class SSF_OT_NewAnimation(bpy.types.Operator):
                 col.row().prop(self, "part", expand=True)
             elif self.kind == 'STAGES':
                 col.prop(self, "stages")
+        if self.kind == 'SAVED':
+            self._draw_saved(context, layout, col)
+            return
         if self.kind == 'SET':
             row = col.row(align=True)
             row.prop(self, "start_frames", text="Start")
@@ -875,6 +894,57 @@ class SSF_OT_NewAnimation(bpy.types.Operator):
             col.label(text=f"{label} has another actor's animation on it.", icon='ERROR')
             col.label(text="Put its own back first: its pose now goes into the new animation.", icon='BLANK1')
 
+    def _used_parts(self):
+        return [p for p, on in (("start", self.use_start), ("loop", self.use_loop), ("end", self.use_end)) if on]
+
+    def _draw_saved(self, context, layout, col):
+        from . import sequence_bl
+        col.prop(self, "saved")
+        head = sequence_bl.load(self.saved) if self.saved not in ("", 'NONE') else None
+        if head is None:
+            layout.label(text="None saved yet: animate a set, then Save Sequence on SF Model", icon='ERROR')
+            return
+        have = sequence_bl.parts_of(head)
+        row = layout.row(align=True)
+        for p in clipsets.PARTS:
+            sub = row.row(align=True)
+            sub.enabled = p in have
+            sub.prop(self, f"use_{p}", toggle=True)
+        col = look.fields(layout)
+        if any(head.get("cues", {}).values()):
+            col.prop(self, "with_cues")
+        col.prop(self, "target_only")
+        box = look.section(layout, "It Will Make", 'ACTION')
+        try:
+            rows, _match, notes = sequence_bl.plan_use(context.scene, head, _set_key(self.set_name), self.number
+                                                       or free_number(context.scene, _set_key(self.set_name)),
+                                                       self._used_parts(), self.target_only)
+        except sequence_bl.SequenceProblem as err:
+            look.note(box, context, str(err), 'ERROR')
+            return
+        for top in dict.fromkeys(r[0] for r in rows):
+            box.label(text=utils.actor_label(top), icon='ARMATURE_DATA')
+            for r in [r for r in rows if r[0] == top]:
+                box.label(text=r[3] + ("  (saved)" if r[4] else "  (empty, from its pose now)"), icon='BLANK1')
+        for n in notes:
+            look.note(box, context, n[0].upper() + n[1:], 'ERROR')
+
+    def _use_saved(self, context):
+        from . import sequence_bl
+        key = _set_key(self.set_name)
+        try:
+            if self.saved in ("", 'NONE'):
+                raise sequence_bl.SequenceProblem("No saved sequence picked: save one with Save Sequence first.")
+            notes = sequence_bl.use(context, self.saved, key, self.number or free_number(context.scene, key),
+                                    self._used_parts(), self.target_only, self.with_cues)
+        except sequence_bl.SequenceProblem as err:
+            self.report({'WARNING'}, str(err))
+            return {'CANCELLED'}
+        head = sequence_bl.load(self.saved)
+        self.report({'INFO'}, f"{clipsets.title(key, context.scene.ssf_set_number)} made from '{head['name']}' (copies)"
+                    + "".join(f"; {n}" for n in notes))
+        return {'FINISHED'}
+
     def _rows(self, context, top, made):
         out = [(utils.actor_label(top), [n for n, _f in made])]
         for other in self._others(context, top, made[0][0]):
@@ -900,6 +970,8 @@ class SSF_OT_NewAnimation(bpy.types.Operator):
         if armature is None:
             self.report({'WARNING'}, "Pick an actor with a rig as the Target first.")
             return {'CANCELLED'}
+        if self.kind == 'SAVED':
+            return self._use_saved(context)
         made, problem = self.plan(scene)
         if problem:
             self.report({'WARNING'}, problem)
