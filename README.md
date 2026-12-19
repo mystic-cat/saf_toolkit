@@ -109,6 +109,9 @@ What it does:
 
 For a two-actor scene, export each actor as its own clip (one clip per role).
 
+### The game's own animations as poses (the bed set)
+`python tools/af_to_capture.py --bed "<PoseCapture folder>"` reads the game's female bed clips from its archives (nothing of the game is changed) and writes them as captures: `bed_lie_f` (lying, one pose), `bed_lie_loop_f`, `bed_get_in_left_f`, `bed_get_in_right_f`, `bed_get_up_left_f`, `bed_get_up_right_f`. They show in **Poses > Game Poses**. All share one spot, the middle of the bed, so they join. The walk to the bed is on COM, because OSF drops movement on Root. Turn the bed prop 180 degrees about Z so the pillow is under her head. `--list <word>` lists other clips; any of them can be converted by its path.
+
 ### Save Pose and the pose list (the Poses window)
 
 Poses you save are kept outside the .blend, so every file you open lists them. The folder is set with the folder button (**Library Folder...**) in the Poses window, or in the add-on preferences under **Pose library (saved poses)**. At first it is `D:\Dev\Starfield\work\animation\Poses`, or `%LOCALAPPDATA%\StellarSceneForge\poses` when the work folder does not exist. Each pose is one small file, `<rig>__<name>.sfpose.json`.
