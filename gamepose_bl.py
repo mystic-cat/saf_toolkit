@@ -653,12 +653,123 @@ def _key_held(armature, held, frame):
         armature.keyframe_insert(path, index=i, frame=frame)
 
 
+# 2.5.67, his words (12-19): "Clicking new animation sets up the actions needed for that animation with
+# all the actors and names it appropriately" and "options for what kind of animation am I building".
+STUB_KEY = "ssf_first_pose"     # on a part made but not animated yet: JSON {frames, print}
+STAGES_KEY = "ssf_stages"       # on a stage's action: [first number, last number]
+
+KINDS = (
+    ('SET', "Start, Loop, End", "Three parts for every actor: get into it, a loop that repeats until the mod ends it, "
+                                "get out of it"),
+    ('STAGES', "Stages", "Clips played one after another, numbered in order (undress_1, undress_2, ...)"),
+    ('ONE', "One clip", "One clip per actor that plays once from beginning to end"),
+    ('EMOTE', "Emote", "One clip for the Target alone, for the player's animation wheel. It must end by itself"),
+    ('PART', "Add a part", "Add a Start, a Loop, an End or the next stage to a set already in this file"),
+    ('OWN', "Own name", "One clip per actor, named as you type it"),
+)
+
+
+def keyed_once(action):
+    """True when the action has no key after its first keyed frame."""
+    # not frame_range: Blender makes a one-key action's range a frame long
+    frames = [fc.keyframe_points[i].co[0] for fc in action.fcurves if len(fc.keyframe_points) for i in (0, -1)]
+    return not frames or max(frames) - min(frames) < 0.5
+
+
+def _print_of(action):
+    import zlib
+    out = 0
+    for fc in action.fcurves:
+        for k in fc.keyframe_points:
+            out = zlib.crc32(f"{fc.data_path}{fc.array_index}{k.co[0]:.2f}{k.co[1]:.5f}".encode(), out)
+    return out
+
+
+def stamp_stub(action, frames):
+    import json
+    action[STUB_KEY] = json.dumps({"frames": int(frames), "print": _print_of(action)})
+
+
+def stub_frames(action):
+    """The length asked for in New Animation while the part is not animated yet, else 0."""
+    import json
+    if action is None or STUB_KEY not in action or not keyed_once(action):
+        return 0
+    try:
+        return int(json.loads(action[STUB_KEY])["frames"])
+    except (ValueError, KeyError, TypeError):
+        return 0
+
+
+def untouched(action):
+    """True when a part New Animation made still has exactly the first pose it was given."""
+    import json
+    return bool(stub_frames(action)) and json.loads(action[STUB_KEY]).get("print") == _print_of(action)
+
+
+def _set_key(text):
+    """A set name without the number, part or actor someone may have typed with it."""
+    return clipsets.parse(text).set if text.strip() else ""
+
+
+def free_number(scene, key):
+    """The next number no animation of the file and no clip of the export folder uses."""
+    names = [a.name for a in bpy.data.actions]
+    folder, _p = utils.resolve_export_dir(scene)
+    if folder and os.path.isdir(folder):
+        names += os.listdir(folder)
+    return clipsets.next_number(names, key)
+
+
+def _stages_in_file(key):
+    """The numbers of the set's stages in this file."""
+    return sorted({n for a in bpy.data.actions if STAGES_KEY in a and clipsets.parse(a.name).set == key
+                   for n in [clipsets.parse(a.name).number]})
+
+
+def _parts_in_file(key, number):
+    return {p.part for p in (clipsets.parse(a.name) for a in bpy.data.actions)
+            if p.set == key and p.number == number and p.part}
+
+
+def _refill(self, context):
+    """The box's Number (and the part to add) whenever the kind or the set name changes."""
+    key = _set_key(self.set_name)
+    if not key or self.kind == 'OWN':
+        return
+    if self.kind != 'PART':
+        self.number = free_number(context.scene, key)
+        return
+    numbers = [p.number for p in (clipsets.parse(a.name) for a in bpy.data.actions) if p.set == key]
+    if numbers:
+        self.number = context.scene.ssf_set_number if context.scene.ssf_set_number in numbers else max(numbers)
+    if _stages_in_file(key):
+        self.part = 'STAGE'
+    else:
+        have = _parts_in_file(key, self.number)
+        self.part = next((e for p, e in (("start", 'START'), ("loop", 'LOOP'), ("end", 'END')) if p not in have), 'END')
+
+
 class SSF_OT_NewAnimation(bpy.types.Operator):
-    """Start a new animation on every actor in the file (or the Target only): each rig gets a fresh, empty action (the one it had is kept, never deleted) with the pose it shows now keyed on the first frame; the last take and the cue markers cleared, the frame range reset"""
+    """Start a new animation: pick what kind it is and every animation it needs is made for every actor, named by the set rule. Each starts from the pose the actor shows now; the animations they had are kept, never deleted"""
     bl_idname = "scene_forge.new_animation"
     bl_label = "New Animation"
     bl_options = {'REGISTER', 'UNDO'}
 
+    kind: bpy.props.EnumProperty(name="Kind", items=KINDS, default='OWN', update=_refill)
+    set_name: bpy.props.StringProperty(
+        name="Set", default="", update=_refill,
+        description="What the animation is, without a number or part: xenogrub_mate")
+    number: bpy.props.IntProperty(
+        name="Number", default=0, min=0,
+        description="Which one of this name it is. Filled with the next free number, counting the clips in the export folder")
+    part: bpy.props.EnumProperty(name="Part", default='LOOP', items=(
+        ('START', "Start", "Getting into it"), ('LOOP', "Loop", "Repeats until the mod ends it"),
+        ('END', "End", "Getting out of it"), ('STAGE', "Next stage", "One more stage after the last one")))
+    stages: bpy.props.IntProperty(name="How many stages", default=3, min=2, max=20)
+    start_frames: bpy.props.IntProperty(name="Start length", default=60, min=2, max=100000)
+    loop_frames: bpy.props.IntProperty(name="Loop length", default=60, min=2, max=100000)
+    end_frames: bpy.props.IntProperty(name="End length", default=60, min=2, max=100000)
     name: bpy.props.StringProperty(
         name="Name", default="new_animation",
         description="The new action's name; also put in Export Clip's File Name, so the export needs no typing")
@@ -677,28 +788,108 @@ class SSF_OT_NewAnimation(bpy.types.Operator):
                     "others get it with their actor token, e.g. _x)")
 
     def invoke(self, context, _event):
-        return context.window_manager.invoke_props_dialog(self, width=360)
+        scene = context.scene
+        if not self.properties.is_property_set("kind"):
+            self.kind = 'SET'
+        if not self.set_name.strip() or self.kind == 'PART':
+            self.set_name = scene.ssf_set_name or sets_bl.current_set(scene)[0]
+        _refill(self, context)
+        return context.window_manager.invoke_props_dialog(self, width=460)
+
+    def plan(self, scene):
+        """([(the Target's animation name, length in frames)], problem) for what the box says."""
+        if self.kind == 'OWN':
+            name = clean_name(self.name)
+            return ([(name, self.frames)], "") if name else (
+                [], "Give the animation a name (letters, digits, _ or -).")
+        key = _set_key(self.set_name)
+        if not key:
+            return [], "Type a Set name: what the animation is, like xenogrub_mate."
+        number = self.number or free_number(scene, key)
+        stem = clipsets.action_stem
+        if self.kind == 'SET':
+            return [(stem(key, number, "start"), self.start_frames), (stem(key, number, "loop"), self.loop_frames),
+                    (stem(key, number, "end"), self.end_frames)], ""
+        if self.kind == 'STAGES':
+            return [(stem(key, number + i), self.frames) for i in range(self.stages)], ""
+        if self.kind == 'PART':
+            if self.part == 'STAGE':
+                have = _stages_in_file(key)
+                if not have:
+                    return [], f"{key} has no stages in this file. Make them with the kind Stages."
+                return [(stem(key, have[-1] + 1), self.frames)], ""
+            if not _parts_in_file(key, number):
+                return [], f"{clipsets.title(key, number)} has no Start, Loop or End in this file to add to."
+            return [(stem(key, number, self.part.lower()), self.frames)], ""
+        return [(stem(key, number), self.frames)], ""
 
     def draw(self, context):
         layout = self.layout
-        layout.prop(self, "name")
-        layout.prop(self, "start")
-        if self.start == 'GAME':
-            layout.prop(self, "capture", text="")
-        layout.prop(self, "frames")
-        layout.prop(self, "target_only")
+        grid = layout.grid_flow(row_major=True, columns=3, even_columns=True, align=True)
+        grid.prop(self, "kind", expand=True)
+        layout.label(text=next(k[2] for k in KINDS if k[0] == self.kind).split(":")[0].split(". ")[0], icon='INFO')
+        col = look.fields(layout)
+        if self.kind == 'OWN':
+            col.prop(self, "name")
+        else:
+            col.prop(self, "set_name")
+            if not (self.kind == 'PART' and self.part == 'STAGE'):
+                col.prop(self, "number")
+            if self.kind == 'PART':
+                col.row().prop(self, "part", expand=True)
+            elif self.kind == 'STAGES':
+                col.prop(self, "stages")
+        if self.kind == 'SET':
+            row = col.row(align=True)
+            row.prop(self, "start_frames", text="Start")
+            row.prop(self, "loop_frames", text="Loop")
+            row.prop(self, "end_frames", text="End")
+        else:
+            col.prop(self, "frames")
+        if self.kind != 'PART':
+            col.prop(self, "start")
+            if self.start == 'GAME':
+                col.prop(self, "capture", text="")
+        if self.kind != 'EMOTE':
+            col.prop(self, "target_only")
+        box = look.section(layout, "It Will Make", 'ACTION')
         top, armature = target_actor(context)
-        old = armature.animation_data.action if armature is not None and armature.animation_data else None
-        if old is not None:
-            layout.label(text=f"'{old.name}' is kept in this file (fake user), not deleted", icon='INFO')
-        if not self.target_only and top is not None:
-            name = clean_name(self.name)
-            for _t, _rig, new_name in self._others(context, top, name):
-                layout.label(text=f"{utils.actor_label(_t)}: '{new_name}', from its pose now", icon='ARMATURE_DATA')
+        made, problem = self.plan(context.scene)
+        if top is None or armature is None:
+            problem = "Pick an actor with a rig as the Target first."
+        if problem:
+            box.label(text=problem, icon='ERROR')
+            return
+        for label, names in self._rows(context, top, made):
+            box.label(text=label, icon='ARMATURE_DATA')
+            for name in names[:6]:
+                box.label(text=name, icon='ERROR' if name in bpy.data.actions else 'BLANK1')
+            if len(names) > 6:
+                box.label(text=f"... and {len(names) - 6} more", icon='BLANK1')
+        if any(n in bpy.data.actions for _l, names in self._rows(context, top, made) for n in names):
+            box.label(text="A marked name is already in this file: change the Number", icon='ERROR')
+        if len(made) > 1 or self.kind == 'PART':
+            box.label(text="Each later part begins where the one before ends, once you have animated that one")
+        for label in sets_bl.wrong_animation(context.scene):
+            col = layout.column(align=True)
+            col.label(text=f"{label} has another actor's animation on it.", icon='ERROR')
+            col.label(text="Put its own back first: its pose now goes into the new animation.", icon='BLANK1')
+
+    def _rows(self, context, top, made):
+        out = [(utils.actor_label(top), [n for n, _f in made])]
+        for other in self._others(context, top, made[0][0]):
+            t, _rig, _first = other
+            out.append((utils.actor_label(t), [self._name_for(other, n) for n, _f in made]))
+        return out
+
+    def _name_for(self, other, name):
+        _t, _rig, first = other
+        p = clipsets.parse(first)
+        return other_actor_name(name, p.actor, p.vco)
 
     def _others(self, context, top, name):
         """[(top, rig, new action name)] for the actors other than the Target."""
-        if self.target_only or not name:
+        if self.target_only or self.kind == 'EMOTE' or not name:
             return []
         return [(t, rig, other_actor_name(name, actor, vco))
                 for t, rig, actor, vco in sets_bl.scene_actors(context.scene) if t != top and rig is not None]
@@ -709,19 +900,26 @@ class SSF_OT_NewAnimation(bpy.types.Operator):
         if armature is None:
             self.report({'WARNING'}, "Pick an actor with a rig as the Target first.")
             return {'CANCELLED'}
-        name = clean_name(self.name)
-        if not name:
-            self.report({'WARNING'}, "Give the animation a name (letters, digits, _ or -).")
+        made, problem = self.plan(scene)
+        if problem:
+            self.report({'WARNING'}, problem)
             return {'CANCELLED'}
+        name, frames = made[0]
+        if self.kind == 'PART':
+            self.start = 'CURRENT'
         others = self._others(context, top, name)
-        taken = [n for n in [name] + [o[2] for o in others] if n in bpy.data.actions]
-        if len({name} | {o[2] for o in others}) < 1 + len(others):
+        rows = [[n for n, _f in made]] + [[self._name_for(o, n) for n, _f in made] for o in others]
+        if self.kind == 'OWN':
+            rows = [[name]] + [[o[2]] for o in others]
+        every = [n for r in rows for n in r]
+        taken = [n for n in every if n in bpy.data.actions]
+        if len(set(every)) < len(every):
             self.report({'WARNING'}, "Two actors would get the same animation name; give the new one another name, "
                                      "or tick Target only.")
             return {'CANCELLED'}
         if taken:
             self.report({'WARNING'}, f"An animation named {', '.join(repr(n) for n in taken)} is already in this file; "
-                                     "give the new one another name.")
+                                     "give the new one another name or number.")
             return {'CANCELLED'}
         if self.start != 'CURRENT':
             stop = ik_bl.blocked(armature, "start the new animation from the "
@@ -769,7 +967,7 @@ class SSF_OT_NewAnimation(bpy.types.Operator):
             started.append(f"{utils.actor_label(t)} '{new_name}'" + (f" ('{was.name}' kept)" if was else ""))
         if self.start == 'CURRENT':
             _key_held(armature, target_held, 1)
-        scene.frame_start, scene.frame_end = 1, self.frames
+        scene.frame_start, scene.frame_end = 1, frames
         scene.frame_set(1)
         if self.start == 'REST':
             rest_pose(armature)
@@ -785,13 +983,47 @@ class SSF_OT_NewAnimation(bpy.types.Operator):
             key_current(armature, [pb.name for pb in armature.pose.bones], 1)
         scene.ssf_export_filename = name
         sets_bl.fill_from_name(scene, name)
+        if self.kind != 'OWN':
+            scene.ssf_clip_naming = 'SET'
+        if len(made) > 1 or self.kind == 'PART':
+            self._other_parts([armature] + [rig for _t, rig, _n in others], rows, made)
+            if self.kind == 'PART':
+                sets_bl.show_part(context, "" if self.part == 'STAGE' else self.part.lower())
+            if len(made) > 1:
+                notes.append("also made: " + ", ".join(rows[0][1:]))
+            notes.extend(sets_bl.CARRIED)
         start = {'CURRENT': "current pose", 'REST': "rest pose",
                  'GAME': f"game pose {os.path.splitext(os.path.basename(self.capture))[0]}"}[self.start]
-        notes.append(f"start pose ({start}) keyed on frame 1, frames 1-{self.frames}")
+        notes.append(f"start pose ({start}) keyed on frame 1, frames 1-{frames}")
         if started:
             notes.append("also from the pose each showed: " + ", ".join(started))
         self.report({'INFO'}, f"New animation '{action.name}' on {top.name}: " + "; ".join(notes))
         return {'FINISHED'}
+
+    def _other_parts(self, rigs, rows, made):
+        """The set's other animations: each rig's first one again (its one keyed pose), marked as not
+        animated yet, so that showing it starts it where the part before ends."""
+        numbers = None
+        if self.kind == 'STAGES' or (self.kind == 'PART' and self.part == 'STAGE'):
+            key = clipsets.parse(made[0][0]).set
+            stage_acts = [a for a in bpy.data.actions if STAGES_KEY in a and clipsets.parse(a.name).set == key]
+            mine = [clipsets.parse(n).number for n, _f in made]
+            if self.kind == 'PART':
+                mine += [clipsets.parse(a.name).number for a in stage_acts]
+                for a in stage_acts:
+                    a[STAGES_KEY] = [min(mine), max(mine)]
+            numbers = [min(mine), max(mine)]
+        for rig, names in zip(rigs, rows):
+            first = rig.animation_data.action
+            for k, (new, (_n, frames)) in enumerate(zip(names, made)):
+                act = first
+                if k:
+                    act = first.copy()
+                    act.name = new
+                    act.use_fake_user = True
+                if numbers:
+                    act[STAGES_KEY] = numbers
+                stamp_stub(act, frames)
 
 
 def register_props():

@@ -271,6 +271,16 @@ The offset is in her frame: x to her right, y in front of her, z up, metres; hea
 - the action the rig had is kept in the file (fake user), never deleted. Its cue markers are taken off the timeline and stored on it (`ssf_cue_markers`); other markers stay;
 - the last loaded take is cleared (no Take box), and the frame range becomes 1 to **Length (frames)**;
 - **Start From**: the current pose, a game pose from the game pose folder (a take: its first frame), or the rest pose. It is keyed on every bone on frame 1.
+- **Kinds (2.5.67).** The box asks what you are making, makes every animation it needs for every actor, named by the set rule, and lists them before you press OK:
+  - **Start, Loop, End:** three parts per actor, each with its own length.
+  - **Stages:** numbered clips played in order (`undress_1`, `undress_2`). The part buttons become Stage buttons, and SF Export gets **Save/Export All Stages**.
+  - **One clip:** one clip per actor. **Emote:** one clip for the Target alone.
+  - **Add a part:** a missing Start, Loop or End, or the next stage, for a set already in the file.
+  - **Own name:** one clip per actor, named as typed (how it worked before).
+  - Number is filled with the next one no animation in the file and no clip in the export folder uses.
+  - A part you have not touched starts where the part before it ends: it is keyed again each time you show it, until you change it. A part you have changed is never touched.
+  - A part no actor is animated in yet is left out of Save/Export Set, and the message says so.
+  - It warns when an actor has another actor's animation on it.
 - **Every actor at once (2.5.41).** One New Animation starts a new animation on every actor in the file, each keyed on frame 1 with the pose it shows when you press the button. So at the end of a start part, one press begins the loop for her and the grub together, each where the start left it.
 - **Copy Animation From File (2.5.56).** Animate > **Copy Animation From File...**, with the Target set: pick a .blend, then a set from it. The file is read without opening it, and only animations whose keyed bones fit the Target's rig are offered, so another actor's animation never comes in (xenogrub_nurse_1_end is the grub's End; hers is xenogrub_nurse_1_end_f_vco, and that is the one offered). The Start, Loop and End are copied in and renamed to this file's Set and Number (heatleech_nurse_1_start, _loop, _end); the Start goes on the Target, the other actors keep their animations. Each part's cue markers come with it (from any animation of that part in the set, or the timeline there), and the Hands follow chest ticks when that file has any. An animation of the new name already here is not overwritten unless **Replace existing** is ticked; then the old one is kept as ..._replaced.
 - **Export folder carried between files (2.5.57).** A .blend with a blank Export Path takes the folder clips were last exported to (or last picked), and shows it in the field; the Scene panel's pack does the same with the last pack loaded or written. A path saved in the file always wins. Only a folder he used counts: with none, a blank path still exports beside the .blend.

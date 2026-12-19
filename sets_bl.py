@@ -186,6 +186,20 @@ def rig_warnings(scene):
     return out
 
 
+def wrong_animation(scene):
+    """The actors (by label) showing an animation that is another actor's: it keys bones their rig
+    does not have, or an earlier actor shows the same one."""
+    seen, out = set(), []
+    for top, rig, _actor, _vco in scene_actors(scene):
+        act = _action(rig)
+        if act is None:
+            continue
+        if act.name in seen or (_bones(act) and not fits(act, rig)):
+            out.append(utils.actor_label(top))
+        seen.add(act.name)
+    return out
+
+
 def name_warnings(scene, key, number):
     """Animation names that nearly follow the set rule but not quite (clipsets.near_misses)."""
     names = [a.name for a in bpy.data.actions if not a.name.startswith(clipsets_tmp())]
@@ -342,6 +356,48 @@ PART_NAMES = {"start": "Start", "loop": "Loop", "end": "End"}
 PART_ENUM = {"start": 'START', "loop": 'LOOP', "end": 'END'}
 
 
+CARRIED = []   # what the last show_part said about a part starting where the one before ended
+
+
+def _before(scene, key, number, part):
+    """The animations of the part (or stage) before this one that are animated already."""
+    from . import gamepose_bl
+    if part in ("loop", "end"):
+        wanted, plan = {"loop": ("start",), "end": ("loop",)}[part], set_actions(scene, key, number)[0]
+    elif not part:
+        wanted, plan = ("",), set_actions(scene, key, number - 1)[0]
+        plan = [x for x in plan if gamepose_bl.STAGES_KEY in x[2]]
+    else:
+        return []
+    return [x for x in plan if x[3] in wanted and not gamepose_bl.keyed_once(x[2])]
+
+
+def carry_pose(scene, key, number, part, now):
+    """A part New Animation made and nobody has touched starts where the part before it ends
+    (2.5.67): its first pose is keyed again from that part's last frame, every actor's at once."""
+    from . import gamepose_bl
+    CARRIED.clear()
+    if not now or not all(gamepose_bl.untouched(x[2]) for x in now):
+        return
+    before = _before(scene, key, number, part)
+    if not before:
+        return
+    for _top, rig, act, _p, _a, _v in before:
+        if rig.animation_data is None:
+            rig.animation_data_create()
+        rig.animation_data.action = act
+    scene.frame_set(max(int(round(x[2].frame_range[1])) for x in before))
+    held = {rig.name: gamepose_bl._held_pose(rig) for _t, rig, _act, _p, _a, _v in before}
+    for _top, rig, act, _p, _a, _v in now:
+        if rig.name not in held:
+            continue
+        frames = gamepose_bl.stub_frames(act)
+        rig.animation_data.action = act
+        gamepose_bl._key_held(rig, held[rig.name], 1)
+        gamepose_bl.stamp_stub(act, frames)
+    CARRIED.append(f"starts where {PART_NAMES.get(before[0][3], f'stage {number - 1}')} ends")
+
+
 def show_part(context, part):
     """Put every actor on the set's animation for this part and the timeline on its frames.
 
@@ -363,6 +419,8 @@ def show_part(context, part):
         # 2.5.49 (review): the animation switched away from keeps a user, or Blender drops it
         # on save: every animation of the set gets its shield (fake user).
         act.use_fake_user = True
+    from . import gamepose_bl
+    carry_pose(scene, key, number, part, [x for x in plan if x[3] == part])
     for top, rig, act, p, _actor, _vco in plan:
         if p != part:
             continue
@@ -371,6 +429,7 @@ def show_part(context, part):
         rig.animation_data.action = act
         switched.append((top.name, act.name))
         a, b = int(round(act.frame_range[0])), int(round(act.frame_range[1]))
+        b = max(b, gamepose_bl.stub_frames(act))   # made but not animated yet: the length asked for
         first = a if first is None else min(first, a)
         last = b if last is None else max(last, b)
     have = {t for t, _a in switched}
@@ -378,8 +437,7 @@ def show_part(context, part):
     if first is not None:
         scene.frame_start, scene.frame_end = first, last
         scene.frame_set(first)
-        if part in PART_ENUM:
-            scene.ssf_set_part = PART_ENUM[part]
+        scene.ssf_set_part = PART_ENUM.get(part, 'WHOLE')
     try:
         from . import track_bl
         track_bl.sync(scene)
@@ -395,6 +453,44 @@ def shown_part(scene):
     return clipsets.parse(act.name).part if act is not None else ""
 
 
+def shown_stages(scene):
+    """(first, last, shown) when the Target shows a stage New Animation made, else None."""
+    from . import gamepose_bl
+    top = scene.objects.get(scene.ssf_export_target or "")
+    act = _action(utils.find_armature_in_hierarchy(top)) if top else None
+    if act is None or gamepose_bl.STAGES_KEY not in act:
+        return None
+    first, last = act[gamepose_bl.STAGES_KEY]
+    return int(first), int(last), clipsets.parse(act.name).number
+
+
+class SSF_OT_ExportStages(bpy.types.Operator):
+    """Save/Export every stage, one after another, then show the stage you were on"""
+    bl_idname = "scene_forge.export_stages"
+    bl_label = "Save/Export All Stages"
+    bl_options = {'REGISTER'}
+
+    def execute(self, context):
+        stages = shown_stages(context.scene)
+        if stages is None:
+            self.report({'WARNING'}, "The Target is not on a stage.")
+            return {'CANCELLED'}
+        first, last, shown = stages
+        done, left = [], []
+        for n in range(first, last + 1):
+            if bpy.ops.scene_forge.show_part(stage=n) == {'FINISHED'} and \
+                    bpy.ops.scene_forge.save_export_set() == {'FINISHED'}:
+                done.append(str(n))
+            else:
+                left.append(str(n))
+        bpy.ops.scene_forge.show_part(stage=shown)
+        text = f"Stages written: {', '.join(done) or 'none'}"
+        if left:
+            text += f". NOT written: {', '.join(left)} (not animated yet, or see the text 'Scene Forge sets')"
+        self.report({'WARNING'} if left else {'INFO'}, text)
+        return {'FINISHED'} if done else {'CANCELLED'}
+
+
 class SSF_OT_ShowPart(bpy.types.Operator):
     """Switch every actor to this part of the set (its animation in the Dope Sheet) and the timeline to its frames. Nothing is keyed or changed in the animations"""
     bl_idname = "scene_forge.show_part"
@@ -402,19 +498,26 @@ class SSF_OT_ShowPart(bpy.types.Operator):
     bl_options = {'REGISTER', 'UNDO'}
 
     part: bpy.props.EnumProperty(items=[('start', "Start", ""), ('loop', "Loop", ""), ('end', "End", "")])
+    stage: bpy.props.IntProperty(default=0, options={'HIDDEN'})   # a stage's number (2.5.67), else 0
 
     def execute(self, context):
+        scene = context.scene
         try:
-            switched, missing, frames = show_part(context, self.part)
+            if self.stage:
+                key, _n, _p = current_set(scene)
+                scene.ssf_set_name, scene.ssf_set_number = key, self.stage
+            switched, missing, frames = show_part(context, "" if self.stage else self.part)
         except ValueError as err:
             self.report({'WARNING'}, str(err))
             return {'CANCELLED'}
-        name = PART_NAMES[self.part]
+        name = f"Stage {self.stage}" if self.stage else PART_NAMES[self.part]
         if not switched:
-            self.report({'WARNING'}, f"No {name} animation in this set yet (name it like <set>_<n>_{self.part}).")
+            self.report({'WARNING'}, f"No {name} animation in this set yet. Make it with New Animation, kind Add a part.")
             return {'CANCELLED'}
         text = f"{name}: " + ", ".join(f"{utils.actor_label(context.scene.objects[t])} on {a}" for t, a in switched)
         text += f"; frames {frames[0]} to {frames[1]}"
+        if CARRIED:
+            text += "; " + CARRIED[0]
         if missing:
             text += f". No {name} for " + ", ".join(utils.actor_label(context.scene.objects[t]) for t in missing) + \
                 " (left as it was)"
@@ -428,6 +531,12 @@ def draw_parts(layout, context):
     key, number, _p = current_set(scene)
     if key:
         layout.label(text=f"Set: {key}_{number}")
+    stages = shown_stages(scene)
+    if stages:
+        grid = layout.grid_flow(row_major=True, columns=5, even_columns=True, align=True)
+        for n in range(stages[0], stages[1] + 1):
+            grid.operator("scene_forge.show_part", text=f"Stage {n}", depress=(n == stages[2])).stage = n
+        return
     now = shown_part(scene)
     row = layout.row(align=True)
     for part in ("start", "loop", "end"):
@@ -473,6 +582,18 @@ class SSF_OT_SaveExportSet(bpy.types.Operator):
             return {'CANCELLED'}
         plan, problems = set_actions(scene, key, number)
         problems = rig_warnings(scene) + name_warnings(scene, key, number) + problems
+        from . import gamepose_bl
+        # 2.5.67: a part New Animation made that no actor is animated in yet. (An actor that only
+        # holds still in a part the others move in is written as ever.)
+        moving = {x[3] for x in plan if not gamepose_bl.stub_frames(x[2])}
+        stubs = [x for x in plan if x[3] not in moving]
+        if stubs:
+            names = ", ".join(x[2].name for x in stubs)
+            plan = [x for x in plan if x not in stubs]
+            if not plan:
+                self.report({'WARNING'}, f"Nothing written: not animated yet (only a first pose): {names}.")
+                return {'CANCELLED'}
+            problems.append(f"not animated yet (only a first pose), so left out: {names}")
         if not plan:
             self.report({'WARNING'}, f"No animation of {clipsets.title(key, number)} in this file "
                                      f"(name them like {clipsets.action_stem(key, number, 'start')}).")
@@ -658,6 +779,8 @@ def draw_buttons(layout, _context):
     row.operator("scene_forge.export_clip", icon='EXPORT')
     if _context.scene.ssf_clip_naming == 'SET':
         row.operator("scene_forge.save_export_set", icon='FILE_TICK')
+        if shown_stages(_context.scene):
+            row.operator("scene_forge.export_stages", icon='FILE_TICK')
 
 
 # --------------------------------------------------------------------------------------------
@@ -832,7 +955,7 @@ class SSF_OT_LinkSource(bpy.types.Operator):
 
 
 classes = (SSF_OT_SaveExportSet, SSF_OT_FillSetFromAnimation, SSF_OT_NextSetNumber, SSF_OT_PickSet,
-           SSF_OT_OpenSource, SSF_OT_LinkSource, SSF_OT_ShowPart)
+           SSF_OT_OpenSource, SSF_OT_LinkSource, SSF_OT_ShowPart, SSF_OT_ExportStages)
 
 
 def register_props():
