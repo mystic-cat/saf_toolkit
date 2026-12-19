@@ -298,7 +298,7 @@ def main():
         ang = 2 * math.atan2(Vector((t.x, t.y, t.z)).dot(a), t.w)
         return math.degrees((ang + math.pi) % (2 * math.pi) - math.pi)
     for limb in (ik.LIMBS[2], ik.LIMBS[3]):
-        tw = ik.twist_bones(arm, limb)
+        tw = ik.hand_twists(arm, limb)
         check(f"the {limb[4]} has its three forearm twist bones", [n for n, _s in tw] ==
               [f"{limb[0]}_Wrist_Twist", f"{limb[0]}_Wrist_Twist1", f"{limb[0]}_Wrist_Twist2"], tw)
         fore, wrist = limb[2][1], limb[1]
@@ -380,7 +380,7 @@ def main():
     ctx.view_layer.update()
     rh.keyframe_insert("rotation_quaternion", frame=20, group=rh.name)
     rh.keyframe_insert("location", frame=20, group=rh.name)
-    twists = [n for n, _s in ik.twist_bones(arm, ik.LIMBS[3])]
+    twists = [n for n, _s in ik.hand_twists(arm, ik.LIMBS[3])]
     viewport, twist_view = {}, {}
     for f in range(1, 21):
         scene.frame_set(f)

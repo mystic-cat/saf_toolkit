@@ -537,7 +537,7 @@ def main():
                 scene.frame_set(f)
                 kept = ik._most(kept, worst(arm, looks[f], names))
             fwd, up, side = axes(arm, segs)
-            h0 = pb["C_Head"].head.copy() if "C_Head" in pb else pb[segs[0]["end"]].head.copy()
+            h0 = pb[segs[0]["end"]].head.copy()
             move(ctx, pb["SSF_IK_Head"], side * 0.1)
             pulled = (pb[segs[0]["end"]].head - h0).length
             bpy.ops.pose.select_all(action='DESELECT') if ctx.mode == 'POSE' else None
@@ -558,6 +558,46 @@ def main():
         print("  " + row)
     check(f"every LarvaA model ({len(models)}) takes the body curve: nothing moves on keyed frames, the Head "
           "handle pulls, Remove keeps the look", len(models) == 16 and not bad, bad or f"{len(rows)} models")
+
+    # 3b. The larvae whose C_Head is only the lower jaw (2.5.66): Head turns the skull, jaw included.
+    for model, end in (("Amber Crawler", "C_Spine9"), ("Symmetrical", "C_Neck"), ("Macaroni", "C_Neck"),
+                       ("Morion", "C_Head"), ("Grub", "C_Head")):
+        res, top, arm = import_creature(scene, "LarvaA", model + ".gltf")
+        names = [b.name for b in arm.data.bones]
+        pb = arm.pose.bones
+        keyed_anim(ctx, arm, names, {1: {}, 10: {"C_Head": (x, 12)}}, "jaw")
+        looks = {}
+        for f in (1, 10):
+            scene.frame_set(f)
+            looks[f] = snapshot(arm, names)
+        skull = body._skull
+        body._skull = lambda _a, line: line[-1].name   # as 2.5.65 built it
+        ik.add_controls(ctx, arm)
+        body._skull = skull
+        old = body.old_head(arm)
+        ended = body.find(arm)[0]["end"]
+        ik.remove_controls(ctx, arm)
+        ik.add_controls(ctx, arm)
+        kept = (0.0, 0.0)
+        for f in (1, 10):
+            scene.frame_set(f)
+            kept = ik._most(kept, worst(arm, looks[f], names))
+        scene.frame_set(1)
+        was = {n: pb[n].matrix.copy() for n in ("C_Spine9", "C_Neck", "C_Head")}
+        h = pb["SSF_IK_Head"]
+        h.matrix = h.matrix @ Matrix.Rotation(math.radians(30), 4, 'X')
+        ctx.view_layer.update()
+        on = [n for n in ("C_Spine9", "C_Neck", "C_Head")
+              if abs(min(a := math.degrees(was[n].to_quaternion().rotation_difference(
+                  pb[n].matrix.to_quaternion()).angle), 360 - a) - 30) < 1]
+        want = {"C_Spine9": ["C_Spine9", "C_Neck", "C_Head"], "C_Neck": ["C_Neck", "C_Head"], "C_Head": ["C_Head"]}[end]
+        stiff = (was[want[0]].inverted() @ was["C_Head"]).translation - (
+            pb[want[0]].matrix.inverted() @ pb["C_Head"].matrix).translation
+        check(f"{model}: the Head handle turns {' + '.join(want)} as one piece; an older curve is "
+              f"{'flagged' if end != 'C_Head' else 'left alone'}, and Remove then Add keeps the poses, jaw too",
+              body.find(arm)[0]["end"] == end and on == want and stiff.length < 1e-5 and ended == "C_Head"
+              and old == (end != "C_Head") and (body.jaw_of(arm) == "C_Head") == old and kept < (0.00001, 0.01),
+              f"{on}, old {old}, kept {fmt(kept)}")
 
     # 4. A creature with legs IK does not know yet is refused with a plain message, nothing added
     # (Quadruped A, e.g. the Trihorn, takes IK Legs from 2.5.32: Quadruped B's Loxodonta does not).

@@ -110,7 +110,7 @@ What it does:
 For a two-actor scene, export each actor as its own clip (one clip per role).
 
 ### The game's own animations as poses (the bed set)
-`python tools/af_to_capture.py --bed "<PoseCapture folder>"` reads the game's female bed clips from its archives (nothing of the game is changed) and writes them as captures: `bed_lie_f` (lying, one pose), `bed_lie_loop_f`, `bed_get_in_left_f`, `bed_get_in_right_f`, `bed_get_up_left_f`, `bed_get_up_right_f`. They show in **Poses > Game Poses**. All share one spot, the middle of the bed, so they join. The walk to the bed is on COM, because OSF drops movement on Root. Turn the bed prop 180 degrees about Z so the pillow is under her head. `--list <word>` lists other clips; any of them can be converted by its path.
+`python tools/af_to_capture.py --bed "<PoseCapture folder>"` reads the game's female bed clips from its archives (nothing of the game is changed) and writes them as captures: `bed_lie_f` (lying, one pose), `bed_lie_loop_f`, `bed_get_in_left_f`, `bed_get_in_right_f`, `bed_get_up_left_f`, `bed_get_up_right_f`. They show in **Poses > Game Poses**. All share one spot, the middle of the bed, so they join. The walk to the bed is on COM, because OSF drops movement on Root. The game's clips leave the twist bones empty (the game turns them while it plays), so the tool fills in their shares. Turn the bed prop 180 degrees about Z so the pillow is under her head. `--list <word>` lists other clips; any of them can be converted by its path.
 
 ### Save Pose and the pose list (the Poses window)
 
@@ -370,6 +370,7 @@ New Animation, the IK, the pose tools, the cues and the export all work on one a
   The hand turns at the wrist. The shoulder, upper arm, elbow and forearm do not move. When the hand twists (turns about the forearm), the forearm's three twist bones turn with it, so the skin twists along the forearm instead of pinching at the wrist. Only the twist goes to them, not the hand's bend. Elbow to wrist they take 28%, 46% and 84% of the hand's twist: the shares the game itself uses, measured on its own captured poses. The exported clip has the same turns.
 - **Turn the foot** the same way with SSF_IK_L_Foot or SSF_IK_R_Foot: the foot turns at the ankle, and the hip, thigh, knee and calf do not move. The VCO calf has no twist bone, so nothing else turns.
 - **The thigh twist bones (2.5.40).** When the thigh turns about its length (the knees out in a cross-legged sit), its two twist bones turn back as the game turns them: L/R_Thigh_Twist (at the hip) by 90% and L/R_Thigh_Twist1 (mid thigh) by 50% of the thigh's turn. These are the game's own shares, measured on its captured poses. Before 2.5.40 they turned with the whole thigh, so the skin wrung and tore at the hip. The exported clip has the same turns.
+- **The upper arm twist bones (2.5.66).** When the arm turns about its length, its two twist bones turn back, as in the game: L/R_Biceps_Twist (at the shoulder, with the deltoid) by 73% and L/R_Biceps_Twist1 by 46% of the arm's twist. Before 2.5.66 they turned with the whole arm, so a forward reach caved the shoulder in. The shares match the game's captured poses within 2.4 degrees; the game's own sum jumps when the arm is raised or crosses the chest, so it is not copied exactly. The collarbone (L/R_Clavicle) is still yours to turn. The exported clip has the same turns.
 - Key the handles and COM like any bone (select them, I, Location & Rotation).
 
 Nothing moves when you add it. The handles are keyed on every frame that has a key, and on the current frame too if you posed it without a key. Each keyed frame then looks exactly as before. Between keys the limbs follow the handles, so in-betweens can differ from the old ones; the message gives the largest difference.
@@ -380,6 +381,8 @@ Nothing moves when you add it. The handles are keyed on every frame that has a k
 - between keys, a hand that was keyed twisted can look a little different, because the twist bones and elbow handles now follow the hand the new way;
 - save the file to keep the update.
 Remove, then Add, works too.
+
+**Files with IK from before 2.5.66** get the upper arm twist bones when opened, the same way as the thighs below: only the shoulder and upper arm skin changes, any turn keyed on those two bones is replaced, and the IK box says so. Save to keep it.
 
 **Files with IK from before 2.5.40** get the thigh twist bones when opened. This is the fix, so it changes their look: on every keyed frame they take the game's share of the thigh's turn and none of their own, so a sit that tore at the hip shows right. Nothing else moves. The IK box says "The thigh twist bones now turn with the thigh as in the game"; save to keep it. With the IK off (never added, or removed) the rig has no constraint of ours: the twist bones show their own keys, as before.
 
@@ -514,6 +517,7 @@ The body keeps its length. Pull the Head handle further than the body reaches an
 
 The rest works as with IK Legs and Arms:
 - adding moves nothing on keyed frames;
+- **Amber Crawler, Symmetrical and Macaroni (2.5.66):** on these three the bone C_Head is only the lower jaw, and the skull hangs on a bone behind it. The Head handle holds the skull's bone, so it turns the whole head and the jaw rides along; to open the mouth, turn C_Head itself. Before 2.5.66 the handle turned only the jaw and the mouth tore. In a file that already has the curve, the IK box says so: click Remove, then Add; the keyed poses stay.
 - **Remove IK Body Curve** keys the pose as plain bone turns and takes the handles, helper bones and curves away;
 - Export OSF Clip writes the pose the viewport shows (the test proves 0.002 mm), never the handles or curves;
 - Save Pose and the pose list work with it on (a picked handle counts as its half of the body, Body as all of it).

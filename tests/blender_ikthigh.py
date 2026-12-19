@@ -227,7 +227,7 @@ def main():
         check("Add IK Legs and Arms runs", r == {'FINISHED'} and ik.has_controls(arm))
         check("each thigh twist bone has the twist constraint on its thigh", all(
             any(c.name == ik.CONSTRAINT_TWIST and c.subtarget == l[2][0] for c in pb[n].constraints)
-            for l in legs for n, _s in ik.thigh_twists(arm, l)) and not ik.missing_thigh_twists(arm))
+            for l in legs for n, _s in ik.thigh_twists(arm, l)) and not ik.missing_own_twists(arm))
         sit_cross_legged(arm)
         xs = {l[0]: thigh_x(arm, l) for l in legs}
         check("the sit turns both thighs strongly about their length (outward)", all(abs(x) > 40 for x in xs.values()),
@@ -377,11 +377,11 @@ def main():
             old[f] = {n: pb[n].matrix.copy() for n in other}
             old[f]["err"] = twist_error(arm)[0]
         scene.frame_set(20)
-        check("IK from before 2.5.40 is seen as missing the thigh twist", len(ik.missing_thigh_twists(arm)) == 2
+        check("IK from before 2.5.40 is seen as missing the thigh twist", len(ik.missing_own_twists(arm)) == 2
               and not ik.missing_twists(arm), old[20]["err"])
         done = addon.ik_bl.upgrade_all(ctx)
         note = arm.get(addon.ik_bl.NOTE_KEY, "")
-        check("opening the file mends it, with a line in the panel", done and not ik.missing_thigh_twists(arm)
+        check("opening the file mends it, with a line in the panel", done and not ik.missing_own_twists(arm)
               and "thigh twist" in note, note)
         keep, err = 0.0, 0.0
         for f in (1, 10, 20):

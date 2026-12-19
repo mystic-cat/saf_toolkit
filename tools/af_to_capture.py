@@ -175,11 +175,50 @@ def at(keys, f, rest):
     return keys[-1][1]
 
 
+def twist_x(q):
+    """A turn's twist about X (swing and twist), in radians, -pi to pi."""
+    a = 2 * math.atan2(q[0], q[3])
+    return (a + math.pi) % (2 * math.pi) - math.pi
+
+
+def euler_x(q):
+    x, y, z, w = q
+    return math.atan2(2 * (y * z + x * w), 1 - 2 * (x * x + y * y))
+
+
+def twist_sources():
+    """{twist bone: (the bone whose own turn it shares, share, how that turn is read)}: the shares
+    Scene Forge's IK uses (ikrig.py)."""
+    out = {}
+    for s in "LR":
+        for upper, shares, read in ((f"{s}_Biceps", (-0.73, -0.46), twist_x), (f"{s}_Thigh", (-0.90, -0.50), euler_x)):
+            for end, share in zip(("_Twist", "_Twist1"), shares):
+                out[upper + end] = (upper, share, read)
+        for end, share in zip(("_Twist", "_Twist1", "_Twist2"), (0.28, 0.46, 0.84)):
+            out[f"{s}_Wrist{end}"] = (f"{s}_Wrist", share, twist_x)
+    return out
+
+
+TWISTS = twist_sources()
+
+
 def worlds(bones, tracks, f):
+    """The pose on game frame f. The clips leave the twist bones at rest, as the game turns them
+    itself while it plays; here they get their shares, or the shoulder and hip skin would cave in."""
+    index = {b[0]: i for i, b in enumerate(bones)}
     out = []
-    for i, (_name, parent, q, t) in enumerate(bones):
+    for i, (name, parent, q, t) in enumerate(bones):
         quats, places = tracks.get(i, ([], []))
-        local = (at(places, f, t), at(quats, f, q))
+        turned = at(quats, f, q)
+        if name in TWISTS:
+            source, share, read = TWISTS[name]
+            k = index[source]
+            own = qmul(qinv(bones[k][2]), at(tracks.get(k, ([], []))[0], f, bones[k][2]))
+            if own[3] < 0:
+                own = tuple(-c for c in own)
+            a = share * read(own) / 2
+            turned = qmul(q, (math.sin(a), 0.0, 0.0, math.cos(a)))
+        local = (at(places, f, t), turned)
         out.append(local if parent < 0 else join(out[parent], local))
     return out
 

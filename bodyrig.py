@@ -12,6 +12,7 @@ their own, starting where they leave the tail.
 - Moving Body carries the whole creature, turning it turns the whole creature.
 - Head and Tail pull the ends; the chain keeps its length, so the head stops where the body
   ends (like an arm that cannot reach). Their Mid handles shape the curve.
+- Where C_Head is only the lower jaw (_skull), Head holds the skull and the jaw rides along.
 - Turning Head or Tail turns only the head or the last tail bone (as the hand on VCO).
 - Adding moves nothing on keyed frames; Remove and the clip export bake plain keys (ikrig).
 """
@@ -76,6 +77,61 @@ def _segment(key, line, anchor=None, parent=None):
             "groups": _groups(line), "anchor": anchor, "parent": parent or BODY}
 
 
+# The larvae whose C_Head is only the lower jaw (2.5.66), by the skin's name, and the bone their skull
+# hangs on: a Head handle on C_Head tore the jaw off the face. Found by turning the head of every
+# LarvaA model and looking. Not told from the skin's weights: the Morion reads the same, and its
+# C_Head is a whole head under a shell.
+SKULLS = {"LarvaA_AmberCrawler": "C_Spine9", "LarvaA_Symmetrical": "C_Neck", "LarvaA_Macaroni": "C_Neck"}
+
+
+def _skull(armature, line):
+    """The bone of the front line the Head handle holds: the last one, C_Head, or the skull's bone."""
+    names = [b.name for b in line]
+    for o in bpy.data.objects:
+        if o.type == 'MESH' and any(m.type == 'ARMATURE' and m.object == armature for m in o.modifiers):
+            for skin, bone in SKULLS.items():
+                if bone in names and (o.name.startswith(skin) or o.data.name.startswith(skin)):
+                    return bone
+    return names[-1]
+
+
+def _front(armature, line):
+    """The front line up to the Head handle's bone: as built when the controls are on (older files
+    keep the handle on C_Head until Remove and Add), else up to the skull."""
+    if is_body(armature):
+        ridden = [i for i, b in enumerate(line) if rider_name(b.name) in armature.data.bones]
+        return line[:ridden[-1] + 1] if ridden else line
+    if len(_groups(line)) < MIN_JOINTS:
+        return line
+    names = [b.name for b in line]
+    cut = line[:names.index(_skull(armature, line)) + 1]
+    return cut if len(_groups(cut)) >= MIN_JOINTS else line
+
+
+def jaw_of(armature):
+    """C_Head's name when the Head handle holds a bone behind it (C_Head is the jaw, posed by itself)."""
+    if not is_body(armature):
+        return None
+    end = find(armature)[0]["end"]
+    b = armature.data.bones[end]
+    if "head" in end.lower():
+        return None
+    return next((c.name for c in b.children_recursive if "head" in c.name.lower() and c.name.startswith("C_")), None)
+
+
+def old_head(armature):
+    """True when the curve is from before 2.5.66 and its Head handle still holds the lower jaw."""
+    if not is_body(armature):
+        return False
+    heads = [b for b in armature.data.bones if b.name == "C_Head" and rider_name(b.name) in armature.data.bones]
+    if not heads:
+        return False
+    line = [heads[0]]
+    while line[0].parent is not None:
+        line.insert(0, line[0].parent)
+    return _skull(armature, line) != "C_Head"
+
+
 def find(armature):
     """The body's segments: Head (front half), Tail (back half), then the tail tips if any.
     Raises ikrig.IkProblem with a plain message when the rig is not such a creature."""
@@ -93,7 +149,7 @@ def find(armature):
     if (heads[0] is None) == (heads[1] is None):
         raise ikrig.IkProblem(not_body)
     f = 0 if heads[0] is not None else 1
-    front = lines[f][:heads[f] + 1]
+    front = _front(armature, lines[f][:heads[f] + 1])
     back = lines[1 - f]
     segs = [_segment("Head", front), _segment("Tail", back)]
     used = {b.name for b in front} | {b.name for b in back}

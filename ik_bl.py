@@ -374,6 +374,7 @@ def draw_shrink(layout, context, armature):
 
 NOTE_KEY = "ssf_ik_note"
 THIGH_NOTE = "The thigh twist bones now turn with the thigh as in the game (the hip no longer wrings). "
+ARM_NOTE = "The upper arm twist bones now turn with the arm as in the game (the shoulder no longer caves in). "
 
 
 def upgrade_all(context):
@@ -387,12 +388,18 @@ def upgrade_all(context):
                    if not ikrig.has_handle_keys(a) and ikrig.keyed_frames(a) and a is not ikrig._action(obj)]
         if not (ikrig.old_poles(obj) or ikrig.missing_twists(obj) or unkeyed
                 or not ikrig.has_scale_drivers(obj) or ikrig.size_unready(obj)
-                or ikrig.missing_thigh_twists(obj)):
+                or ikrig.missing_own_twists(obj)):
             continue
         what = []
         worst = 0.0
-        thighs = None
+        own_note = ""
         try:
+            # before the forearm twist, which then keeps the mended look
+            own = ikrig.upgrade_own_twists(context, obj)
+            if own:
+                own_note = (THIGH_NOTE if own["thighs"] else "") + (ARM_NOTE if own["arms"] else "")
+                done.append((obj.name, own))
+                print(f"Scene Forge: IK thigh and upper arm twist of {obj.name} updated: {own}")
             for fix, label in ((ikrig.upgrade_poles, "knee and elbow handles"),
                                (ikrig.upgrade_twists, "forearm twist")):
                 rep = fix(context, obj)
@@ -401,10 +408,6 @@ def upgrade_all(context):
                     worst = max(worst, rep["keyed_move_m"])
                     done.append((obj.name, rep))
                     print(f"Scene Forge: IK {label} of {obj.name} updated: {rep}")
-            thighs = ikrig.upgrade_thigh_twists(context, obj)
-            if thighs:
-                done.append((obj.name, thighs))
-                print(f"Scene Forge: IK thigh twist of {obj.name} updated: {thighs}")
             if ikrig.upgrade_size(context, obj):
                 what.append("sizing with the IK on")
                 print(f"Scene Forge: IK of {obj.name} now follows the actor's size")
@@ -423,9 +426,9 @@ def upgrade_all(context):
             continue
         if what:
             obj[NOTE_KEY] = (f"IK updated ({' and '.join(what)}), keyed poses kept ({worst * 1000:.2f} mm). "
-                             + (THIGH_NOTE if thighs else "") + "Save to keep it.")
-        elif thighs:
-            obj[NOTE_KEY] = "IK updated: " + THIGH_NOTE + "Save to keep it."
+                             + own_note + "Save to keep it.")
+        elif own_note:
+            obj[NOTE_KEY] = "IK updated: " + own_note + "Save to keep it."
     return done
 
 
@@ -502,10 +505,15 @@ def draw_ik(layout, context):
             row.operator("scene_forge.ik_remove", text="Remove IK Body Curve", icon='X')
             layout.prop(context.scene, "ssf_ik_keep_between")
             unkeyed_line(layout, armature)
+            if bodyrig.old_head(armature):
+                look.note(layout, context, "The Head handle turns only the jaw (made before 2.5.66). Click "
+                          "Remove, then Add: the poses stay and Head turns the whole head.", 'ERROR')
             draw_shrink(layout, context, armature)
+            jaw = bodyrig.jaw_of(armature)
             draw_help(layout, context, [
                 "Orange handles: Body moves it all; Head and Tail bend the body.",
-                "Mid handles shape the curve. R on Head or Tail turns only that end."])
+                "Mid handles shape the curve. R on Head or Tail turns only that end."]
+                + ([f"To open the mouth, turn the bone {jaw}."] if jaw else []))
         else:
             look.button(layout, "scene_forge.ik_add", "Add IK Body Curve", 'CON_SPLINEIK')
         return
