@@ -144,6 +144,29 @@ def note(layout, context, text, icon='NONE', inset=70, grey=None):
     return col
 
 
+TIPS = "tips"
+
+
+def tip(layout, context, text):
+    """A line of help that tells no state (2.5.68, his words 12-19: "These huge text boxes of tool tips,
+    need to be collapsed or hidden by default"). Drawn only while the ? in the 3D view's top bar is on."""
+    if is_open(context.scene, TIPS, True):
+        note(layout, context, text, 'INFO')
+
+
+def folded(layout, context, title, key, icon='NONE'):
+    """A one-line heading that starts folded. Returns its body, or None while folded."""
+    open_ = is_open(context.scene, key, True)
+    row = layout.row()
+    row.alignment = 'LEFT'
+    op = row.operator("scene_forge.fold", text=title, emboss=False,
+                      icon='DISCLOSURE_TRI_DOWN' if open_ else 'DISCLOSURE_TRI_RIGHT')
+    op.key, op.closed = key, True
+    if icon != 'NONE':
+        row.label(text="", icon=icon)
+    return margins(layout, 0.8) if open_ else None
+
+
 def flow(layout, context, items, draw, most=0):
     """Small buttons side by side, starting a new line when the next does not fit.
     items: [(text, anything)]; draw(row, text, thing)."""
@@ -167,6 +190,11 @@ class SSF_OT_Fold(bpy.types.Operator):
     bl_options = {'INTERNAL'}
     key: bpy.props.StringProperty(options={'HIDDEN'})
     closed: bpy.props.BoolProperty(options={'HIDDEN'})
+
+    @classmethod
+    def description(cls, _context, properties):
+        return ("Show or hide Stellar Forge's help lines, on every tab and window" if properties.key == TIPS
+                else "Open or fold this section")
 
     def execute(self, context):
         context.scene[FOLD_KEY + self.key] = int(is_open(context.scene, self.key, self.closed))

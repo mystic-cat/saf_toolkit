@@ -37,7 +37,8 @@ Coming next: a one-button pack build.
 The sidebar has one tab per job, in this order:
 - **SF Model**: everything about a model, top to bottom:
   - **Bring In a Model** (Race, Variant, Model, **Import Model**, **Switch Rig to VCO...**) and **Bring In a Prop**;
-  - **Model to Work On**: the Target and its size (the size buttons, or **Set Size**);
+  - **Model to Work On** (the first box): the Target and its size (the size buttons, or **Set Size**);
+  - **Always in view (2.5.68):** the Target is also in the bar across the top of the 3D view, so you can switch it without scrolling. The **?** beside it shows or hides the help lines on every tab and window (hidden by default). **How to pose** starts folded;
   - **Animation**: Start / Loop / End, **New...**, **Copy From File...**;
   - **Pose with Handles (IK)**;
   - **Poses...** and **Attach...**, which each open their own window.

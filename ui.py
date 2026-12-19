@@ -27,6 +27,10 @@ class SSF_PT_Panel(bpy.types.Panel):
     def draw(self, context):
         layout = self.layout
         scene = context.scene
+        body = look.section(layout, "Model to Work On", 'OUTLINER_OB_ARMATURE')
+        utils.draw_target(look.fields(body), context, offer_name=True, buttons=body)
+        draw_size(body, context)
+
         body = look.section(layout, "Bring In a Model", 'IMPORT', fold="import")
         if body is not None:
             col = look.fields(body)
@@ -39,10 +43,6 @@ class SSF_PT_Panel(bpy.types.Panel):
         body = look.section(layout, "Bring In a Prop", 'OBJECT_DATA', fold="prop", closed=True)
         if body is not None:
             props_bl.draw_import(body, context)
-
-        body = look.section(layout, "Model to Work On", 'OUTLINER_OB_ARMATURE')
-        utils.draw_target(look.fields(body), context, offer_name=True, buttons=body)
-        draw_size(body, context)
 
         body = look.section(layout, "Animation", 'ACTION')
         sets_bl.draw_parts(body, context)
@@ -57,8 +57,24 @@ class SSF_PT_Panel(bpy.types.Panel):
         row = look.buttons(body, main=True)
         row.operator("scene_forge.open_page", text="Poses...", icon='POSE_HLT').page = 'POSES'
         row.operator("scene_forge.open_page", text="Attach...", icon='LINKED').page = 'ATTACH'
-        look.note(body, context, "Each opens in its own window. Poses: saved and game poses. "
+        look.tip(body, context, "Each opens in its own window. Poses: saved and game poses. "
                                  "Attach: contact point, bone tracking, hands and props.")
+
+
+def draw_top_bar(self, context):
+    """The Target in the 3D view's top bar (2.5.68, his ask 12-19: switch it without scrolling SF Model).
+    A sidebar cannot hold a box in place while it scrolls; this bar never scrolls."""
+    scene = context.scene
+    if not any(o.parent is None and utils.find_armature_in_hierarchy(o) is not None for o in scene.objects):
+        return
+    row = self.layout.row(align=True)
+    field = row.row(align=True)
+    field.ui_units_x = 9
+    field.prop(scene, "ssf_export_target", text="", icon='OUTLINER_OB_ARMATURE')
+    tips = look.is_open(scene, look.TIPS, True)
+    op = row.operator("scene_forge.fold", text="", icon='QUESTION', depress=tips)
+    op.key, op.closed = look.TIPS, True
+    self.layout.separator()
 
 
 def draw_size(body, context):
@@ -222,9 +238,9 @@ def draw_contact(body, context):
         col.prop_search(scene, "ssf_contact_bone2", carrier.data, "bones", text="And Bone")
         if not scene.ssf_contact_bone and not scene.ssf_contact_bone2 and all(
                 b in carrier.data.bones for b in ("L_Mouth1", "R_Mouth1")):
-            look.note(body, context, "Empty: between L_Mouth1 and R_Mouth1", 'INFO')
+            look.tip(body, context, "Empty: between L_Mouth1 and R_Mouth1")
         elif scene.ssf_contact_bone and scene.ssf_contact_bone2:
-            look.note(body, context, "The point is halfway between the two", 'INFO')
+            look.tip(body, context, "The point is halfway between the two")
     else:
         look.note(body, context, "Pick a Target with a rig", 'ERROR')
     # 2.5.42: Hold and Contact Frame are per animation: shown for the animation now on the
@@ -251,7 +267,7 @@ def draw_contact(body, context):
     # 2.5.45: where the mouth lands is a choice of its own, not which object is in Partner.
     look.buttons(sub).prop(scene, "ssf_contact_lands", expand=True)
     if scene.ssf_contact_lands == 'POSED':
-        look.note(sub, context, "Keeps the distance you animated on the Contact Frame", 'INFO')
+        look.tip(sub, context, "Keeps the distance you animated on the Contact Frame")
     elif her_rig:
         look.fields(sub).prop_search(scene, "ssf_partner_bone", her_rig.data, "bones", text="Her Point Bone")
         if not scene.ssf_partner_bone:

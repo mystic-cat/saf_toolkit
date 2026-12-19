@@ -518,7 +518,7 @@ def draw_take_loop(layout, context):
         mm = action["ssf_take_move_mm"]
         box.label(text=f"Largest move {mm:.0f} mm ({action.get('ssf_take_move_bone', '')})"
                        + (": small" if mm < 20 else ""))
-    look.note(box, context, "Keys show for selected bones (Dope Sheet: Only Show Selected)", 'INFO')
+    look.tip(box, context, "Keys show for selected bones (Dope Sheet: Only Show Selected)")
     text = action.get("ssf_loop_text") or "whole take, not trimmed (Find Loop searches it)"
     for part in text.split("; "):
         box.label(text=part)

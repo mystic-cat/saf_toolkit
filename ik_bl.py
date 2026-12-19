@@ -479,8 +479,8 @@ def unregister_handlers():
 
 def draw_help(layout, context, lines):
     """How the handles work, under a heading of its own."""
-    body = look.group(layout, "How to pose", 'INFO')
-    for line in lines:
+    body = look.folded(layout, context, "How to pose", "howtopose")
+    for line in lines if body is not None else []:
         look.note(body, context, line)
 
 
@@ -549,8 +549,12 @@ def draw_ik(layout, context):
             lines.append("Face Fingers: G, R move all; S spreads. A tip handle bends its finger.")
         draw_help(layout, context, lines)
         note = armature.get(NOTE_KEY)
-        if note:
-            look.note(layout, context, note, 'CHECKMARK' if note.startswith("IK updated") else 'ERROR')
+        if note and note.startswith("IK updated"):
+            body = look.folded(layout, context, "IK updated: save to keep it", "iknote", 'CHECKMARK')
+            if body is not None:
+                look.note(body, context, note)
+        elif note:
+            look.note(layout, context, note, 'ERROR')
     else:
         look.button(layout, "scene_forge.ik_add", "Add IK Legs and Arms", 'CON_KINEMATIC')
 

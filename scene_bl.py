@@ -808,7 +808,10 @@ def draw_tags(layout, context, sd):
         row.operator("scene_forge.tag_toggle", text=text, icon='CHECKBOX_HLT' if t.on else 'CHECKBOX_DEHLT',
                      depress=t.on).tag = t.name
     look.flow(body, context, [(t.name, t) for t in on], chip)
-    look.note(body, context, "Click a tag to take it off; hover over it for what it does." if on else "None yet")
+    if on:
+        look.tip(body, context, "Click a tag to take it off; hover over it for what it does.")
+    else:
+        look.note(body, context, "None yet")
     for i, r in enumerate(sd.roles):
         if r.name.strip() and vocab.size_group(race_name(r)) is not None:
             now = size_stage(sd, i)
@@ -828,7 +831,7 @@ def draw_tags(layout, context, sd):
     off = [t for t in sd.tags if not t.on]
     body = look.section(layout, f"Other Tags ({len(off)})", 'BOOKMARKS', fold="othertags", closed=True)
     if body is not None:
-        look.note(body, context, "Click one to put it on.")
+        look.tip(body, context, "Click one to put it on.")
         look.flow(body, context, [(t.name, t) for t in off], chip)
 
 
@@ -1423,7 +1426,7 @@ def draw_stages(layout, context, wide):
     box = look.section(layout, "Parts, Played in Order: Start, Loop, End" if three
                        else f"Stages ({len(sd.stages)}), Played in Order", 'SEQUENCE')
     if three:
-        look.note(box, context, "A mod ends the loop with SIF.Step(interaction, \"out\")", 'INFO')
+        look.tip(box, context, "A mod ends the loop with SIF.Step(interaction, \"out\")")
     row = look.buttons(box)
     row.operator("scene_forge.pick_set", text="Pick Set...", icon='PRESET')
     row.prop(sd, "show_all_clips")

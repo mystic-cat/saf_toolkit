@@ -285,7 +285,7 @@ class SSF_PT_Cues(bpy.types.Panel):
             row.operator("scene_forge.cue_move_here", text="", icon='TRIA_DOWN_BAR').index = index
             row.operator("scene_forge.cue_delete", text="", icon='X').index = index
         if found:
-            look.note(box, context, "Click a frame number to go there. * = moved: lead clamp or clip end")
+            look.tip(box, context, "Click a frame number to go there. * = moved: lead clamp or clip end")
         else:
             look.note(box, context, "No cues on this animation yet")
         ids = [cid for _i, _m, cid in found]

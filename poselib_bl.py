@@ -253,7 +253,7 @@ def draw_library(left, right, context):
     folder = library_folder()
     poses = poselib.list_poses(folder, kind)
     box = look.group(box, f"Saved poses for {label} ({len(poses)})", 'POSE_HLT')
-    look.note(box, context, f"Click one to put it on frame {scene.frame_current}")
+    look.tip(box, context, f"Click one to put it on frame {scene.frame_current}")
     if len(poses) > 8:
         box.prop(scene, "ssf_pose_filter", text="", icon='VIEWZOOM')
     words = scene.ssf_pose_filter.lower().split()
@@ -268,7 +268,7 @@ def draw_library(left, right, context):
         look.note(box, context, "None yet: pose the body, then Save Pose", 'INFO')
 
     box = look.section(right, "Game Poses", 'POSE_HLT')
-    look.note(box, context, "Click one to put it on this frame")
+    look.tip(box, context, "Click one to put it on this frame")
     caps = folders.list_captures(folders.folder_for("poses"))
     for path, kind_c, _mtime in caps[:MAX_ROWS]:
         name = os.path.splitext(os.path.basename(path))[0]
