@@ -12,6 +12,7 @@ import bpy
 from . import clipsets
 from . import cues
 from . import cues_bl
+from . import look
 from . import sets_bl
 from . import utils
 
@@ -258,15 +259,16 @@ class SSF_OT_SizeSet(bpy.types.Operator):
 
 
 def draw_sizes(layout, context):
-    """The Size buttons (SF Model > Animate), shown when the file has a creature and a named set."""
+    """The Size buttons (SF Model > Animate), shown when the file has a creature and a named set.
+    Returns whether they were drawn."""
     scene = context.scene
     top, problem = young_of(scene)
     base, now, number = current(scene)
     if not base or (top is None and not problem.startswith("more")):
-        return
+        return False
     if top is None:
-        layout.label(text="Sizes: " + problem, icon='INFO')
-        return
+        look.note(layout, context, "Sizes: " + problem, 'INFO')
+        return False
     made = stages_made(scene, base, number)
     col = layout.column(align=True)
     col.label(text=f"{top.name} size:")
@@ -280,12 +282,13 @@ def draw_sizes(layout, context):
         shown = utils.actor_size(top)
         want = size_of(top, now)
         if shown is None or abs(shown - want) > 1e-3:
-            layout.label(text=f"{top.name} is not at {want:.2f}: click {STAGE_NAMES[now]}", icon='ERROR')
+            look.note(layout, context, f"{top.name} is not at {want:.2f}: click {STAGE_NAMES[now]}", 'ERROR')
         key = clipsets.join_stage(base, now)
         off = [t.name for t, rig, _a, _v in sets_bl.scene_actors(scene) if sets_bl._action(rig) is not None
                and clipsets.parse(sets_bl._action(rig).name).key != (key, number)]
         if off:
-            layout.label(text=f"{', '.join(off)} not on this size's animation: click {STAGE_NAMES[now]}", icon='ERROR')
+            look.note(layout, context, f"{', '.join(off)} not on this size's animation: click {STAGE_NAMES[now]}", 'ERROR')
+    return True
 
 
 classes = (SSF_OT_SizeSet,)

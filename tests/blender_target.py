@@ -69,7 +69,7 @@ def main():
     check("the Target list says which actor is which", sorted(items) == sorted(who.values())
           and who == {"LarvaA": "Grub", "ParasiteA": "Heatleech"}, items)   # 2.5.35: named from the model
     print("WHO", who)
-    panels = {"SF Model": ui.SSF_PT_Panel, "SF Poses": ui.SSF_PT_Poses, "SF Cues": cues_bl.SSF_PT_Cues,
+    panels = {"SF Model": ui.SSF_PT_Panel, "Poses": ui.SSF_PT_Poses, "SF Cues": cues_bl.SSF_PT_Cues,
               "SF Export": ui.SSF_PT_Export}
     for obj in bpy.data.objects:
         obj.select_set(False)
@@ -83,8 +83,8 @@ def main():
     model = logs["SF Model"]
     at = model.index(("prop", "ssf_export_target", "Target"))
     new = next(i for i, e in enumerate(model) if e[0] == "operator" and e[1] == "scene_forge.new_animation")
-    check("on SF Model it is in the Animate box, above New Animation",
-          model[at - 1] == ("label", "Animate") and at < new, model[max(0, at - 1):new + 1])
+    check("on SF Model it is under Model to Work On, above New Animation",
+          model[at - 1] == ("label", "Model to Work On") and at < new, model[max(0, at - 1):new + 1])
     label = [e for e in model if e[0] == "label" and e[1].startswith("IK ")]
     add = [e for e in model if e[0] == "operator" and e[1] == "scene_forge.ik_add"]
     check("Target the grub: the IK box says 'IK Body Curve: <the grub>' and offers Add IK Body Curve",

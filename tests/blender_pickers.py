@@ -170,7 +170,7 @@ def main():
     check("pack file: recent packs dropdown and browse",
           "scene_forge.pack_recent" in ops and "scene_forge.pick_path" in ops)
     check("parts read as a sequence",
-          "Parts, played in order: Start, then Loop, then End" in labels and "1. Start: plays once, then Loop starts" in labels
+          "Parts, Played in Order: Start, Loop, End" in labels and "1. Start: plays once, then Loop starts" in labels
           and "3. End: plays once, then the scene ends" in labels, [x for x in labels if "Start" in x][:4])
     check("a picked clip shows its name, race and length", "Xenogrub Drain Loop: Xenogrub, 4.00 s" in labels,
           [x for x in labels if " s" in x])

@@ -42,17 +42,20 @@ def get_race_stamp(obj):
     return ""
 
 
-def draw_target(layout, context, offer_name=False):
+def draw_target(layout, context, offer_name=False, buttons=None):
     """The Target field (scene.ssf_export_target, the one on SF Export): the actor New
     Animation, the IK, the pose tools, the cues and the export work on. offer_name: show
-    Name from Race when the Target still has an import's generic name (Root, COM, VCOFemale)."""
+    Name from Race when the Target still has an import's generic name (Root, COM, VCOFemale),
+    in `buttons` when given (the fields' column gives a button no room)."""
     layout.prop(context.scene, "ssf_export_target", text="Target", icon='OUTLINER_OB_ARMATURE')
     if offer_name:
         scene = context.scene
         top = scene.objects.get(getattr(scene, "ssf_export_target", "") or "")
         if top is not None and unnamed(top):
-            layout.operator("scene_forge.name_from_race", text=f"Name from Race: {species_name(top)}",
-                            icon='SORTALPHA')
+            row = (layout if buttons is None else buttons).row()
+            row.alignment = 'LEFT'
+            row.operator("scene_forge.name_from_race", text=f"Name from Race: {species_name(top)}",
+                         icon='SORTALPHA')
 
 
 # ---- actor names (2.5.35) ----

@@ -9,6 +9,7 @@ from bpy.app.handlers import persistent
 from . import clipsets
 from . import cues
 from . import folders
+from . import look
 from . import scenepack
 from . import utils
 
@@ -425,9 +426,10 @@ def draw_parts(layout, context):
     """Start / Loop / End buttons: every actor at once (SF Model > Animate)."""
     scene = context.scene
     key, number, _p = current_set(scene)
-    row = layout.row(align=True)
-    row.label(text="Part:" if not key else f"{key}_{number}:")
+    if key:
+        layout.label(text=f"Set: {key}_{number}")
     now = shown_part(scene)
+    row = layout.row(align=True)
     for part in ("start", "loop", "end"):
         op = row.operator("scene_forge.show_part", text=PART_NAMES[part], depress=(now == part))
         op.part = part
@@ -602,57 +604,57 @@ class SSF_OT_NextSetNumber(bpy.types.Operator):
 def draw_naming(layout, context):
     """The Export box's naming: Set, Number, Part, Actor and the file it writes, or his own name."""
     scene = context.scene
-    layout.row().prop(scene, "ssf_clip_naming", expand=True)
+    outer, layout = layout, look.section(layout, "Name", 'SORTALPHA')
+    look.buttons(layout).prop(scene, "ssf_clip_naming", expand=True)
     if scene.ssf_clip_naming == 'OWN':
-        layout.prop(scene, "ssf_export_filename", text="File Name")
+        look.fields(layout).prop(scene, "ssf_export_filename", text="File Name")
         return
-    row = layout.row(align=True)
+    col = look.fields(layout)
+    row = col.row(align=True)
     row.prop(scene, "ssf_set_name", text="Set")
     row.operator("scene_forge.fill_set_from_animation", text="", icon='ACTION')
-    row = layout.row(align=True)
+    row = col.row(align=True)
     row.prop(scene, "ssf_set_number", text="Number")
     row.operator("scene_forge.next_set_number", text="", icon='ADD')
-    layout.row().prop(scene, "ssf_set_part", expand=True)
-    row = layout.row(align=True)
-    row.prop(scene, "ssf_actor_auto", text="Actor from rig")
-    sub = row.row()
-    sub.enabled = not scene.ssf_actor_auto
-    sub.prop(scene, "ssf_actor_token", text="")
+    col.row().prop(scene, "ssf_set_part", expand=True)
+    col.prop(scene, "ssf_actor_auto", text="Actor from rig")
+    if not scene.ssf_actor_auto:
+        col.prop(scene, "ssf_actor_token", text="Actor")
     top = scene.objects.get(scene.ssf_export_target or "")
     if top is not None:
         stem, problem = export_stem(context, top)
-        layout.label(text=(f"Writes {stem}.gltf" if stem else problem), icon='FILE' if stem else 'ERROR')
+        look.note(layout, context, f"Writes {stem}.gltf" if stem else problem, 'FILE' if stem else 'ERROR')
     key, number, _part = current_set(scene, top)
     warn = rig_warnings(scene)
     if warn:
         col = layout.column(align=True)
         col.alert = True
         for text in warn[:4]:
-            col.label(text=text, icon='ERROR')
+            look.note(col, context, text, 'ERROR')
         if len(warn) > 4:
-            col.label(text=f"... and {len(warn) - 4} more (Save/Export Set lists them all)")
+            look.note(col, context, f"... and {len(warn) - 4} more (Save/Export Set lists them all)")
     # 2.5.39: a name that does not follow the set rule is a note about the name, not an error
     # (it read as a failed Size change on the Heatleech, 12-16)
     notes = name_warnings(scene, key, number) if key else []
     if notes:
         col = layout.column(align=True)
         for text in notes[:3]:
-            col.label(text="Name note: " + text, icon='INFO')
+            look.note(col, context, "Name note: " + text, 'INFO')
         if len(notes) > 3:
-            col.label(text=f"... and {len(notes) - 3} more name notes (Save/Export Set lists them all)")
-    row = layout.row(align=True)
+            look.note(col, context, f"... and {len(notes) - 3} more name notes (Save/Export Set lists them all)")
+    layout = look.section(outer, "Saving the .blend with the Set", 'FILE_BLEND')
+    row = look.fields(layout).row(align=True)
     row.prop(scene, "ssf_source_folder", text="Sources")
     row.operator("scene_forge.pick_path", text="", icon='FILEBROWSER').kind = 'sources'
-    layout.row().prop(scene, "ssf_set_save_mode", expand=True)
+    look.buttons(layout).prop(scene, "ssf_set_save_mode", expand=True)
     if scene.ssf_set_save_mode == 'THIS':
         name = os.path.basename(bpy.data.filepath) if bpy.data.filepath else ""
-        layout.label(text=(f"Save/Export Set saves {name}: one file per set" if name
-                           else "Never saved: Save/Export Set saves it in Sources by the set's name"),
-                     icon='FILE_BLEND')
+        look.note(layout, context, f"Save/Export Set saves {name}: one file per set" if name
+                  else "Never saved: Save/Export Set saves it in Sources by the set's name", 'INFO')
 
 
 def draw_buttons(layout, _context):
-    row = layout.row(align=True)
+    row = look.buttons(layout, main=True)
     row.operator("scene_forge.export_clip", icon='EXPORT')
     if _context.scene.ssf_clip_naming == 'SET':
         row.operator("scene_forge.save_export_set", icon='FILE_TICK')
@@ -733,9 +735,9 @@ def source_for(context, ref):
 
 def draw_source(layout, context, ref, stage, role):
     path, how = source_for(context, ref)
-    row = layout.row(align=True)
+    row = look.buttons(layout)
     if path:
-        row.label(text=f"Source: {os.path.basename(path)}" + (" (by name)" if how == "by name" else ""), icon='FILE_BLEND')
+        row.label(text=f"Made in {os.path.basename(path)}" + (" (by name)" if how == "by name" else ""), icon='FILE_BLEND')
         row.operator("scene_forge.open_source", text="Open Source", icon='FILEBROWSER').ref = ref
     else:
         row.label(text="Source: not recorded", icon='QUESTION')
@@ -859,7 +861,7 @@ def register_props():
                 "leaves the open file as it is (the way before 2.5.32)")],
         default='THIS')
     S.ssf_source_folder = bpy.props.StringProperty(
-        name="Source Folder", subtype='DIR_PATH', default="",
+        name="Source Folder", default="",   # its own button browses: no second one
         update=folders.path_updater("sources", "ssf_source_folder"),
         description="Where each set's .blend is kept (<set>_<n>.blend). Blank: the remembered folder, "
                     "else " + DEFAULT_SOURCES)

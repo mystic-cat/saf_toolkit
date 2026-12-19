@@ -3,6 +3,7 @@ import bpy
 
 from . import bodyrig
 from . import ikrig
+from . import look
 from . import utils
 
 
@@ -246,9 +247,9 @@ def unkeyed_line(layout, armature):
     col.label(text="IK handles are not keyed: your pose is not saved", icon='ERROR')
     shown = ", ".join(str(f) for f in frames[:8]) + (" ..." if len(frames) > 8 else "")
     col.label(text=f"(frame {shown} of '{action.name}')")
-    col.operator("scene_forge.ik_key_as_shown", icon='KEY_HLT')
+    look.button(col, "scene_forge.ik_key_as_shown", icon='KEY_HLT')
     if not ikrig.has_handle_keys(action):
-        layout.operator("scene_forge.ik_key_animation", text="Key the Handles from the Bone Keys (made before IK)",
+        look.buttons(layout).operator("scene_forge.ik_key_animation", text="Key the Handles from the Bone Keys (made before IK)",
                         icon='KEY_HLT')
 
 
@@ -361,12 +362,12 @@ class SSF_OT_IkShrink(bpy.types.Operator):
 
 
 def draw_shrink(layout, context, armature):
-    col = layout.column(align=True)
+    layout = look.group(layout, "Shrink a Body Part", 'FULLSCREEN_EXIT')
     if not bodyrig.sections_on(armature):
-        col.operator("scene_forge.ik_sections", icon='FULLSCREEN_EXIT')
+        look.button(layout, "scene_forge.ik_sections", icon='FULLSCREEN_EXIT')
         return
-    col.prop(context.scene, "ssf_shrink_size", slider=True)
-    row = col.row(align=True)
+    look.fields(layout).prop(context.scene, "ssf_shrink_size", slider=True)
+    row = look.buttons(layout)
     row.operator("scene_forge.ik_shrink", icon='FULLSCREEN_EXIT')
     row.operator("scene_forge.ik_shrink", text="Back to 1.0", icon='LOOP_BACK').normal = True
 
@@ -473,11 +474,18 @@ def unregister_handlers():
         bpy.app.handlers.load_post.remove(_after_load)
 
 
+def draw_help(layout, context, lines):
+    """How the handles work, under a heading of its own."""
+    body = look.group(layout, "How to pose", 'INFO')
+    for line in lines:
+        look.note(body, context, line)
+
+
 def draw_ik(layout, context):
     armature = ik_rig(context)
     if armature is None:
-        layout.label(text="IK: pick a Target with a rig", icon='ERROR')
-        row = layout.row()
+        look.note(layout, context, "IK: pick a Target with a rig", 'ERROR')
+        row = look.buttons(layout)
         row.enabled = False
         row.operator("scene_forge.ik_add", text="Add IK Legs and Arms", icon='CON_KINEMATIC')
         return
@@ -489,26 +497,27 @@ def draw_ik(layout, context):
                  icon='CON_SPLINEIK' if is_creature(armature) else 'CON_KINEMATIC')
     if is_creature(armature):
         if bodyrig.is_body(armature):
-            row = layout.row(align=True)
+            row = look.buttons(layout)
             row.operator("scene_forge.ik_grab_hips", text="Pick Body", icon='BONE_DATA')
             row.operator("scene_forge.ik_remove", text="Remove IK Body Curve", icon='X')
             layout.prop(context.scene, "ssf_ik_keep_between")
             unkeyed_line(layout, armature)
             draw_shrink(layout, context, armature)
-            layout.label(text="Orange handles: Body moves it all; Head and Tail bend the body.", icon='INFO')
-            layout.label(text="Mid handles shape the curve. R on Head or Tail turns only that end.", icon='INFO')
+            draw_help(layout, context, [
+                "Orange handles: Body moves it all; Head and Tail bend the body.",
+                "Mid handles shape the curve. R on Head or Tail turns only that end."])
         else:
-            layout.operator("scene_forge.ik_add", text="Add IK Body Curve", icon='CON_SPLINEIK')
+            look.button(layout, "scene_forge.ik_add", "Add IK Body Curve", 'CON_SPLINEIK')
         return
     legged = ikrig.is_legged_creature(armature)
     if ikrig.has_controls(armature):
-        row = layout.row(align=True)
+        row = look.buttons(layout)
         row.operator("scene_forge.ik_grab_hips", text="Pick Hips" if legged else "Pick Hips (COM)", icon='BONE_DATA')
         if ikrig.has_limb_body(armature):
             row.operator("scene_forge.ik_grab_hips", text="Pick Body", icon='OBJECT_ORIGIN').body = True
         if ikrig.has_fingers(armature):
-            layout.operator("scene_forge.ik_grab_hips", text="Pick Face Fingers", icon='HAND').fingers = True
-        layout.operator("scene_forge.ik_remove", text="Remove IK Legs and Arms", icon='X')
+            look.button(layout, "scene_forge.ik_grab_hips", "Pick Face Fingers", 'HAND').fingers = True
+        look.button(layout, "scene_forge.ik_remove", "Remove IK Legs and Arms", 'X')
         layout.prop(context.scene, "ssf_ik_keep_between")
         unkeyed_line(layout, armature)
         gone = ikrig.missing_limbs(armature)
@@ -516,24 +525,26 @@ def draw_ik(layout, context):
             ["Face Finger IK"] if any(ikrig.is_face(l) for l in gone) else []) + (
             ["Body Handle"] if ikrig.missing_body(armature) else [])
         if missing:
-            layout.operator("scene_forge.ik_add", text="Add " + " and ".join(missing), icon='CON_KINEMATIC')
+            look.button(layout, "scene_forge.ik_add", "Add " + " and ".join(missing), 'CON_KINEMATIC')
+        lines = []
         if ikrig.has_limb_body(armature):
-            layout.label(text="Body handle (on the ground): G moves the whole actor, R turns it in place.", icon='INFO')
+            lines.append("Body handle (on the ground): G moves the whole actor, R turns it in place.")
         if legged:
-            layout.label(text="Pick Hips, G down: the legs bend, the feet stay. C_hips alone: the rear.", icon='INFO')
-            layout.label(text="Orange handles: each foot and its knee. R on a foot turns only the foot.", icon='INFO')
+            lines += ["Pick Hips, G down: the legs bend, the feet stay. C_hips alone: the rear.",
+                      "Orange handles: each foot and its knee. R on a foot turns only the foot."]
         else:
-            layout.label(text="Pull COM down: knees bend. Orange handles: feet, hands, knees, elbows.", icon='INFO')
-            layout.label(text="Turn a hand or foot: pick its handle, press R. The arm or leg stays.", icon='INFO')
+            lines += ["Pull COM down: knees bend. Orange handles: feet, hands, knees, elbows.",
+                      "Turn a hand or foot: pick its handle, press R. The arm or leg stays."]
         if any(l[0] == "C" for l in ikrig.limbs_of(armature)):
-            layout.label(text="Head handle: G moves the head (the neck follows), R turns it.", icon='INFO')
+            lines.append("Head handle: G moves the head (the neck follows), R turns it.")
         if ikrig.has_fingers(armature):
-            layout.label(text="Face Fingers: G, R move all; S spreads. A tip handle bends its finger.", icon='INFO')
+            lines.append("Face Fingers: G, R move all; S spreads. A tip handle bends its finger.")
+        draw_help(layout, context, lines)
         note = armature.get(NOTE_KEY)
         if note:
-            layout.label(text=note, icon='CHECKMARK' if note.startswith("IK updated") else 'ERROR')
+            look.note(layout, context, note, 'CHECKMARK' if note.startswith("IK updated") else 'ERROR')
     else:
-        layout.operator("scene_forge.ik_add", text="Add IK Legs and Arms", icon='CON_KINEMATIC')
+        look.button(layout, "scene_forge.ik_add", "Add IK Legs and Arms", 'CON_KINEMATIC')
 
 
 classes = (SSF_OT_IkAdd, SSF_OT_IkRemove, SSF_OT_IkKeyAnimation, SSF_OT_IkKeyAsShown, SSF_OT_IkGrabHips,

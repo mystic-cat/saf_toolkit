@@ -16,6 +16,7 @@ from . import ik_bl
 from . import sets_bl
 from . import folders
 from . import gamepose
+from . import look
 from . import takeloop
 from . import utils
 
@@ -506,33 +507,32 @@ def draw_take_loop(layout, context):
     if action is None:
         return
     scene = context.scene
-    box = layout.box()
-    box.label(text=f"Take: {action.name}", icon='ACTION')
+    box = look.section(layout, f"Take: {action.name}", 'ACTION')
     playing = armature.animation_data.action if armature.animation_data else None
     if playing == action:
         box.label(text="Playing on the rig (its active action)", icon='PLAY')
     else:
         box.label(text=f"Not on the rig: it plays {repr(playing.name) if playing else 'nothing'}", icon='ERROR')
-        box.operator("scene_forge.take_to_rig", text="Play Take on Rig", icon='PLAY')
+        look.button(box, "scene_forge.take_to_rig", "Play Take on Rig", 'PLAY')
     if "ssf_take_move_mm" in action:
         mm = action["ssf_take_move_mm"]
         box.label(text=f"Largest move {mm:.0f} mm ({action.get('ssf_take_move_bone', '')})"
                        + (": small" if mm < 20 else ""))
-    box.label(text="Keys show for selected bones (Dope Sheet: Only Show Selected)", icon='INFO')
+    look.note(box, context, "Keys show for selected bones (Dope Sheet: Only Show Selected)", 'INFO')
     text = action.get("ssf_loop_text") or "whole take, not trimmed (Find Loop searches it)"
     for part in text.split("; "):
         box.label(text=part)
-    row = box.row(align=True)
+    row = look.buttons(box)
     row.prop(scene, "ssf_loop_start", text="Start")
     row.prop(scene, "ssf_loop_end", text="End")
-    row = box.row(align=True)
+    row = look.buttons(box)
     op = row.operator("scene_forge.retrim_take", text="Re-trim", icon='FILE_REFRESH')
     op.start, op.end, op.find, op.whole = scene.ssf_loop_start, scene.ssf_loop_end, False, False
     op = row.operator("scene_forge.retrim_take", text="Find Loop", icon='VIEWZOOM')
     op.find, op.whole = True, False
     op = row.operator("scene_forge.retrim_take", text="Whole", icon='LOOP_BACK')
     op.find, op.whole = False, True
-    box.prop(scene, "ssf_loop_join_limit")
+    look.fields(box).prop(scene, "ssf_loop_join_limit")
 
 
 _pose_items = []   # kept alive while the dropdown is open

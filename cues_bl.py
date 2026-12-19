@@ -6,6 +6,7 @@ import json
 import bpy
 
 from . import cues
+from . import look
 from . import utils
 from . import vocab
 
@@ -231,62 +232,74 @@ class SSF_PT_Cues(bpy.types.Panel):
     def draw(self, context):
         layout = self.layout
         scene = context.scene
-        utils.draw_target(layout, context)
-        box = layout.box()
         v = vocab.get()
+        body = look.section(layout, "Cues For", 'OUTLINER_OB_ARMATURE')
+        utils.draw_target(look.fields(body), context)
+
+        box = look.section(layout, f"Add a Cue on Frame {scene.frame_current}", 'ADD')
         if v.problem:
-            box.label(text=v.problem, icon='ERROR')
+            look.note(box, context, v.problem, 'ERROR')
         entry = picked_entry(scene)
         pairs = entry is not None and vocab.grouped(entry)
-        box.prop(scene, "ssf_cue_beat", text="Cue")
+        col = look.fields(box)
+        col.prop(scene, "ssf_cue_beat", text="Cue")
         if scene.ssf_cue_beat == 'OTHER':
-            box.prop(scene, "ssf_cue_other", text="Id")
+            col.prop(scene, "ssf_cue_other", text="Id")
         elif entry is None or vocab.takes_value(entry):
-            box.prop(scene, "ssf_cue_value", text="Share" if pairs else "Value")
+            col.prop(scene, "ssf_cue_value", text="Share" if pairs else "Value")
             if not scene.ssf_cue_value.strip():
                 fixed = vocab.fixed_value(entry) if entry is not None else ""
-                box.label(text=f"Blank = {fixed}" if fixed else
-                          "Blank = one steady change, first cue to last" if pairs else "Blank = equal share", icon='INFO')
-        box.prop(scene, "ssf_cue_every_loop")
+                look.note(box, context, f"Blank = {fixed}" if fixed else
+                          "Blank = one steady change, first cue to last" if pairs else "Blank = equal share", 'INFO')
+        col.prop(scene, "ssf_cue_every_loop")
+        row = look.buttons(box, main=True)
         if pairs:
-            row = box.row(align=True)
             row.operator("scene_forge.cue_add", text="Add Start Here", icon='MARKER_HLT').stop = False
             row.operator("scene_forge.cue_add", text="Add Stop (=0) Here", icon='MARKER').stop = True
         else:
-            box.operator("scene_forge.cue_add", icon='MARKER_HLT').stop = False
+            row.operator("scene_forge.cue_add", icon='MARKER_HLT').stop = False
 
         start, end = target_range(scene)
         fps = scene_fps(scene)
         first, last = cues.preview_times(start, end, fps)
         found = cue_markers(scene)
-        layout.label(text=f"Cues in frames {start:g} to {end:g} ({len(found)})", icon='TIME')
-        col = layout.column(align=True)
+        box = look.section(layout, f"Cues in Frames {start:g} to {end:g} ({len(found)})", 'TIME')
+        col = box.column(align=True)
         for index, m, cid in found:
             row = col.row(align=True)
             try:
-                at, note = cues.cue_at(m.frame, start, end, fps, first, last, scene.ssf_cue_lead)
-                where = f"{at:.3f}" + (" *" if note else "")
+                at, moved = cues.cue_at(m.frame, start, end, fps, first, last, scene.ssf_cue_lead)
+                where = f"{at:.3f}" + (" *" if moved else "")
             except cues.CueError:
                 where = "outside"
-            op = row.operator("scene_forge.cue_jump", text=f"{m.frame}", emboss=True)
+            split = row.split(factor=0.2)
+            op = split.operator("scene_forge.cue_jump", text=f"{m.frame}", emboss=True)
             op.index = index
-            row.operator("scene_forge.cue_jump", text=f"{cid}  at {where}", emboss=False).index = index
+            name = split.row()
+            name.alignment = 'LEFT'
+            name.operator("scene_forge.cue_jump", text=f"{cid}  at {where}", emboss=False).index = index
             loop = cues.cue_repeat(m.name) == "loop"
             row.operator("scene_forge.cue_toggle_loop", text="", icon='FILE_REFRESH',
                          depress=loop).index = index
             row.operator("scene_forge.cue_set_value", text="", icon='GREASEPENCIL').index = index
             row.operator("scene_forge.cue_move_here", text="", icon='TRIA_DOWN_BAR').index = index
             row.operator("scene_forge.cue_delete", text="", icon='X').index = index
+        if found:
+            look.note(box, context, "Click a frame number to go there. * = moved: lead clamp or clip end")
+        else:
+            look.note(box, context, "No cues on this animation yet")
         ids = [cid for _i, _m, cid in found]
         for name, total in vocab.shares(v, ids).items():
-            layout.label(text=f"{name} shares add up to {total:g}" + ("" if abs(total - 1) <= 0.011 else " (should be 1)"),
-                         icon='CHECKMARK' if abs(total - 1) <= 0.011 else 'INFO')
-        from . import scene_bl
-        scene_bl.draw_warnings(layout, vocab.check_cues(v, ids, whole=False), width=48)
-        layout.prop(scene, "ssf_cue_lead")
-        layout.prop(scene, "ssf_cues_on_export")
-        if found:
-            layout.label(text="* moved: lead clamp or clip end", icon='INFO')
+            good = abs(total - 1) <= 0.011
+            box.label(text=f"{name} shares add up to {total:g}" + ("" if good else " (should be 1)"),
+                      icon='CHECKMARK' if good else 'INFO')
+        for w in vocab.check_cues(v, ids, whole=False):
+            look.note(box, context, w, 'ERROR')
+
+        box = look.section(layout, "When Exporting", 'EXPORT')
+        col = look.fields(box)
+        col.prop(scene, "ssf_cue_lead")
+        col.prop(scene, "ssf_cues_on_export")
 
 
 def _record(scene, clip, lane):

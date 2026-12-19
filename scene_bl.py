@@ -9,6 +9,7 @@ import bpy
 
 from . import clipcat
 from . import folders
+from . import look
 from . import scenepack
 from . import utils
 from . import vocab
@@ -86,12 +87,12 @@ TIMING_ITEMS = [
 
 
 def draw_timing(layout, item):
-    row = layout.row(align=True)
-    row.prop(item, "timing", text="Plays")
+    col = look.fields(layout)
+    col.prop(item, "timing", text="Plays")
     if item.timing == 'COUNT':
-        row.prop(item, "loops")
+        col.prop(item, "loops")
     if item.timing in ('COUNT', 'HOLD', 'TIMER'):
-        row.prop(item, "timer", text="Seconds" if item.timing == 'TIMER' else "Or Stop After (s)")
+        col.prop(item, "timer", text="Seconds" if item.timing == 'TIMER' else "Or Stop After (s)")
 
 
 def fill_timing(item, stage):
@@ -501,7 +502,7 @@ def scene_clip_lists(out):
     """[[clip ref per role]] per stage or part, for the length check."""
     if "nodes" in out:
         return [[clip_text(c) for c in scenepack.part_clips(n)] for n in out.get("nodes") or []]
-    return [[clip_text(c) for c in st["clips"]] for st in out.get("stages") or []]
+    return [[clip_text(c) for c in (st.get("clips") or [] if isinstance(st, dict) else [st])] for st in out.get("stages") or []]
 
 
 def scene_warnings(out):
@@ -515,7 +516,8 @@ def sif_warnings(sd, out):
     parts = out.get("nodes") or out.get("stages") or []
     cids = [str(c.get("id", "")) for p in parts if isinstance(p, dict) for c in p.get("cue") or [] if isinstance(c, dict)]
     roles = [(r.name.strip(), race_name(r)) for r in sd.roles]
-    return (vocab.check_tags(v, tags, [n for n, _race in roles])
+    return (vocab.check_id(sd.scene_id, sd.scene_name, scene_clip_lists(out))
+            + vocab.check_tags(v, tags, [n for n, _race in roles])
             + vocab.check_sizes(tags, roles, scene_clip_lists(out)) + vocab.check_cues(v, cids))
 
 
@@ -528,11 +530,28 @@ def panel_warnings(scene):
     return sif_warnings(sd, out)
 
 
-def draw_warnings(layout, lines, width=75):
-    import textwrap
-    for w in lines:
-        for i, line in enumerate(textwrap.wrap(w, width) or [""]):
-            layout.label(text=line, icon='ERROR' if not i else 'BLANK1')
+def replaces(sd):
+    """(line, whether it is a surprise) saying what Write Scene would do to the pack file."""
+    sid, path = sd.scene_id.strip(), pack_path(sd)
+    try:
+        key = (path, os.path.getmtime(path))
+        if _pack_cache["key"] != key:
+            _pack_cache.update(key=key, data=scenepack.load_pack(path)[1])
+        old = scenepack.get_scene(_pack_cache["data"], sid)
+    except (OSError, scenepack.PackError):
+        return "", False
+    if not sid:
+        return "", False
+    if old is None:
+        return f"Adds a new scene: {sid}", False
+    had = {c.rsplit("/", 1)[-1] for clips in scene_clip_lists(old) for c in clips if c}
+    now = {c.path.strip().replace("\\", "/").rsplit("/", 1)[-1] for st in sd.stages for c in st.clips if c.path.strip()}
+    if had and now and not had & now:
+        return f"REPLACES {sid}, which now plays other clips ({', '.join(sorted(had)[:2])})", True
+    return f"Updates {sid}", False
+
+
+_pack_cache = {"key": None, "data": None}
 
 
 def clip_lengths(path, clip_lists):
@@ -754,57 +773,63 @@ def size_stage(sd, index):
     return next((s for s in vocab.STAGES if set(vocab.size_tags(name, group, s)) == have), None)
 
 
-def draw_tag_picker(layout, sd):
+def draw_tag_picker(body, context, sd):
     v = vocab.get()
-    box = layout.box()
-    box.label(text="Add a tag (hover for what each one does)", icon='ADD')
     if v.problem:
-        box.label(text=v.problem, icon='ERROR')
-    box.prop(sd, "tag_kind")
+        look.note(body, context, v.problem, 'ERROR')
+    col = look.fields(body)
+    col.prop(sd, "tag_kind")
     if sd.tag_kind == vocab.PLAIN:
-        box.prop(sd, "tag_plain")
+        col.prop(sd, "tag_plain")
     else:
-        fields = {"role": ("tag_role",), "word": ("tag_word",), "zone": ("tag_zone",), "plugin": ("tag_plugin",),
-                  "id": ("tag_form",), "condition": ("tag_fact",)}
+        attrs = {"role": ("tag_role",), "word": ("tag_word",), "zone": ("tag_zone",), "plugin": ("tag_plugin",),
+                 "id": ("tag_form",), "condition": ("tag_fact",)}
         for slot in vocab.slots(sd.tag_kind):
-            for attr in fields.get(slot, ("tag_value",)):
-                box.prop(sd, attr)
+            for attr in attrs.get(slot, ("tag_value",)):
+                col.prop(sd, attr)
             if slot == "condition" and vocab.fact_parts(sd.tag_fact)[1]:
-                row = box.row(align=True)
-                row.prop(sd, "tag_op", text="")
-                row.prop(sd, "tag_value", text="")
+                col.prop(sd, "tag_op")
+                col.prop(sd, "tag_value")
     try:
         text, icon = picked_tag(sd), 'CHECKMARK'
     except vocab.VocabError as err:
         text, icon = str(err), 'INFO'
-    box.label(text=text, icon=icon)
-    box.operator("scene_forge.tag_pick", icon='ADD')
+    row = look.buttons(body)
+    row.operator("scene_forge.tag_pick", icon='ADD')
+    row.label(text=text, icon=icon)
 
 
-def draw_tags(layout, sd):
+def draw_tags(layout, context, sd):
     """The scene's tags, the size buttons, the picker, and the known tags not used."""
     on = [t for t in sd.tags if t.on]
-    layout.label(text=f"Tags on this scene ({len(on)}); click one to take it off", icon='CHECKBOX_HLT')
-    col = layout.column(align=True)
-    for t in on:
-        col.operator("scene_forge.tag_toggle", text=t.name, icon='CHECKBOX_HLT', depress=True).tag = t.name
+    body = look.section(layout, f"Tags on This Scene ({len(on)})", 'BOOKMARKS')
+
+    def chip(row, text, t):
+        row.operator("scene_forge.tag_toggle", text=text, icon='CHECKBOX_HLT' if t.on else 'CHECKBOX_DEHLT',
+                     depress=t.on).tag = t.name
+    look.flow(body, context, [(t.name, t) for t in on], chip)
+    look.note(body, context, "Click a tag to take it off; hover over it for what it does." if on else "None yet")
     for i, r in enumerate(sd.roles):
         if r.name.strip() and vocab.size_group(race_name(r)) is not None:
             now = size_stage(sd, i)
-            layout.label(text=f"Size of {r.name}" + (": its own size tags" if now is None else ""))
-            row = layout.row(align=True)
+            sub = look.group(body, f"Plays for {r.name} of Size" + (" (its own size tags now)" if now is None else ""))
+            row = sub.row(align=True)
+            row.alignment = 'LEFT'
             for stage, text in [("", "Any")] + [(s, s.capitalize()) for s in vocab.STAGES]:
                 op = row.operator("scene_forge.size_tags", text=text, depress=now == stage)
                 op.role, op.stage = i, stage
-    draw_tag_picker(layout, sd)
-    layout.label(text="Other tags; click one to put it on")
-    grid = layout.grid_flow(columns=2, even_columns=True, align=True)
-    for t in sd.tags:
-        if not t.on:
-            grid.operator("scene_forge.tag_toggle", text=t.name, icon='CHECKBOX_DEHLT', depress=False).tag = t.name
-    row = layout.row(align=True)
-    row.prop(sd, "extra_tag", text="Type Tags")
-    row.operator("scene_forge.tag_add", text="", icon='ADD')
+    body = look.section(layout, "Add a Tag", 'ADD', fold="addtag")
+    if body is not None:
+        draw_tag_picker(body, context, sd)
+        sub = look.group(body, "Or Type Tags")
+        row = sub.row(align=True)
+        row.prop(sd, "extra_tag", text="")
+        row.operator("scene_forge.tag_add", text="", icon='ADD')
+    off = [t for t in sd.tags if not t.on]
+    body = look.section(layout, f"Other Tags ({len(off)})", 'BOOKMARKS', fold="othertags", closed=True)
+    if body is not None:
+        look.note(body, context, "Click one to put it on.")
+        look.flow(body, context, [(t.name, t) for t in off], chip)
 
 
 def new_role_name(sd, human):
@@ -1055,9 +1080,10 @@ class SSF_OT_PackRecent(bpy.types.Operator):
 def draw_clip_row(layout, sd, s, n, c):
     """One clip field: the stored path (still editable), a dropdown, browse, use last export;
     under it, the clip's race and length once read."""
-    col = layout.column(align=True)
+    col = layout.column()
+    col.label(text=sd.roles[n].name or f"role {n + 1}", icon='USER')
     row = col.row(align=True)
-    row.prop(c, "path", text=sd.roles[n].name or f"role {n + 1}")
+    row.prop(c, "path", text="")
     op = row.operator("scene_forge.clip_pick", text="", icon='DOWNARROW_HLT')
     op.stage, op.role = s, n
     op = row.operator("scene_forge.clip_browse", text="", icon='FILEBROWSER')
@@ -1072,9 +1098,10 @@ def draw_clip_row(layout, sd, s, n, c):
             want = race_name(sd.roles[n])
             text = clipcat.describe(ref, race, secs)
             warn = bool(want and race and race != want)
-            col.label(text=text + (f": this role is {want}" if warn else ""), icon='ERROR' if warn else 'BLANK1')
+            col.label(text=text + (f": this role is {want}" if warn else ""), icon='ERROR' if warn else 'NONE')
         from . import sets_bl
         sets_bl.draw_source(col, bpy.context, ref, s, n)
+    layout.separator(factor=0.6)
 
 
 def fill_pivot_offsets(context, path):
@@ -1184,8 +1211,25 @@ class SSF_OT_SceneWrite(bpy.types.Operator):
     bl_label = "Write Scene to Pack"
     bl_options = {'REGISTER'}
 
-    def invoke(self, context, event):
-        return context.window_manager.invoke_confirm(self, event)
+    def invoke(self, context, _event):
+        return context.window_manager.invoke_props_dialog(self, width=460)
+
+    def draw(self, context):
+        sd = context.scene.ssf_scene
+        line, surprise = replaces(sd)
+        col = self.layout.column()
+        for text, icon in problem_lines([line] if line else [], 62):
+            row = col.row()
+            row.alert = surprise
+            row.label(text=text, icon=('ERROR' if surprise else 'FILE_TICK') if icon == 'ERROR' else icon)
+        warned = panel_warnings(context.scene)
+        if warned:
+            col.separator()
+            col.label(text="To check:")
+            for text, icon in problem_lines(warned, 62):
+                col.label(text=text, icon=icon)
+        col.separator()
+        col.label(text="A backup of the pack is made first. OK writes the scene.")
 
     def execute(self, context):
         sd = context.scene.ssf_scene
@@ -1254,34 +1298,7 @@ BUILDER_WIDE_PX = 1100   # from this window width the three parts sit side by si
 def builder_windows(wm, main=None):
     """Open windows that are a Scene Builder: a window holding one Properties editor (he may
     have clicked another of its tabs; it is still the builder window)."""
-    out = []
-    for w in wm.windows:
-        if w == main:
-            continue
-        areas = w.screen.areas
-        if len(areas) == 1 and areas[0].type == 'PROPERTIES':
-            out.append(w)
-    return out
-
-
-def _to_scene_tab(window_ptr, tries=20):
-    """Put the builder window's Properties editor on the Scene tab. Its tab list is empty until
-    it has drawn once (PROVEN, 3.6.23: setting it at once fails), so this runs on a timer."""
-    def go():
-        nonlocal tries
-        tries -= 1
-        for w in bpy.context.window_manager.windows:
-            if w.as_pointer() == window_ptr:
-                space = w.screen.areas[0].spaces.active
-                try:
-                    space.context = 'SCENE'
-                    return None
-                except TypeError:
-                    break
-        else:
-            return None
-        return 0.1 if tries > 0 else None
-    bpy.app.timers.register(go, first_interval=0.05)
+    return look.page_windows(wm, "BUILDER", main)
 
 
 class SSF_OT_OpenSceneBuilder(bpy.types.Operator):
@@ -1290,28 +1307,7 @@ class SSF_OT_OpenSceneBuilder(bpy.types.Operator):
     bl_label = "Open Scene Builder"
 
     def execute(self, context):
-        wm = context.window_manager
-        if bpy.app.background or context.window is None:
-            self.report({'WARNING'}, "The Scene Builder needs a Blender window.")
-            return {'CANCELLED'}
-        if builder_windows(wm, context.window):
-            self.report({'INFO'}, "The Scene Builder window is already open (look behind this one or on your other screen).")
-            return {'FINISHED'}
-        screen = context.window.screen
-        area = next((a for a in screen.areas if a.type == 'VIEW_3D'), None) or context.area or screen.areas[0]
-        region = next((r for r in area.regions if r.type == 'WINDOW'), None)
-        before = {w.as_pointer() for w in wm.windows}
-        with context.temp_override(window=context.window, area=area, region=region):
-            bpy.ops.screen.area_dupli('INVOKE_DEFAULT')
-        new = [w for w in wm.windows if w.as_pointer() not in before]
-        if not new:
-            self.report({'WARNING'}, "Blender did not open a new window.")
-            return {'CANCELLED'}
-        box = new[0].screen.areas[0]
-        box.type = 'PROPERTIES'
-        _to_scene_tab(new[0].as_pointer())
-        self.report({'INFO'}, "Scene Builder opened in its own window (Properties, Scene tab); it is saved with the .blend.")
-        return {'FINISHED'}
+        return look.open_page(self, context, "BUILDER")
 
 
 class SSF_PT_SceneSummary(bpy.types.Panel):
@@ -1325,12 +1321,13 @@ class SSF_PT_SceneSummary(bpy.types.Panel):
     def draw(self, context):
         layout = self.layout
         sd = context.scene.ssf_scene
-        layout.operator("scene_forge.open_scene_builder", icon='WINDOW')
-        box = layout.box()
+        look.button(layout, "scene_forge.open_scene_builder", icon='WINDOW', main=True)
+        layout.separator()
+        box = look.section(layout, "Scene Being Built", 'SCENE_DATA')
         path = pack_path(sd)
         box.label(text=f"Pack: {os.path.basename(path) if path else '(none)'}", icon='FILE')
-        box.label(text=f"Scene: {sd.scene_id or '(none loaded)'}" + (f"  ({sd.scene_name})" if sd.scene_name else ""),
-                  icon='SCENE_DATA')
+        look.note(box, context, f"Scene: {sd.scene_id or '(none loaded)'}" + (f"  ({sd.scene_name})" if sd.scene_name else ""),
+                  'SCENE_DATA')
         shape = dict((k, n) for k, n, _d in SHAPE_ITEMS).get(sd.shape, sd.shape)
         box.label(text=f"{shape}, {len(sd.roles)} role(s)", icon='USER')
         three = sd.shape == 'THREE'
@@ -1343,14 +1340,29 @@ class SSF_PT_SceneSummary(bpy.types.Panel):
         n_props = sum(1 for p in props_bl.props_in(context.scene) if props_bl.carrier(p)[0] is not None)
         if n_props:
             box.prop(context.scene, "ssf_scene_write_props", text=f"Write props ({n_props} on bones)")
-        row = layout.row(align=True)
-        row.operator("scene_forge.scene_preview", icon='TEXT')
-        row.operator("scene_forge.scene_write", icon='FILE_TICK')
-        warned = panel_warnings(context.scene) if sd.scene_id else []
-        if warned:
-            layout.label(text=f"{len(warned)} thing(s) to check: see the Scene Builder", icon='ERROR')
+        draw_write(layout, context, sd, full=False)
         from . import playset
         playset.draw_play(layout, context)
+
+
+def draw_write(layout, context, sd, full=True):
+    """What Write would do, what to check first, and the two buttons."""
+    body = look.section(layout, "Write to the Pack", 'FILE_TICK')
+    line, surprise = replaces(sd)
+    if line:
+        look.note(body, context, line, 'ERROR' if surprise else 'FILE_TICK').alert = surprise
+    warned = panel_warnings(context.scene) if sd.scene_id else []
+    if warned and full:
+        sub = look.group(body, f"Check Before Writing ({len(warned)})")
+        for w in warned:
+            look.note(sub, context, w, 'ERROR')
+        look.note(sub, context, "The scene can still be written.")
+        body.separator()
+    elif warned:
+        look.note(body, context, f"{len(warned)} thing(s) to check: see the Scene Builder", 'ERROR')
+    row = look.buttons(body, main=True)
+    row.operator("scene_forge.scene_preview", icon='TEXT')
+    row.operator("scene_forge.scene_write", icon='FILE_TICK')
 
 
 class SSF_PT_SceneData(bpy.types.Panel):
@@ -1361,105 +1373,118 @@ class SSF_PT_SceneData(bpy.types.Panel):
     bl_region_type = 'WINDOW'
     bl_context = "scene"
 
+    @classmethod
+    def poll(cls, context):
+        return look.page_of(getattr(context, "screen", None)) in ("", "BUILDER")
+
     def draw(self, context):
-        layout = self.layout
         scene = context.scene
         sd = scene.ssf_scene
-        box = layout.box()
-        row = box.row(align=True)
+        three = sd.shape == 'THREE'
+        left, right = look.columns(self.layout, context)
+
+        box = look.section(left, "Pack and Scene to Load", 'FILE_FOLDER')
+        row = look.fields(box).row(align=True)
         row.prop(sd, "pack_path")
         row.operator("scene_forge.pack_recent", text="", icon='DOWNARROW_HLT')
         row.operator("scene_forge.pick_path", text="", icon='FILEBROWSER').kind = 'pack'
         if not sd.pack_path.strip():
-            box.label(text="Blank = the FFA pack in the repo", icon='INFO')
-        row = box.row(align=True)
-        row.prop(sd, "scene_pick", text="")
-        row.operator("scene_forge.scene_load", text="Load", icon='IMPORT')
-        row.operator("scene_forge.scene_new", text="New", icon='ADD')
+            look.note(box, context, "Blank = the FFA pack in the repo", 'INFO')
+        look.fields(box).prop(sd, "scene_pick", text="Scene")
+        row = look.buttons(box)
+        row.operator("scene_forge.scene_load", text="Load Scene", icon='IMPORT')
+        row.operator("scene_forge.scene_new", text="New Scene", icon='ADD')
 
-        box = layout.box()
-        box.prop(sd, "scene_id")
-        box.prop(sd, "scene_name")
-        box.prop(sd, "shape")
-        draw_tags(box, sd)
+        box = look.section(left, "This Scene", 'SCENE_DATA')
+        col = look.fields(box)
+        col.prop(sd, "scene_id")
+        col.prop(sd, "scene_name")
+        col.prop(sd, "shape")
+        for w in vocab.check_id(sd.scene_id, sd.scene_name, [[c.path for c in st.clips][:len(sd.roles)] for st in sd.stages]):
+            look.note(box, context, w[0].upper() + w[1:], 'ERROR')
+        draw_tags(left, context, sd)
 
-        box = layout.box()
-        box.label(text=f"Roles ({len(sd.roles)})", icon='USER')
+        box = look.section(right, f"Roles ({len(sd.roles)})", 'USER')
         for i, r in enumerate(sd.roles):
-            rb = box.box()
-            row = rb.row(align=True)
-            row.prop(r, "name", text="")
-            row.prop(r, "race_pick", text="")
-            row.operator("scene_forge.role_remove", text="", icon='X').index = i
-            if r.race_pick == 'CUSTOM':
-                rb.prop(r, "race")
-            elif r.race_pick == 'HUMAN':
-                rb.prop(r, "clip_body")
-            row = rb.row(align=True)
-            row.prop(r, "use_offset")
-            row.operator("scene_forge.offset_from_export", text="From Export", icon='PIVOT_CURSOR').index = i
-            if r.use_offset:
-                row = rb.row(align=True)
-                row.prop(r, "ox")
-                row.prop(r, "oy")
-                row.prop(r, "oz")
-                row.prop(r, "heading")
-        box.operator("scene_forge.role_add", icon='ADD')
+            draw_role(box, i, r)
+        look.button(box, "scene_forge.role_add", icon='ADD')
 
-        box = layout.box()
-        three = sd.shape == 'THREE'
-        box.label(text=("Parts, played in order: Start, then Loop, then End" if three
-                        else f"Stages ({len(sd.stages)}), played in order"), icon='SEQUENCE')
+        # The three parts need the whole width to sit side by side; a stage list fits the column.
+        w = getattr(getattr(context, "region", None), "width", 0)
+        wide = three and w >= BUILDER_WIDE_PX
+        draw_stages(look.capped(self.layout, context, look.MAX_WIDTH * 2 + 40) if wide else right, context, wide)
+        draw_write(look.capped(self.layout, context) if wide else right, context, sd)
+
+
+def draw_stages(layout, context, wide):
+    scene = context.scene
+    sd = scene.ssf_scene
+    three = sd.shape == 'THREE'
+    box = look.section(layout, "Parts, Played in Order: Start, Loop, End" if three
+                       else f"Stages ({len(sd.stages)}), Played in Order", 'SEQUENCE')
+    if three:
+        look.note(box, context, "A mod ends the loop with SIF.Step(interaction, \"out\")", 'INFO')
+    row = look.buttons(box)
+    row.operator("scene_forge.pick_set", text="Pick Set...", icon='PRESET')
+    row.prop(sd, "show_all_clips")
+    side = box.row() if wide else None
+    for s, st in enumerate(sd.stages):
+        sb = side.column().box() if wide else box.box()
+        row = sb.row()
         if three:
-            box.label(text="A mod ends the loop with SIF.Step(interaction, \"out\")", icon='INFO')
-        row = box.row(align=True)
-        row.operator("scene_forge.pick_set", text="Pick Set...", icon='PRESET')
-        row.prop(sd, "show_all_clips")
-        region = getattr(context, "region", None)
-        wide = three and region is not None and getattr(region, "width", 0) >= BUILDER_WIDE_PX
-        side = box.row() if wide else None
-        for s, st in enumerate(sd.stages):
-            sb = side.column().box() if wide else box.box()
-            row = sb.row()
-            if three:
-                row.label(text=PART_LABELS[s] if s < 3 else f"Extra stage {s + 1}: remove it",
-                          icon=PART_ICONS[s] if s < 3 else 'ERROR')
-                if s >= 3:
-                    row.operator("scene_forge.stage_remove", text="", icon='X').index = s
-            else:
-                row.label(text=f"Stage {s + 1}")
-                row.operator("scene_forge.stage_remove", text="", icon='X').index = s
-            for n, c in enumerate(st.clips):
-                if n >= len(sd.roles):
-                    break
-                draw_clip_row(sb, sd, s, n, c)
-            if not three:
-                draw_timing(sb, st)
-            else:
-                row = sb.row()
-                row.prop(st, "follow_chest")
-                row.prop(st, "follow_young")
-            sb.prop(st, "cue_source")
-            notes = []
-            lane, fallback = cue_choice(scene, st, notes)
-            if fallback:
-                sb.label(text=fallback, icon='INFO')
-            if not lane:
-                if not fallback:
-                    sb.label(text="No cues")
-            else:
-                for c in lane:
-                    sb.label(text=f"  {c.get('id')}  at {c.get('at')}" + ("  every loop" if c.get("repeat") == "loop" else ""))
-        warned = panel_warnings(scene)
-        if warned:
-            wb = layout.box()
-            wb.label(text=f"Check before writing ({len(warned)}); the scene can still be written", icon='INFO')
-            draw_warnings(wb, warned)
+            row.label(text=PART_LABELS[s] if s < 3 else f"Extra stage {s + 1}: remove it",
+                      icon=PART_ICONS[s] if s < 3 else 'ERROR')
+        else:
+            row.label(text=f"Stage {s + 1}", icon='PLAY')
+        if not three or s >= 3:
+            row.operator("scene_forge.stage_remove", text="", icon='X', emboss=False).index = s
+        sb = look.margins(sb)
+        for n, c in enumerate(st.clips):
+            if n >= len(sd.roles):
+                break
+            draw_clip_row(sb, sd, s, n, c)
         if not three:
-            box.operator("scene_forge.stage_add", icon='ADD')
-        row = layout.row(align=True)
-        row.operator("scene_forge.scene_preview", icon='TEXT')
-        row.operator("scene_forge.scene_write", icon='FILE_TICK')
+            draw_timing(sb, st)
+        else:
+            sb.prop(st, "follow_chest")
+            sb.prop(st, "follow_young")
+        look.fields(sb).prop(st, "cue_source")
+        notes = []
+        lane, fallback = cue_choice(scene, st, notes)
+        if fallback:
+            look.note(sb, context, fallback, 'INFO')
+        if not lane:
+            if not fallback:
+                look.note(sb, context, "No cues")
+        else:
+            col = look.margins(sb).column(align=True)
+            for c in lane:
+                col.label(text=f"{c.get('id')}  at {c.get('at')}" + ("  every loop" if c.get("repeat") == "loop" else ""),
+                          icon='MARKER')
+        sb.separator(factor=0.5)
+    if not three:
+        look.button(box, "scene_forge.stage_add", icon='ADD')
+
+
+def draw_role(box, i, r):
+    rb = box.box()
+    row = rb.row()
+    row.label(text=r.name or f"role {i + 1}", icon='USER')
+    row.operator("scene_forge.role_remove", text="", icon='X', emboss=False).index = i
+    rb = look.margins(rb)
+    col = look.fields(rb)
+    col.prop(r, "name", text="Name")
+    col.prop(r, "race_pick", text="Race")
+    if r.race_pick == 'CUSTOM':
+        col.prop(r, "race")
+    elif r.race_pick == 'HUMAN':
+        col.prop(r, "clip_body")
+    col.prop(r, "use_offset")
+    if r.use_offset:
+        for attr in ("ox", "oy", "oz", "heading"):
+            col.prop(r, attr)
+    look.button(rb, "scene_forge.offset_from_export", "Offset From Export", 'PIVOT_CURSOR').index = i
+    rb.separator(factor=0.5)
 
 
 classes = (SSF_TagItem, SSF_RoleItem, SSF_ClipItem, SSF_StageItem, SSF_SceneData,

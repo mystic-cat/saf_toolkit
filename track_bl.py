@@ -19,6 +19,7 @@ samples every frame with the constraints on; with the IK on, the IK bake carries
 """
 import bpy
 
+from . import look
 from . import utils
 
 TRACK = "SSF Track"
@@ -567,14 +568,15 @@ class SSF_OT_AttachHand(bpy.types.Operator):
 
 
 def draw_hands(hb, context):
-    """Hands On, in its box on SF Attach."""
+    """Hands On, in its section of Attach."""
     s = context.scene
-    hb.prop(s, "ssf_track_hand_rig", text="Her rig")
-    hb.prop(s, "ssf_track_hold_rig", text="Holds")
+    col = look.fields(hb)
+    col.prop(s, "ssf_track_hand_rig", text="Her rig")
+    col.prop(s, "ssf_track_hold_rig", text="Holds")
     rig = s.ssf_track_hand_rig
     for side, label in (('L', "Left Hand"), ('R', "Right Hand")):
         bone = hand_bone(rig, side)
-        row = hb.row(align=True)
+        row = look.buttons(hb)
         if bone is None:
             row.label(text=f"{label}: pick her rig")
             continue
@@ -588,18 +590,21 @@ def draw_hands(hb, context):
 
 
 def draw_track(box, context):
-    """Bone Track, in its box on SF Attach."""
+    """Bone Track, in its section of Attach."""
     s = context.scene
-    box.prop(s, "ssf_track_rig")
+    col = look.fields(box)
+    col.prop(s, "ssf_track_rig")
     if s.ssf_track_rig is not None:
-        box.prop_search(s, "ssf_track_bone", s.ssf_track_rig.pose, "bones", text="Bone")
-    box.prop(s, "ssf_track_target")
+        col.prop_search(s, "ssf_track_bone", s.ssf_track_rig.pose, "bones", text="Bone")
+    col.prop(s, "ssf_track_target")
     if s.ssf_track_target is not None and s.ssf_track_target.type == 'ARMATURE':
-        box.prop_search(s, "ssf_track_target_bone", s.ssf_track_target.pose, "bones", text="Point Bone")
+        col.prop_search(s, "ssf_track_target_bone", s.ssf_track_target.pose, "bones", text="Point Bone")
         if s.ssf_track_mode == 'MOVE':
-            box.prop_search(s, "ssf_track_target_bone2", s.ssf_track_target.pose, "bones", text="And Point Bone")
-    box.column(align=True).prop(s, "ssf_track_mode", expand=True)
-    box.operator("scene_forge.track_link", icon='LINKED')
+            col.prop_search(s, "ssf_track_target_bone2", s.ssf_track_target.pose, "bones", text="And Point Bone")
+    col.column(align=True).prop(s, "ssf_track_mode", expand=True)
+    look.button(box, "scene_forge.track_link", icon='LINKED', main=True)
+    if links(s):
+        box = look.group(box, "Linked Now", 'LINKED')
     for rig, pb, con in links(s):
         row = box.row(align=True)
         row.prop(con, "mute", text="", invert_checkbox=True)

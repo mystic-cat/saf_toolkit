@@ -31,23 +31,30 @@ Coming next: a one-button pack build.
 2. Open Blender 3.6.
 3. **Edit > Preferences > Add-ons > Install...**, pick the zip.
 4. Tick **Animation: Stellar Scene Forge**.
-5. The panels are in the 3D Viewport sidebar (press `N`), on five tabs (see **Where things are** below).
+5. The panels are in the 3D Viewport sidebar (press `N`), on four tabs (see **Where things are** below).
 
 ### Where things are
 The sidebar has one tab per job, in this order:
-- **SF Model**:
-  - **Model Importer**: Race, Variant and Model, **Import Selected Model**, and **Switch Rig to VCO...**;
-  - **Animate**: **New Animation...**, **Copy Animation From File...** and **Add IK Legs and Arms**.
+- **SF Model**: everything about a model, top to bottom:
+  - **Bring In a Model** (Race, Variant, Model, **Import Model**, **Switch Rig to VCO...**) and **Bring In a Prop**;
+  - **Model to Work On**: the Target and its size (the size buttons, or **Set Size**);
+  - **Animation**: Start / Loop / End, **New...**, **Copy From File...**;
+  - **Pose with Handles (IK)**;
+  - **Poses...** and **Attach...**, which each open their own window.
 - **SF Cues**: the cue markers of the clip you are working on.
 - **SF Scene**: a short summary of the scene being built (pack, scene, shape, how many clips each part has), **Preview Scene**, **Write Scene to Pack**, and **Open Scene Builder**.
-- **SF Poses**: the **Pose Library** (Save Pose, your saved poses, the game poses; each goes on the current frame), then **Load Game Pose...** for a whole-rig fresh start, and the Take box.
-- **SF Attach** (2.5.45): everything about attaching one model to another, in four boxes in the order you use them: **1. Markers** (Add Markers), **2. Pivot at Contact Point** (its On tick, Target, Contact Bone and And Bone, the animation's Hold and Contact Frame, Partner), **3. Bone Track**, **4. Hands On**. Your settings from older files carry over.
-- **SF Export**: Target, Size, Export Path, the set name fields, **Export OSF Clip** and **Save/Export Set**. A grey line says whether Pivot at Contact Point is on; it is set on SF Attach.
+- **SF Export**: Target, Export Path, the set name fields, **Export OSF Clip** and **Save/Export Set**. A grey line says whether Pivot at Contact Point is on; it is set in Attach.
+
+The windows opened from SF Model (2.5.65; they were tabs before):
+- **Poses**: the **Pose Library** (Save Pose, your saved poses, the game poses; each goes on the current frame), then **Load Game Pose...** for a whole-rig fresh start, and the Take box.
+- **Attach**: everything about attaching one model to another, in the order you use it: **1. Markers**, **2. Pivot at Contact Point** (its On tick, Target, Contact Bone and And Bone, the animation's Hold and Contact Frame, Partner), **3. Bone Track**, **4. Hands On**, **5. Props**.
+
+Sections with a small triangle fold. **Write Scene to Pack** asks first and says whether it adds a new scene, updates one, or REPLACES a scene that plays other clips; it also warns when the Id or Name says one size and the clips are another.
 
 The sidebar keeps the tab you clicked last; a button cannot switch tabs (Blender 3.6 has no way to do it from a script). Drag the sidebar's left edge to widen it. The width is saved with the .blend.
 
 **Open Scene Builder** (SF Scene) opens the whole scene editor in a second Blender window, as a Properties editor on its Scene tab:
-- At its top are Blender's own Scene panels, folded; the **Scene Builder (Stellar Scene Forge)** panel is below them.
+- Only the **Scene Builder (Stellar Scene Forge)** panel shows there; Blender's own Scene panels are in every other Properties editor as usual.
 - Drag the window to your second screen. It is saved with the .blend and comes back when you open the file. File > New closes it; press the button again.
 - When the window is 1100 pixels wide or more, Start, Loop and End sit side by side; narrower, they are stacked.
 - Pressing the button while the window is open opens no second one; look behind the main window or on your other screen.
@@ -102,15 +109,15 @@ What it does:
 
 For a two-actor scene, export each actor as its own clip (one clip per role).
 
-### Save Pose and the pose list (SF Poses)
+### Save Pose and the pose list (the Poses window)
 
-Poses you save are kept outside the .blend, so every file you open lists them. The folder is set with the folder button beside **Pose Library**, or in the add-on preferences under **Pose library (saved poses)**. At first it is `D:\Dev\Starfield\work\animation\Poses`, or `%LOCALAPPDATA%\StellarSceneForge\poses` when the work folder does not exist. Each pose is one small file, `<rig>__<name>.sfpose.json`.
+Poses you save are kept outside the .blend, so every file you open lists them. The folder is set with the folder button (**Library Folder...**) in the Poses window, or in the add-on preferences under **Pose library (saved poses)**. At first it is `D:\Dev\Starfield\work\animation\Poses`, or `%LOCALAPPDATA%\StellarSceneForge\poses` when the work folder does not exist. Each pose is one small file, `<rig>__<name>.sfpose.json`.
 
 A pose belongs to the kind of rig it was saved from: VCO Female, VCO Male, a grub (LarvaA), a heatleech (ParasiteA) and so on. The list shows only the poses for the Target's kind.
 
 **Save a pose:**
 1. Pose the Target as you want it, with or without IK Legs and Arms.
-2. In SF Poses, click **Save Pose...**.
+2. On SF Model click **Poses...**, then **Save Pose...**.
 3. Type a name and click OK.
 What is saved is the pose as it looks in the viewport, handles included.
 
@@ -138,7 +145,7 @@ Record the take a little longer than one cycle (PoseCapture), then:
 
 ### Pose a creature at its in-game size
 For a scene that plays at one creature size (e.g. a Xenogrub nurse version at 0.60):
-1. Pick the creature's top object as the **Target**, pick its stage in **Size**. The sizes are FF's: Xenogrub Newborn 0.60, Juvenile 0.75 and Adolescent 0.90; Heatleech 0.50, 0.67 and 0.83; Terrormorph and every other creature 0.20, 0.47 and 0.73; Adult 1.00 for all; or **Custom** to type any size and click **Set Size**. The creature shrinks evenly about where it stands, the way the game scales it.
+1. Pick the creature's top object as the **Target** on SF Model, pick its stage in **Size**. The sizes are FF's: Xenogrub Newborn 0.60, Juvenile 0.75 and Adolescent 0.90; Heatleech 0.50, 0.67 and 0.83; Terrormorph and every other creature 0.20, 0.47 and 0.73; Adult 1.00 for all; or **Custom** to type any size and click **Set Size**. The creature shrinks evenly about where it stands, the way the game scales it.
 2. Pose and animate at that size: what you see is what plays.
 3. Export as usual. The clip carries no scale; the export message says the size it was posed at, and the scene's size window should match it.
 
@@ -151,7 +158,7 @@ For a scene that plays at one creature size (e.g. a Xenogrub nurse version at 0.
 - **Files with IK from before:** they mend themselves when opened. The IK box then says "IK updated (sizing with the IK on)"; save to keep it. No key changes.
 
 ### One .blend, a set per size (2.5.61)
-**SF Model > Animate** has a button per size of the young, with FF's sizes for its race: Newborn, Juvenile, Adolescent, Adult. One click works on that size: every actor goes on its animations, the young is shown at its size, and the Set name, Part, cue markers and timeline follow. A button with a + has no set yet; it asks, then makes one.
+**SF Model** has a button per size of the young, with FF's sizes for its race: Newborn, Juvenile, Adolescent, Adult. One click works on that size: every actor goes on its animations, the young is shown at its size, and the Set name, Part, cue markers and timeline follow. A button with a + has no set yet; it asks, then makes one.
 
 1. Name the first set as usual (`heatleech_carry_1`) and pose it at its size.
 2. Click that size's button. With the young already at that size the box offers **Use these**: the animations are renamed `heatleech_carry_newborn_1`, with no copy.
@@ -184,7 +191,7 @@ OSF places each actor's origin at the scene anchor plus the role's `offset` (met
 
 1. Author both actors in one `.blend`, touching where they should.
 2. Export her clip as usual (her origin is the scene anchor).
-3. On **SF Attach**, box **2. Pivot at Contact Point**: tick **On**, pick the creature as **Target**, and set:
+3. On SF Model click **Attach...**; in **2. Pivot at Contact Point**: tick **On**, pick the creature as **Target**, and set:
    * **Contact Bone** (and **And Bone**): the creature's point. With two bones the point is halfway between them. For the Xenogrub it is halfway between `L_Mouth1` and `R_Mouth1`, his pick: ticking the pivot fills both in, and with both fields empty that is what is used. Change either field as you like.
    * **Hold:** **Every Frame** (the point stays put all clip, the body moves around it; for latched contact such as nursing) or **At Contact Frame** (one shift so the point is exact on that frame; travel before and after keeps its shape).
    * **Contact Frame:** the frame where they meet.
@@ -205,7 +212,7 @@ The offset is in her frame: x to her right, y in front of her, z up, metres; hea
 - **Stray IK keys no longer drop an animation.** An animation that keys IK handles its rig does not have (e.g. her SSF_IK_L_Hand on the grub's Start) is no longer left out as fitting no actor. The handles are named in the message and left out of the clip.
 
 **Markers on her skin (2.5.42).** A VCO female gets four markers on the skin: `L_Nipple_Marker`, `R_Nipple_Marker`, `Front_Opening_Marker` and `Back_Opening_Marker`.
-- **Where they come from:** VCO Import and Switch Rig make them. For files from before 2.5.42, press **Add Markers** in box **1. Markers** on SF Attach.
+- **Where they come from:** VCO Import and Switch Rig make them. For files from before 2.5.42, press **Add Markers** in **1. Markers** of Attach.
 - **What they are:** small spheres you can select and pick as the **Partner**.
 - **How they follow her:** each is carried by three vertices of her body mesh, so it stays on the skin as she bends (within 1 mm on his nurse file, frames 1 to 180).
 - **Why not her bones:** her L_Nipple bone sits about 5 cm inside the breast, and the openings' bones drift off the skin when she sits.
@@ -214,7 +221,7 @@ The offset is in her frame: x to her right, y in front of her, z up, metres; hea
 - **Morphs:** the game's breast and belly morphs (milk, pregnancy) are not in Blender, so no marker can follow them. Pose the latch at the fullest shape the scene is used with.
 
 ### Bone Track (2.5.43)
-**SF Attach > 3. Bone Track** tells a bone on any rig to track a point.
+**Attach > 3. Bone Track** tells a bone on any rig to track a point.
 
 1. Pick the **Rig** and its **Bone**. For the grub that is usually its head handle `SSF_IK_Head`; for her hands, `SSF_IK_L_Hand` / `SSF_IK_R_Hand`.
 2. Pick the **Point**: a marker on her skin (`L_Nipple_Marker`), or another rig, then its **Point Bone** (the grub's `C_Head`).
@@ -228,7 +235,7 @@ The offset is in her frame: x to her right, y in front of her, z up, metres; hea
 - **Nothing is keyed and no key changes.** The tool only sets the link.
 - **Removing it:** each link is listed under the button with an **X**. One click takes it off, and the bone shows its own keys again.
 - **Clips:** a clip shows what the link shows. With the IK on, the IK bake writes it; without, the export samples it.
-- **Props (2.5.49), SF Attach > 5. Props:** pick a Model (Breast pump, a wooden or office chair, a stool, or any .nif path in the game's archives) and click Import Prop. The model is read from the game's own archives into the cache (nothing of the game is changed) and comes in through the Starfield Geometry Bridge as one empty (the prop's root; click that) with its pieces under it. Import twice for two pumps (ids pump, pump2).
+- **Props (2.5.49), Attach > 5. Props:** on SF Model > Bring In a Prop, pick a Model (Breast pump, a wooden or office chair, a stool, or any .nif path in the game's archives) and click Import Prop. The model is read from the game's own archives into the cache (nothing of the game is changed) and comes in through the Starfield Geometry Bridge as one empty (the prop's root; click that) with its pieces under it. Import twice for two pumps (ids pump, pump2).
   - Attach: pick the Prop, a Rig and a Bone, click Attach Prop. It rides the bone from then on, keeping where it is; tick "On the bone" to put it on the bone's head. With "And Bone" it starts halfway between the two bones and rides the first (in game a prop rides one bone, so the midpoint becomes that bone plus an offset). Move or turn the prop to set its offset; the list shows the offset, a copy button for its OSF props entry, and X to take it off.
   - **A bone per part (2.5.52).** Attach Prop puts the prop on the bone for the part shown now (Start, Loop or End). Click Start, attach each pump to her wrist (`L_Wrist`, `R_Wrist`); click Loop, attach them to `TF_Nipple_L` and `TF_Nipple_R`. A part with no bone of its own keeps the one of the part before it (End takes the Loop's). The Start / Loop / End buttons and Play Set move the props onto each part's bone. The row under each prop shows the bone per part, "(as before)" when it is the part before's. In the scene, each part's node attaches the prop to its own bone with its own offset; the game moves the prop to the new node when the next part starts (OSF re-parents a prop attached again). For no jump when the Loop starts, pose her hands at the Start's last frame so the pumps sit where the Loop puts them.
   - **Exports keep each part's bone (2.5.53).** Save/Export Set and Export OSF Clip no longer change a prop's bones: while a clip is written the rig is renamed "Root" and its animations get temp names, and 2.5.52 swapped the props then, kept the wrong bone as the part's and named the rig "Root". A part's entry that names a rig no longer in the file (that "Root") is taken as the prop's own rig and repaired the next time the part is shown; the scene writer reads it the same way.
@@ -241,14 +248,14 @@ The offset is in her frame: x to her right, y in front of her, z up, metres; hea
   - Props are never in a clip. A bone carrying a prop keeps its channels in the clip (physics bones excepted).
   - The copy button (Copy OSF Entry) refuses a prop whose Form is empty or not a form like `Starfield.esm|0x0000A4D3`, and says so (2.5.51); the game rejects an empty form.
   - Not yet: the Scene Builder does not write the props template and attach/destroy actions; the copied entry's form is a placeholder for the pump item, and the axes of OSF's position/rotation are unchecked in game.
-- **Start / Loop / End (2.5.48):** SF Model > Animate has a button per part of the set. One click puts every actor on that part's animation, sets the timeline to its frames (Blender never does this when you pick an animation in the Action Editor), jumps to its first frame and sets the export Part. A part with no animation yet is refused and nothing changes. The set is the one named on SF Export, or the Target's animation. Every animation of the set gets its shield (fake user), so the one you switch away from is never dropped when you save (2.5.49).
+- **Start / Loop / End (2.5.48):** SF Model has a button per part of the set. One click puts every actor on that part's animation, sets the timeline to its frames (Blender never does this when you pick an animation in the Action Editor), jumps to its first frame and sets the export Part. A part with no animation yet is refused and nothing changes. The set is the one named on SF Export, or the Target's animation. Every animation of the set gets its shield (fake user), so the one you switch away from is never dropped when you save (2.5.49).
 - **One animation per link (2.5.47):** a link acts only in the animation its rig played when you made it. The list shows "only in <animation>" under each link, with "(off now)" when another animation plays. Switch to Start and the Loop's links are off; Start's clips carry nothing of them. To use a link in another animation too, make it again there. Links from 2.5.46 files take the animation each rig plays when the file is opened, so open such a file on the animation the links were made on (or link them again). Renaming the animation keeps its links (2.5.49); a link whose animation is no longer in the file shows a red line: link it again on its animation. A link that is off still counts for Blender's order of work, so two links in different animations must not make a loop (A follows B in one, B follows A in another).
 - **Physics bones (2.5.46):** a clip leaves the `TF_` physics bones out so the game's physics moves them. A physics bone you link (her `TF_Nipple_L` pulled by the grub's mouth) goes into the clip, with the `TF_` bone it hangs from (`TF_Breast_Lower_L`); in that animation the game's physics does not move those two. Every other `TF_` bone stays out. With nothing linked, clips are as before. "Keep physics bones" is not needed for this.
-- **Example, his grub (2.5.46):** SF Attach > 3. Bone Track. Rig `Xenogrub Rig`, Bone `SSF_IK_Body`, Point `HumanFemale VCO`, Point Bone `L_Wrist`, How **Move only**, Link: the grub's body goes with her hand (and her breathing). Then Rig `HumanFemale VCO`, Bone `TF_Nipple_L`, Point `Xenogrub Rig`, Point Bone `L_Mouth1`, And Point Bone `R_Mouth1`, How **Move only**, Link: pull the grub's head and her nipple comes along.
+- **Example, his grub (2.5.46):** Attach > 3. Bone Track. Rig `Xenogrub Rig`, Bone `SSF_IK_Body`, Point `HumanFemale VCO`, Point Bone `L_Wrist`, How **Move only**, Link: the grub's body goes with her hand (and her breathing). Then Rig `HumanFemale VCO`, Bone `TF_Nipple_L`, Point `Xenogrub Rig`, Point Bone `L_Mouth1`, And Point Bone `R_Mouth1`, How **Move only**, Link: pull the grub's head and her nipple comes along.
 - **Following a marker:** Follow to a marker on her skin holds the bone that carries that skin (`TF_Nipple_L` for `L_Nipple_Marker`). It is the same move, without a loop through her body mesh that Blender cannot order when her hands also hold the grub (2.5.44).
 - **Without the add-on:** links are ordinary Blender constraints named "SSF Track". They keep acting even with Scene Forge removed or switched off. To be rid of one then, delete the "SSF Track" constraint in the bone's Bone Constraints tab.
 
-**SF Attach > 4. Hands On (2.5.44)** attaches her hands to what she holds:
+**Attach > 4. Hands On (2.5.44)** attaches her hands to what she holds:
 1. Pick **Her rig** and, in **Holds**, the grub. If Holds is empty, the nearest bone of any other actor is used.
 2. Press **Attach Left Hand** or **Attach Right Hand** on the frame where her hands are where they should hold it. Each hand handle (with the IK on; the wrist without it) follows the grub's bone nearest it, from the pose it shows. Nothing moves and nothing is keyed. When the grub moves, her hands go with it and the arms follow by IK.
 - **On and off:** the tick beside each hand turns the hold off (her own keys show) and on again, and the link is kept. **X** removes it.
@@ -344,7 +351,7 @@ Other points:
 - Saving, Save/Export Set and Export OSF Clip stop it first, so they save and write what was there before you pressed Play.
 ### The Target: which actor the tools work on
 
-New Animation, the IK, the pose tools, the cues and the export all work on one actor: the **Target**. The same Target field is on SF Model (top of the Animate box), SF Poses, SF Cues and SF Export. Change it on any tab and every tab follows. Each actor is listed with what it is, e.g. "Root (Grub)", "Root.001 (Heatleech)", "VCOFemale (VCO Female 3.1.3)". The IK box names the actor it works on, e.g. "IK Body Curve: Root.001 (Heatleech)". Models imported before 2.5.29 show their race instead (LarvaA, ParasiteA).
+New Animation, the IK, the pose tools, the cues and the export all work on one actor: the **Target**. The same Target field is on SF Model (Model to Work On), SF Cues, SF Export and in the Poses and Attach windows. Change it on any tab and every tab follows. Each actor is listed with what it is, e.g. "Root (Grub)", "Root.001 (Heatleech)", "VCOFemale (VCO Female 3.1.3)". The IK box names the actor it works on, e.g. "IK Body Curve: Root.001 (Heatleech)". Models imported before 2.5.29 show their race instead (LarvaA, ParasiteA).
 
 ### IK Legs and Arms (pose by pulling)
 
@@ -438,7 +445,7 @@ Import Selected Model and the VCO import name the actor from what it is:
 - **A second import of the same kind** gets "Xenogrub 2" instead of ".001".
 - **Switch Rig to VCO:** the VCO body takes the actor's name, as before. When that name was only an import's generic "Root", it keeps "HumanFemale VCO" instead.
 - **Clips do not change.** Each renamed object remembers the name its import gave (Root, COM, VCOFemale), and Export OSF Clip writes that name, so a clip is byte for byte the same.
-- **Files from before** keep their names when opened. The Animate box on SF Model shows **Name from Race: Xenogrub** under the Target while the Target still has an import's generic name. One click renames it and its armature, and the Target follows. Imports older than the model stamp are recognised by their mesh names (LarvaA_Maggot:0).
+- **Files from before** keep their names when opened. SF Model shows **Name from Race: Xenogrub** under the Target while the Target still has an import's generic name. One click renames it and its armature, and the Target follows. Imports older than the model stamp are recognised by their mesh names (LarvaA_Maggot:0).
 
 #### Physics, helper and face bones in clips (2.5.34)
 
@@ -486,7 +493,7 @@ On a Xenogrub (any of the 16 LarvaA models) or the Heatleech, the same button re
 The body keeps its length. Pull the Head handle further than the body reaches and the head stops at the body's end, along the curve, like an arm that cannot reach. Push it in and the body bunches into the curve; no bone gets longer or shorter.
 
 **Curl the grub** (into a C, seen from above):
-1. Set the Target to the grub. On SF Model > Animate, click **Add IK Body Curve**. The grub is in Pose mode with Body picked.
+1. Set the Target to the grub. On SF Model, click **Add IK Body Curve**. The grub is in Pose mode with Body picked.
 2. Press 7 on the number pad for the top view.
 3. Click **SSF_IK_Head** (the orange handle at the head). Press G and move the mouse round to one side and back towards the tail; click to drop. The front half bends round.
 4. For a tighter curl, click **SSF_IK_Head_Mid**, press G and move it out the same way.

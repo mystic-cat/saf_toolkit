@@ -359,6 +359,29 @@ def check_sizes(tags, roles, stages):
     return out
 
 
+def check_id(scene_id, scene_name, stages):
+    """A scene whose Id or Name is for one growth stage and whose clips are another's: writing it would
+    put it over the other scene (the Xenogrub release of 12-18). stages: [[clip ref per role]]."""
+    clip = set()
+    for ref in (c for clips in stages for c in clips if c):
+        base = ref.replace("\\", "/").rsplit("/", 1)[-1].rsplit(".", 1)[0]
+        clip.add(clipsets.split_stage(clipsets.parse(base).set)[1])
+    clip.discard("")
+    out = []
+    if len(clip) > 1:
+        out.append(f"the clips are of different sizes: {', '.join(sorted(clip))}")
+    if len(clip) != 1:
+        return out
+    want = next(iter(clip))
+    for label, text in (("Id", scene_id), ("Name", scene_name)):
+        have = [w for w in re.split(r"[^a-z]+", text.lower()) if w in STAGES]
+        if have and want not in have:
+            out.append(f"the {label} says {have[0]} but the clips are the {want}'s")
+        elif not have and text.strip():
+            out.append(f"the clips are the {want}'s but the {label} does not say {want}")
+    return out
+
+
 # ---------------------------------------------------------------------------------------------
 # Cues
 # ---------------------------------------------------------------------------------------------

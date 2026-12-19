@@ -290,7 +290,7 @@ def main():
         addon.sets_bl.draw_naming(holder, bpy.context)
         shown = [e[1] for e in holder.log if e[0] == "label"]
         check("the Export box warns about 'seed_drain_ 1_x' (a space, and no part in a three-part set)",
-              any("seed_drain_ 1_x" in t and "whole-scene" in t for t in shown), shown)
+              "seed_drain_ 1_x" in " ".join(shown) and "whole-scene" in " ".join(shown), shown)
         check("... as a name note, not an error (2.5.39)",
               any(t.startswith("Name note: 'seed_drain_ 1_x'") for t in shown), shown)
         r = bpy.ops.scene_forge.save_export_set()

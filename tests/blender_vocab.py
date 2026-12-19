@@ -125,7 +125,7 @@ def main():
     check("a placed cue's hover text", v.cue("sif.implant")["use"] in tip, tip)
 
     # the checks, in the panel and in a written scene
-    sd.scene_id = "ffa.test.01"
+    sd.scene_id, sd.scene_name = "ffa.test.newborn.01", "Test newborn"
     sd.stages[0].clips[0].path = "OSF/FFA/clips/xenogrub_release_newborn_1_f_vco.gltf"
     sd.stages[0].clips[1].path = "OSF/FFA/clips/xenogrub_release_newborn_1_x.gltf"
     sd.stages[0].cue_source = 'KEEP'
@@ -133,13 +133,25 @@ def main():
     sd.roles[1].race_pick = 'XENOGRUB'
     ops.size_tags(role=1, stage="juvenile")
     text = "\n".join(str(e[1]) for e in draw(sb.SSF_PT_SceneData) if e[0] == "label")
-    check("the panel warns: only stops, and the wrong size", "Check before writing (2)" in text and "no start before it" in text, text[-400:])
+    check("the panel warns: only stops, and the wrong size", "Check Before Writing (2)" in text and "no start before it" in text, text[-400:])
     pack = os.path.join(tempfile.mkdtemp(), "OSF", "T", "t.osf.json")
     os.makedirs(os.path.dirname(pack))
     with open(pack, "w", encoding="utf-8") as fh:
         fh.write('{\n  "schema": 1,\n  "scenes": [\n    { "id": "a.b", "stages": [ { "clips": ["OSF/T/a.gltf"] } ] }\n  ]\n}\n')
     sd.pack_path = pack
+    check("a new Id: it says the scene is added", sb.replaces(sd) == ("Adds a new scene: ffa.test.newborn.01", False))
+    sd.scene_id = "a.b"
+    line, surprise = sb.replaces(sd)
+    check("another scene's Id: it says REPLACES, loudly", surprise and line.startswith("REPLACES a.b"), line)
+    sd.scene_id = "ffa.test.newborn.01"
     check("it is still written", 'FINISHED' in ops.scene_write())
+    os.utime(pack, (1, 1))
+    check("written again, it updates that scene", sb.replaces(sd) == ("Updates ffa.test.newborn.01", False), sb.replaces(sd))
+    sd.scene_id = "ffa.test.juvenile.01"
+    log = draw(sb.SSF_PT_SceneData)
+    check("the panel says the Id and the clips are of different sizes",
+          any("The Id says juvenile but the clips are the newborn's" in " ".join(str(e[1]) for e in log if e[0] == "label")
+              for _ in (0,)))
     note = bpy.data.texts[sb.PREVIEW_TEXT].as_string()
     check("and the report names both", "WARNING: cue sif.implant=0 is a stop" in note and "shut that size out" in note, note[:600])
 

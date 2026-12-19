@@ -1,4 +1,4 @@
-"""Blender 3.6 test of the layout: six sidebar tabs and the Scene Builder window.
+"""Blender 3.6 test of the layout: four sidebar tabs, and the Scene Builder, Poses and Attach windows.
 
 Two ways to run it (LOCALAPPDATA pointed at a scratch folder; folders.json is written there):
   headless: blender.exe -b --factory-startup --python tests/blender_layout.py
@@ -8,14 +8,15 @@ screenshots of both windows into <shots folder>, saves and reopens the .blend, t
 
 Checks:
 - headless:
-  - every panel sits on its tab: SF Model, SF Cues, SF Scene, SF Poses, SF Attach, SF Export;
-  - the Scene Builder is a Properties editor page on the Scene tab;
+  - every panel sits on its tab: SF Model, SF Cues, SF Scene, SF Export;
+  - the Scene Builder, Poses and Attach are Properties editor pages on the Scene tab;
   - SF Model keeps New Animation and the IK button;
   - Start, Loop and End are drawn side by side in a wide window and stacked in a narrow one;
   - Open Scene Builder refuses without a window.
 - window:
   - the button opens a second window holding one Properties editor on the Scene tab;
   - pressing it again opens no third;
+  - Poses and Attach each open their own window, showing only their page;
   - the builder window survives save and reopen.
 Prints one PASS/FAIL line per check and exits 1 on any failure.
 """
@@ -30,7 +31,7 @@ import bpy
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 results = []
-TABS = ("SF Model", "SF Cues", "SF Scene", "SF Poses", "SF Attach", "SF Export")
+TABS = ("SF Model", "SF Cues", "SF Scene", "SF Export")
 
 
 def check(name, ok, detail=""):
@@ -106,15 +107,27 @@ def headless(addon):
                 by_tab.setdefault(cls.bl_category, []).append(cls.__name__)
     order = list(dict.fromkeys(c.bl_category for c in addon.classes
                                if issubclass(c, bpy.types.Panel) and c.bl_space_type == 'VIEW_3D'))
-    check("six sidebar tabs, registered in his order", tuple(order) == TABS, order)
-    check("every sidebar panel is on one of the six tabs (no old Scene Forge tab)",
+    check("four sidebar tabs, registered in order", tuple(order) == TABS, order)
+    check("every sidebar panel is on one of the four tabs",
           set(by_tab) == set(TABS), by_tab)
-    check("the attach controls are on SF Attach only (no Pivot under Export Clip, no Bone Track under Game Poses)",
-          not hasattr(addon.ui, "SSF_PT_ExportContact") and not hasattr(addon.track_bl, "SSF_PT_Track")
-          and by_tab.get("SF Attach") == ["SSF_PT_Attach"], by_tab.get("SF Attach"))
+    pages = {"POSES": addon.ui.SSF_PT_Poses, "ATTACH": addon.ui.SSF_PT_Attach, "BUILDER": addon.scene_bl.SSF_PT_SceneData}
+
+    class Screen(dict):
+        areas = [SimpleNamespace(type='PROPERTIES')]
+    seen = {page: [k for k, c in pages.items() if c.poll(SimpleNamespace(screen=Screen(ssf_page=page)))]
+            for page in ("POSES", "ATTACH", "BUILDER")}
+    check("each window shows only its own page", all(v == [k] for k, v in seen.items()), seen)
+    check("an ordinary Properties editor shows the Scene Builder page only",
+          [k for k, c in pages.items() if c.poll(SimpleNamespace(screen=Screen()))] == ["BUILDER"])
+    ours = SimpleNamespace(screen=Screen(ssf_page="POSES"), scene=bpy.context.scene, engine='BLENDER_EEVEE')
+    plain = SimpleNamespace(screen=Screen(), scene=bpy.context.scene, engine='BLENDER_EEVEE')
+    units = bpy.types.SCENE_PT_unit
+    check("Blender's own Scene panels are hidden in those windows and nowhere else",
+          not units.poll(ours) and units.poll(plain))
     sd = addon.scene_bl.SSF_PT_SceneData
-    check("the Scene Builder is a Properties editor page on the Scene tab",
-          (sd.bl_space_type, sd.bl_region_type, sd.bl_context) == ('PROPERTIES', 'WINDOW', 'scene'))
+    check("the three pages are Properties editor pages on the Scene tab",
+          all((c.bl_space_type, c.bl_region_type, c.bl_context) == ('PROPERTIES', 'WINDOW', 'scene')
+              for c in pages.values()))
     for cls in (addon.ui.SSF_PT_Panel, addon.cues_bl.SSF_PT_Cues, addon.scene_bl.SSF_PT_SceneSummary,
                 addon.ui.SSF_PT_Poses, addon.ui.SSF_PT_Export, sd):
         check(f"{cls.__name__} is registered", hasattr(bpy.types, cls.__name__))
@@ -124,13 +137,16 @@ def headless(addon):
     check("SF Model: import, Switch Rig, New Animation and the IK button",
           {"scene_forge.import_model", "scene_forge.switch_rig_to_vco", "scene_forge.new_animation",
            "scene_forge.ik_add"} <= set(model["ops"]), model["ops"])
+    check("SF Model: Set Size, and the Poses and Attach buttons",
+          "scene_forge.set_actor_size" in model["ops"] and model["ops"].count("scene_forge.open_page") == 2)
     poses = draw(addon.ui.SSF_PT_Poses, ctx)
     check("SF Poses: Load Game Pose and its dropdown",
           {"scene_forge.load_game_pose", "scene_forge.game_pose_pick"} <= set(poses["ops"]), poses["ops"])
     export = draw(addon.ui.SSF_PT_Export, ctx)
     check("SF Export: Target, Export and Save/Export Set",
           "ssf_export_target" in export["props"] and
-          {"scene_forge.export_clip", "scene_forge.save_export_set"} <= set(export["ops"]), export["ops"])
+          {"scene_forge.export_clip", "scene_forge.save_export_set"} <= set(export["ops"])
+          and "scene_forge.set_actor_size" not in export["ops"], export["ops"])
     attach = draw(addon.ui.SSF_PT_Attach, ctx)
     wanted = ["scene_forge.add_markers", "scene_forge.track_link"]
     check("SF Attach: Add Markers, the Pivot switch and Target, Bone Track's fields and Link, Hands On's rigs",
@@ -143,7 +159,7 @@ def headless(addon):
     check("SF Export no longer draws the attach controls, only a line saying where Pivot is set",
           not {"scene_forge.add_markers", "scene_forge.track_link"} & set(export["ops"])
           and "ssf_contact_bone" not in export["props"]
-          and any("set on SF Attach" in t for t in export["labels"]), export["labels"])
+          and any("set in Attach" in t for t in export["labels"]), export["labels"])
     summary = draw(addon.scene_bl.SSF_PT_SceneSummary, ctx)
     check("SF Scene: Open Scene Builder, Preview and Write",
           {"scene_forge.open_scene_builder", "scene_forge.scene_preview", "scene_forge.scene_write"}
@@ -164,6 +180,10 @@ def headless(addon):
           any(t.startswith("1. Start") for t in wide["labels"]) and "scene_forge.pick_set" in wide["ops"])
     r = bpy.ops.scene_forge.open_scene_builder()
     check("Open Scene Builder refuses without a window", r == {'CANCELLED'})
+    addon.look.show_scene_panels()
+    check("turned off, Blender's own panels are back as they were",
+          "poll" not in units.__dict__ and units.is_registered and not addon.look._hidden)
+    addon.look.hide_scene_panels()
 
 
 def windowed(addon, shots):
@@ -209,6 +229,20 @@ def windowed(addon, shots):
                     print(f"NOTE builder window {b.width}x{b.height} px")
                     shot(b, "scene_builder_window.png")
                 shot(main, "main_window.png")
+                for page in ("POSES", "ATTACH"):
+                    with bpy.context.temp_override(window=main, screen=main.screen, area=view, region=region):
+                        r = bpy.ops.scene_forge.open_page(page=page)
+                    check(f"{page} opens in its own window", r == {'FINISHED'}
+                          and len(addon.look.page_windows(wm, page, main)) == 1)
+                return 1.5
+            if s == 2:
+                main = wm.windows[0]
+                for page in ("POSES", "ATTACH"):
+                    w = addon.look.page_windows(wm, page, main)[0]
+                    check(f"{page}: on the Scene tab", w.screen.areas[0].spaces.active.context == 'SCENE')
+                    shot(w, page.lower() + "_window.png")
+                check("the Scene Builder is still the one builder window",
+                      len(addon.scene_bl.builder_windows(wm, main)) == 1 and len(wm.windows) == 4, len(wm.windows))
                 bpy.ops.wm.save_as_mainfile(filepath=blend)
                 bpy.ops.wm.open_mainfile(filepath=blend)
                 return None      # load_post carries on
@@ -225,6 +259,8 @@ def windowed(addon, shots):
                 wm = bpy.context.window_manager
                 check("the builder window comes back with the .blend",
                       len(addon.scene_bl.builder_windows(wm, wm.windows[0])) == 1, len(wm.windows))
+                check("so do Poses and Attach, each still its own page",
+                      all(len(addon.look.page_windows(wm, p, wm.windows[0])) == 1 for p in ("POSES", "ATTACH")))
             except Exception:
                 traceback.print_exc()
                 results.append(False)

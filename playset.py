@@ -15,6 +15,7 @@ import bpy
 
 from . import clipsets
 from . import ikrig
+from . import look
 from . import sets_bl
 from . import track_bl
 
@@ -329,18 +330,18 @@ class SSF_OT_PlayStop(bpy.types.Operator):
 
 
 def draw_play(layout, context):
-    box = layout.box()
+    body = look.section(layout, "Watch the Set", 'PLAY')
     if playing():
-        box.label(text=now_text(), icon='PLAY')
-        box.operator("scene_forge.play_stop", icon='SNAP_FACE')
+        body.label(text=now_text(), icon='PLAY')
+        look.button(body, "scene_forge.play_stop", icon='SNAP_FACE', main=True)
         for line in _state["lines"]:
-            box.label(text=line, icon='INFO')
+            look.note(body, context, line, 'INFO')
         return
-    row = box.row(align=True)
+    row = look.buttons(body)
     row.operator("scene_forge.play_set", icon='PLAY')
     row.prop(context.scene, "ssf_play_loops", text="Loops")
     for line in _last:
-        box.label(text=line, icon='INFO')
+        look.note(body, context, line, 'INFO')
 
 
 classes = (SSF_OT_PlaySet, SSF_OT_PlayStop)

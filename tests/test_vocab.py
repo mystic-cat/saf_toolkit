@@ -137,5 +137,26 @@ class CueTests(Base):
         self.assertIn("not a cue SIF knows", self.check("sif.strip")[0])
 
 
+class IdTests(Base):
+    def clips(self, *stages):
+        return [[f"OSF/FFA/clips/xenogrub_release_{s}1_{who}.gltf" for who in ("f_vco", "x")] for s in stages]
+
+    def test_matching(self):
+        self.assertEqual(vocab.check_id("ffa.xenogrub.release.juvenile.01", "Xenogrub Release Juvenile 1",
+                                        self.clips("juvenile_")), [])
+        self.assertEqual(vocab.check_id("ffa.xenogrub.nurse.01", "Xenogrub nurse", self.clips("")), [])
+
+    def test_the_slip_of_12_18(self):
+        out = vocab.check_id("ffa.xenogrub.release.newborn.01", "Xenogrub Release Newborn 1", self.clips("juvenile_"))
+        self.assertEqual(out, ["the Id says newborn but the clips are the juvenile's",
+                               "the Name says newborn but the clips are the juvenile's"])
+
+    def test_id_without_a_size(self):
+        self.assertIn("does not say newborn", vocab.check_id("ffa.xenogrub.release.01", "", self.clips("newborn_"))[0])
+
+    def test_mixed(self):
+        self.assertIn("different sizes", vocab.check_id("a", "b", self.clips("newborn_", "juvenile_"))[0])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,4 +1,4 @@
-"""Save Pose and the pose list (SF Poses): poses saved outside the .blend, for every file, and
+"""Save Pose and the pose list (the Poses window): poses saved outside the .blend, for every file, and
 game poses (PoseCapture) put on the current frame the same way, with IK Legs and Arms on or off.
 poselib does the file work; ikrig places the handles when the IK is on."""
 import os
@@ -11,6 +11,7 @@ from . import gamepose
 from . import gamepose_bl
 from . import bodyrig
 from . import ikrig
+from . import look
 from . import poselib
 from . import utils
 
@@ -234,49 +235,47 @@ class SSF_OT_GamePoseApply(bpy.types.Operator):
         return {'FINISHED'}
 
 
-def draw_library(layout, context):
-    """The pose list, its options and the game poses, for the SF Poses tab."""
+def draw_library(left, right, context):
+    """The saved poses (left) and the game poses (right), for the Poses window."""
     scene = context.scene
     top, armature = gamepose_bl.target_actor(context)
-    box = layout.box()
-    row = box.row(align=True)
-    row.label(text="Pose Library", icon='ASSET_MANAGER')
-    row.operator("scene_forge.pick_path", text="", icon='FILE_FOLDER').kind = 'library'
+    box = look.section(left, "Pose Library", 'ASSET_MANAGER')
     if armature is None:
-        box.label(text="Pick an actor with a rig as the Target", icon='INFO')
+        look.note(box, context, "Pick an actor with a rig as the Target", 'INFO')
         return
     kind, label = rig_kind(top, armature)
-    box.operator("scene_forge.pose_save", text="Save Pose...", icon='ADD')
-    row = box.row(align=True)
-    row.prop(scene, "ssf_pose_key")
-    row.prop(scene, "ssf_pose_selected")
+    row = look.buttons(box, main=True)
+    row.operator("scene_forge.pose_save", text="Save Pose...", icon='ADD')
+    row.operator("scene_forge.pick_path", text="Library Folder...", icon='FILE_FOLDER').kind = 'library'
+    col = box.column()
+    col.prop(scene, "ssf_pose_key")
+    col.prop(scene, "ssf_pose_selected")
     folder = library_folder()
     poses = poselib.list_poses(folder, kind)
-    box.label(text=f"Saved poses for {label} ({len(poses)}): click one to put it on frame {scene.frame_current}")
+    box = look.group(box, f"Saved poses for {label} ({len(poses)})", 'POSE_HLT')
+    look.note(box, context, f"Click one to put it on frame {scene.frame_current}")
     if len(poses) > 8:
         box.prop(scene, "ssf_pose_filter", text="", icon='VIEWZOOM')
     words = scene.ssf_pose_filter.lower().split()
     shown = [(p, h) for p, h in poses if all(w in h["name"].lower() for w in words)]
-    col = box.column(align=True)
     for path, head in shown[:MAX_ROWS]:
-        row = col.row(align=True)
+        row = look.buttons(box)
         row.operator("scene_forge.pose_apply", text=head["name"], icon='POSE_HLT').path = path
-        row.operator("scene_forge.pose_delete", text="", icon='X').path = path
+        row.operator("scene_forge.pose_delete", text="", icon='X', emboss=False).path = path
     if len(shown) > MAX_ROWS:
-        box.label(text=f"{len(shown) - MAX_ROWS} more: type in the search box to narrow the list")
+        look.note(box, context, f"{len(shown) - MAX_ROWS} more: type in the search box to narrow the list")
     if not poses:
-        box.label(text="None yet: pose the body, then Save Pose", icon='INFO')
+        look.note(box, context, "None yet: pose the body, then Save Pose", 'INFO')
 
-    gbox = layout.box()
-    gbox.label(text="Game Poses: click one to put it on this frame", icon='POSE_HLT')
+    box = look.section(right, "Game Poses", 'POSE_HLT')
+    look.note(box, context, "Click one to put it on this frame")
     caps = folders.list_captures(folders.folder_for("poses"))
-    gcol = gbox.column(align=True)
     for path, kind_c, _mtime in caps[:MAX_ROWS]:
         name = os.path.splitext(os.path.basename(path))[0]
         text = name + (" (take, first frame)" if kind_c == "take" else "")
-        gcol.operator("scene_forge.game_pose_apply", text=text, icon='ANIM' if kind_c == "take" else 'POSE_HLT').path = path
+        look.button(box, "scene_forge.game_pose_apply", text, 'ANIM' if kind_c == "take" else 'POSE_HLT').path = path
     if not caps:
-        gbox.label(text="No captures in the game pose folder", icon='INFO')
+        look.note(box, context, "No captures in the game pose folder", 'INFO')
 
 
 def register_props():

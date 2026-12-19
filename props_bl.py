@@ -25,6 +25,7 @@ import re
 import bpy
 from mathutils import Matrix, Vector
 
+from . import look
 from . import utils
 
 PROP_KEY = "ssf_prop"            # on the root: the model's archive path
@@ -598,7 +599,7 @@ def scene_props(scene, roles):
             notes.append(f"prop '{pid}': no single role has {utils.actor_label(_top(rig))}'s race; it goes on the first role")
         form = str(root.get(FORM_KEY, "")).strip()
         if not form:
-            problems.append(f"prop '{pid}' has no Form: type its item's form on SF Attach > 5. Props "
+            problems.append(f"prop '{pid}' has no Form: type its item's form in Attach > 5. Props "
                             f"(Plugin.esm|0xHEX; the pump's is {PRESETS['PUMP'][4]})")
             continue
         if not FORM_RE.match(form):
@@ -739,26 +740,37 @@ class SSF_OT_CopyPropOSF(bpy.types.Operator):
         return {'FINISHED'}
 
 
-def draw_props(box, context):
+def draw_import(box, context):
+    """Bring a prop in (SF Model)."""
     s = context.scene
-    box.prop(s, "ssf_prop_preset", text="Model")
+    col = look.fields(box)
+    col.prop(s, "ssf_prop_preset", text="Model")
     if s.ssf_prop_preset == 'PATH':
-        box.prop(s, "ssf_prop_path", text="Path")
-        box.prop(s, "ssf_prop_path_reference", text="Reference only (never carried)")
-    box.operator("scene_forge.import_prop", icon='IMPORT')
+        col.prop(s, "ssf_prop_path", text="Path")
+        col.prop(s, "ssf_prop_path_reference", text="Reference only (never carried)")
+    look.button(box, "scene_forge.import_prop", icon='IMPORT')
+
+
+def draw_props(box, context):
+    """Props on bones, in their section of Attach."""
+    s = context.scene
     props = props_in(s)
     if not props:
+        look.note(box, context, "No props in this file. Bring one in on SF Model.", 'INFO')
         return
-    col = box.column(align=True)
+    sub = look.group(box, "Put a Prop on a Bone", 'LINKED')
+    col = look.fields(sub)
     col.prop(s, "ssf_prop_pick", text="Prop")
     col.prop(s, "ssf_prop_rig", text="Rig")
     if s.ssf_prop_rig is not None and s.ssf_prop_rig.type == 'ARMATURE':
         col.prop_search(s, "ssf_prop_bone", s.ssf_prop_rig.pose, "bones", text="Bone")
         col.prop_search(s, "ssf_prop_bone2", s.ssf_prop_rig.pose, "bones", text="And Bone (halfway)")
     col.prop(s, "ssf_prop_snap", text="On the bone (else keeps where it is)")
-    col.operator("scene_forge.attach_prop", icon='LINKED')
+    look.button(sub, "scene_forge.attach_prop", icon='LINKED')
+    box = look.group(box, f"Props in This File ({len(props)})", 'OBJECT_DATA')
     for root in props:
-        row = box.row(align=True)
+        one = box.box().column()
+        row = one.row()
         rig, bone = carrier(root)
         if root.get(ROLE_KEY) == 'REFERENCE':
             row.label(text=f"{root.name}: reference, never exported", icon='MESH_CUBE')
@@ -768,6 +780,7 @@ def draw_props(box, context):
             row.operator("scene_forge.select_prop", text="", icon='RESTRICT_SELECT_OFF').prop_name = root.name
             continue
         row.label(text=f"{root.name} on {utils.actor_label(_top(rig))} / {bone}", icon='LINKED')
+        row = row.row(align=True)
         row.operator("scene_forge.select_prop", text="", icon='RESTRICT_SELECT_OFF').prop_name = root.name
         row.operator("scene_forge.copy_prop_osf", text="", icon='COPYDOWN').prop_name = root.name
         row.operator("scene_forge.detach_prop", text="", icon='X').prop_name = root.name
@@ -778,11 +791,10 @@ def draw_props(box, context):
                 e = resolve(d, p)
                 own = p in d
                 words.append(f"{PART_LABEL[p]}: {e.get('bone') if e else '-'}" + ("" if own else " (as before)"))
-            box.label(text="    " + "   ".join(words))
-        box.prop(root, f'["{FORM_KEY}"]', text="    Form")
+            one.label(text="   ".join(words))
+        look.fields(one).prop(root, f'["{FORM_KEY}"]', text="Form")
         pos, rot, scale = offset_of(root)
-        sub = box.row()
-        sub.label(text=f"    offset {pos} m, rot {rot} deg" + (f", scale {scale}" if abs(scale - 1) > 1e-4 else ""))
+        look.note(one, context, f"offset {pos} m, rot {rot} deg" + (f", scale {scale}" if abs(scale - 1) > 1e-4 else ""))
     box.prop(s, "ssf_prop_ref_wire", text="References as wire")
 
 
