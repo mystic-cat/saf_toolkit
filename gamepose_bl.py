@@ -105,6 +105,16 @@ def solve(context, top, armature, cap, frame=None, unit_mode='AUTO', travel=Fals
                                               first, pose_frame)
     wanted = {b: targets[c] for b, c in matched.items()}
     basis = gamepose.pose_basis(wanted, rest, parent_of, order)
+    if cap.get("plugin") == "af_to_capture":
+        # skeleton.rig's joints are not the body's (shoulder 1.4 cm, wrist 0.9 cm further out): keep the
+        # rig's own places below COM, or the IK keeps the difference and the elbow slides as it bends.
+        for bone in basis:
+            up = parent_of.get(bone)
+            while up and up != "COM":
+                up = parent_of.get(up)
+            if up:
+                for i in range(3):
+                    basis[bone][i][3] = 0.0
     return basis, matched, unit
 
 
