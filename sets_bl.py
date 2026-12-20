@@ -526,12 +526,39 @@ class SSF_OT_ShowPart(bpy.types.Operator):
         return {'FINISHED'}
 
 
+def draw_set(col, scene):
+    """Set and Number, the same fields on SF Model and SF Export (2.5.71): what is typed or taken
+    from the animation on one tab shows on the other."""
+    row = col.row(align=True)
+    row.prop(scene, "ssf_set_name", text="Set")
+    row.operator("scene_forge.fill_set_from_animation", text="", icon='ACTION')
+    row = col.row(align=True)
+    row.prop(scene, "ssf_set_number", text="Number")
+    row.operator("scene_forge.next_set_number", text="", icon='ADD')
+
+
+def other_set_shown(scene):
+    """'<set>_<n>' when the Target's animation is of another set than the Set fields name, else ''."""
+    if not scene.ssf_set_name.strip():
+        return ""
+    top = scene.objects.get(scene.ssf_export_target or "")
+    act = _action(utils.find_armature_in_hierarchy(top)) if top else None
+    p = clipsets.parse(act.name) if act is not None else None
+    if p is None or not p.set or (p.set, p.number) == current_set(scene)[:2]:
+        return ""
+    return f"{p.set}_{p.number}"
+
+
 def draw_parts(layout, context):
     """Start / Loop / End buttons: every actor at once (SF Model > Animate)."""
     scene = context.scene
     key, number, _p = current_set(scene)
-    if key:
+    draw_set(look.fields(layout), scene)
+    if key and not scene.ssf_set_name.strip():
         layout.label(text=f"Set: {key}_{number}")
+    other = other_set_shown(scene)
+    if other:
+        look.note(layout, context, f"On screen: {other}. The button beside Set switches to it", 'INFO', grey=False)
     stages = shown_stages(scene)
     if stages:
         grid = layout.grid_flow(row_major=True, columns=5, even_columns=True, align=True)
@@ -732,12 +759,7 @@ def draw_naming(layout, context):
         look.fields(layout).prop(scene, "ssf_export_filename", text="File Name")
         return
     col = look.fields(layout)
-    row = col.row(align=True)
-    row.prop(scene, "ssf_set_name", text="Set")
-    row.operator("scene_forge.fill_set_from_animation", text="", icon='ACTION')
-    row = col.row(align=True)
-    row.prop(scene, "ssf_set_number", text="Number")
-    row.operator("scene_forge.next_set_number", text="", icon='ADD')
+    draw_set(col, scene)
     col.row().prop(scene, "ssf_set_part", expand=True)
     col.prop(scene, "ssf_actor_auto", text="Actor from rig")
     if not scene.ssf_actor_auto:

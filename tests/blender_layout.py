@@ -271,20 +271,21 @@ def windowed(addon, shots):
     bpy.app.timers.register(step, first_interval=2.0)
 
 
-try:
-    addon = load_addon()
-    addon.register()
-    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    if bpy.app.background:
-        scratch = os.environ.get("LOCALAPPDATA", "")
-        if "Temp" not in scratch and "tmp" not in scratch.lower():
-            print("SKIP: LOCALAPPDATA must point at a scratch folder (folders.json is written there)")
+if __name__ == "__main__":   # blender_setfield.py imports the helpers
+    try:
+        addon = load_addon()
+        addon.register()
+        argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+        if bpy.app.background:
+            scratch = os.environ.get("LOCALAPPDATA", "")
+            if "Temp" not in scratch and "tmp" not in scratch.lower():
+                print("SKIP: LOCALAPPDATA must point at a scratch folder (folders.json is written there)")
+                finish()
+            headless(addon)
             finish()
-        headless(addon)
+        else:
+            windowed(addon, argv[0] if argv else os.path.join(tempfile.gettempdir(), "ssf_layout_shots"))
+    except Exception:
+        traceback.print_exc()
+        results.append(False)
         finish()
-    else:
-        windowed(addon, argv[0] if argv else os.path.join(tempfile.gettempdir(), "ssf_layout_shots"))
-except Exception:
-    traceback.print_exc()
-    results.append(False)
-    finish()
