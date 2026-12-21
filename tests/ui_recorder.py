@@ -15,6 +15,9 @@ class Recorder:
     def prop(self, data, name, **kw):
         self.log.append(("prop", name, kw.get("text")))
 
+    def prop_enum(self, data, name, value, **kw):
+        self.log.append(("prop", name, kw.get("text") or value))
+
     def label(self, text="", **_kw):
         self.log.append(("label", text))
 

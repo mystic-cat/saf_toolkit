@@ -356,6 +356,7 @@ PART_NAMES = {"start": "Start", "loop": "Loop", "end": "End"}
 PART_ENUM = {"start": 'START', "loop": 'LOOP', "end": 'END'}
 
 
+TRIMMED = []   # [(animation, keys)] the last show_part took off the hidden IK helpers (2.5.72)
 CARRIED = []   # what the last show_part said about a part starting where the one before ended
 
 
@@ -421,6 +422,13 @@ def show_part(context, part):
         # on save: every animation of the set gets its shield (fake user).
         act.use_fake_user = True
     from . import gamepose_bl
+    from . import ikrig
+    TRIMMED.clear()
+    for _top, _rig, act, p, _actor, _vco in plan:
+        if p == part:
+            n = ikrig.trim_helpers(act)    # 2.5.72: hidden helper keys never stretch the part
+            if n:
+                TRIMMED.append((act.name, n))
     carry_pose(scene, key, number, part, [x for x in plan if x[3] == part])
     for top, rig, act, p, _actor, _vco in plan:
         if p != part:
@@ -519,6 +527,8 @@ class SSF_OT_ShowPart(bpy.types.Operator):
         text += f"; frames {frames[0]} to {frames[1]}"
         if CARRIED:
             text += "; " + CARRIED[0]
+        for act_name, n in TRIMMED:
+            text += f"; removed {n} hidden IK helper key(s) past the keys you can see in {act_name}"
         if missing:
             text += f". No {name} for " + ", ".join(utils.actor_label(context.scene.objects[t]) for t in missing) + \
                 " (left as it was)"
@@ -547,6 +557,29 @@ def other_set_shown(scene):
     if p is None or not p.set or (p.set, p.number) == current_set(scene)[:2]:
         return ""
     return f"{p.set}_{p.number}"
+
+
+def draw_part_choice(col, context):
+    """SF Export's Part (2.5.72): Start, Loop and End switch every actor like SF Model's buttons
+    (his ask 12-21: export the three parts one after another without leaving SF Export). Whole
+    is only the name's part. With stages, the Part field as before."""
+    scene = context.scene
+    if shown_stages(scene):
+        col.row().prop(scene, "ssf_set_part", expand=True)
+        return
+    row = col.row(align=True)
+    for part in ("start", "loop", "end"):
+        row.operator("scene_forge.show_part", text=PART_NAMES[part],
+                     depress=(scene.ssf_set_part == PART_ENUM[part])).part = part
+    row.prop_enum(scene, "ssf_set_part", 'WHOLE')
+    other = other_set_shown(scene)
+    now = shown_part(scene)
+    if other:
+        look.note(col, context, f"On screen: {other}. Click a part to switch to this set, or the "
+                                "button beside Set to take the one on screen", 'ERROR')
+    elif now and scene.ssf_set_part != 'WHOLE' and PART_ENUM.get(now) != scene.ssf_set_part:
+        look.note(col, context, f"On screen: the {PART_NAMES[now]}. Click {PART_NAMES[now]} or the part "
+                                "you want to write", 'ERROR')
 
 
 def draw_parts(layout, context):
@@ -760,7 +793,7 @@ def draw_naming(layout, context):
         return
     col = look.fields(layout)
     draw_set(col, scene)
-    col.row().prop(scene, "ssf_set_part", expand=True)
+    draw_part_choice(col, context)
     col.prop(scene, "ssf_actor_auto", text="Actor from rig")
     if not scene.ssf_actor_auto:
         col.prop(scene, "ssf_actor_token", text="Actor")

@@ -356,6 +356,7 @@ def write_clip(context, top_root, export_dir, stem):
         raise ClipNotReady(f"{top_root.name} is not evenly scaled; use Set Size.")
     export_path = os.path.join(export_dir, f"{stem}.gltf")
     armature = utils.find_armature_in_hierarchy(top_root)
+    trimmed = ikrig.trim_helpers(_action_of(armature))   # 2.5.72: the clip is as long as the keys he sees
     from . import track_bl
     if track_bl.sync(context.scene):   # 2.5.47: links on only in their own animation
         context.view_layer.update()
@@ -396,7 +397,13 @@ def write_clip(context, top_root, export_dir, stem):
                 os.replace(kept, export_path)
         if settle_error is not None and done:   # else the clip's own error is the one he sees
             raise settle_error
+    if trimmed:
+        note += f" (removed {trimmed} hidden IK helper key(s) past the keys you can see)"
     return export_path, note + baked.note
+
+
+def _action_of(armature):
+    return armature.animation_data.action if armature is not None and armature.animation_data else None
 
 
 SET_HELD = {}   # 2.5.58: actor top name -> physics bones every part of the set being written keeps

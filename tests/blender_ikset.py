@@ -402,12 +402,13 @@ def main():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-try:
-    main()
-except Exception:
-    traceback.print_exc()
-    results.append(False)
-passed = sum(results)
-print(f"IKSET {'PASS' if results and all(results) else 'FAIL'}: {passed} passed, {len(results) - passed} failed")
-sys.stdout.flush()
-os._exit(0 if results and all(results) else 1)
+if __name__ == "__main__":   # blender_helperkeys.py imports the set-up
+    try:
+        main()
+    except Exception:
+        traceback.print_exc()
+        results.append(False)
+    passed = sum(results)
+    print(f"IKSET {'PASS' if results and all(results) else 'FAIL'}: {passed} passed, {len(results) - passed} failed")
+    sys.stdout.flush()
+    os._exit(0 if results and all(results) else 1)

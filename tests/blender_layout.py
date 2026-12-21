@@ -82,6 +82,9 @@ class Log:
     def prop(self, _data, name, **_kw):
         self.log["props"].append(name)
 
+    def prop_enum(self, _data, name, *_a, **_kw):
+        self.log["props"].append(name)
+
     def prop_search(self, _data, name, *_a, **_kw):
         self.log["props"].append(name)
 

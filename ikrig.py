@@ -153,6 +153,65 @@ def is_control(name):
     return name.startswith(CONTROL_PREFIX)
 
 
+HELPER_PARTS = ("chain_", "on_", "at_", "curve_", "hook_")
+
+
+def is_helper(name):
+    """A hidden helper the IK keys for itself (chain, rider, anchor, ...), never a handle he moves."""
+    return is_control(name) and name[len(CONTROL_PREFIX):].startswith(HELPER_PARTS)
+
+
+def _curve_bone(fc):
+    path = fc.data_path
+    return path.split('"')[1] if path.startswith('pose.bones["') else ""
+
+
+def seen_range(action):
+    """(first, last) of the keys he can see: every curve but the hidden helpers' (2.5.72). His
+    belly_hold_crouch Start (12-21) ended at 30, but helper keys at 60 made the part 60 long; the
+    Dope Sheet hides them. A range he set by hand (Manual Frame Range) is his. None: no such keys."""
+    if action is None:
+        return None
+    if action.use_frame_range:
+        return action.frame_start, action.frame_end
+    xs = [k.co.x for fc in action.fcurves if not is_helper(_curve_bone(fc)) for k in fc.keyframe_points]
+    return (min(xs), max(xs)) if xs else None
+
+
+def trim_helpers(action):
+    """Take the hidden helpers' keys outside the seen range out of the animation, the frames inside
+    kept exactly: where a removed key shaped the curve, every frame from the last kept key to the
+    edge is keyed with what it showed. Returns how many keys were removed."""
+    seen = seen_range(action)
+    if seen is None or action.use_frame_range:
+        return 0
+    a, b = int(round(seen[0])), int(round(seen[1]))
+    removed = 0
+    for fc in action.fcurves:
+        if not is_helper(_curve_bone(fc)):
+            continue
+        outside = [k for k in fc.keyframe_points if k.co.x < a - 1e-3 or k.co.x > b + 1e-3]
+        if not outside:
+            continue
+        inside = [k.co.x for k in fc.keyframe_points if a - 1e-3 <= k.co.x <= b + 1e-3]
+        fill = []
+        if any(k.co.x > b for k in outside):
+            last = int(math.floor(max(inside))) if inside else a - 1
+            fill += [(f, fc.evaluate(f)) for f in range(last + 1, b + 1)]
+        if any(k.co.x < a for k in outside):
+            first = int(math.ceil(min(inside))) if inside else b + 1
+            fill += [(f, fc.evaluate(f)) for f in range(a, first)]
+        fill = sorted(dict(fill).items())
+        for k in sorted(outside, key=lambda k: -k.co.x):
+            fc.keyframe_points.remove(k, fast=True)
+            removed += 1
+        for f, v in fill:
+            k = fc.keyframe_points.insert(f, v, options={'FAST'})
+            k.interpolation = 'LINEAR'
+        fc.update()
+    return removed
+
+
 def has_controls(armature):
     return armature is not None and armature.type == 'ARMATURE' and any(
         is_control(b.name) for b in armature.data.bones)
