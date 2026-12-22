@@ -1,7 +1,7 @@
 bl_info = {
     "name": "Stellar Scene Forge",
     "author": "Mystic_Cat",
-    "version": (2, 5, 72),
+    "version": (2, 5, 73),
     "blender": (3, 6, 0),
     "location": "View3D > Sidebar > Scene Forge",
     "description": "Author Starfield animations for OSF Animation: race rigs and VCO bodies, OSF-ready glTF clips.",
@@ -17,7 +17,7 @@ from bpy.app.handlers import persistent
 # Load (or, after a reinstall in the same Blender session, reload) every part in
 # dependency order. Without the reload Blender keeps the previous version's parts in
 # memory and a reinstall fails until Blender is restarted.
-_PARTS = ("look", "folders", "clipfix", "contact", "markers", "rigswitch", "ba2", "rigbuild", "gamepose", "takeloop", "vco", "utils", "cues", "clipsets", "vocab", "cues_bl", "scenepack", "clipcat", "scene_bl", "vco_import", "ikrig", "bodyrig", "ik_bl", "sets_bl", "sizesets_bl", "playset", "gamepose_bl", "poselib", "poselib_bl", "sequence_bl", "track_bl", "props_bl", "copyanim_bl", "operators", "ui")
+_PARTS = ("look", "folders", "clipfix", "contact", "markers", "rigswitch", "ba2", "rigbuild", "gamepose", "takeloop", "vco", "utils", "cues", "clipsets", "vocab", "cues_bl", "scenepack", "clipcat", "scene_bl", "packbrowse", "browse_bl", "vco_import", "ikrig", "bodyrig", "ik_bl", "sets_bl", "sizesets_bl", "playset", "gamepose_bl", "poselib", "poselib_bl", "sequence_bl", "track_bl", "props_bl", "copyanim_bl", "operators", "ui")
 for _part in _PARTS:
     _full = f"{__name__}.{_part}"
     if _full in sys.modules:
@@ -42,6 +42,8 @@ from . import vocab  # noqa: E402,F401
 from . import cues_bl  # noqa: E402
 from . import scenepack  # noqa: E402
 from . import scene_bl  # noqa: E402
+from . import packbrowse  # noqa: E402,F401
+from . import browse_bl  # noqa: E402
 from . import markers  # noqa: E402
 from . import vco_import  # noqa: E402
 from . import ikrig  # noqa: E402,F401
@@ -104,6 +106,14 @@ class SSF_AddonPreferences(bpy.types.AddonPreferences):
         name="Pose library (saved poses)", subtype='DIR_PATH', default="",
         description="Where Save Pose keeps poses; every .blend file lists them (blank: the work folder's Poses, if it exists)",
         update=folders.prefs_updater("library", "library_folder"))
+    browse_folder: bpy.props.StringProperty(
+        name="Pack Browser", subtype='DIR_PATH', default="",
+        description="The folder of installed packs the Pack Browser last read",
+        update=folders.prefs_updater("packs", "browse_folder"))
+    patches_folder: bpy.props.StringProperty(
+        name="FF patches", subtype='DIR_PATH', default="",
+        description="Where the Pack Browser keeps its patches (blank: Documents\\Scene Forge Patches)",
+        update=folders.prefs_updater("patches", "patches_folder"))
 
     def draw(self, context):
         layout = self.layout
@@ -133,12 +143,12 @@ classes = (
     operators.SSF_OT_PickPath,
     operators.SSF_OT_ExportClip,
     operators.SSF_OT_OpenExportFolder,
-) + look.classes + markers.classes + track_bl.classes + props_bl.classes + copyanim_bl.classes + ik_bl.classes + poselib_bl.classes + sequence_bl.classes + sets_bl.classes + sizesets_bl.classes + playset.classes + cues_bl.classes + scene_bl.classes
+) + look.classes + markers.classes + track_bl.classes + props_bl.classes + copyanim_bl.classes + ik_bl.classes + poselib_bl.classes + sequence_bl.classes + sets_bl.classes + sizesets_bl.classes + playset.classes + cues_bl.classes + scene_bl.classes + browse_bl.classes
 # The 3D view sidebar's tabs, in this order (Blender lists tabs in the order their first panel
 # is registered): SF Model, SF Cues, SF Scene, SF Export. The Scene Builder, Poses and Attach are
 # Properties editor pages (Scene tab), each opened in its own window (look.py).
 PANELS = (ui.SSF_PT_Panel, cues_bl.SSF_PT_Cues, scene_bl.SSF_PT_SceneSummary, ui.SSF_PT_Export,
-          ui.SSF_PT_Poses, ui.SSF_PT_Attach, scene_bl.SSF_PT_SceneData)
+          ui.SSF_PT_Poses, ui.SSF_PT_Attach, scene_bl.SSF_PT_SceneData, browse_bl.SSF_PT_PackBrowser)
 classes = tuple(c for c in classes if not issubclass(c, bpy.types.Panel)) + PANELS
 
 # Text settings SAF Toolkit stored on each scene, and where they now live.
@@ -353,6 +363,7 @@ def register():
 
     cues_bl.register_props()
     scene_bl.register_props()
+    browse_bl.register_props()
     gamepose_bl.register_props()
     sets_bl.register_props()
     playset.register_props()
@@ -384,6 +395,7 @@ def unregister():
     look.show_scene_panels()
 
     cues_bl.unregister_props()
+    browse_bl.unregister_props()
     scene_bl.unregister_props()
     gamepose_bl.unregister_props()
     playset.unregister_props()

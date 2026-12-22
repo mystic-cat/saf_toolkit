@@ -595,6 +595,17 @@ To check clips already on disk (a pack folder, or single files): `python tools/c
 
 ---
 
+### Pack Browser: packs by other authors (2.5.73)
+
+**SF Scene > Open Pack Browser** reads a folder of installed OSF packs and makes FF versions of their scenes. The packs are only read, never changed.
+
+1. Pick the **Folder** (the game's `Data\OSF`, one mod, or the mod manager's mods folder) and click **Read Packs**. Pick a **Pack**; **Find** searches ids, names, tags and furniture. Every scene is **Ready** (FF and SIF can use it as it is), **Needs a patch**, or **Can't play yet**, and the picked scene says why.
+2. Tick scenes (none ticked: the picked one), set the **FF Word**, the race for roles the pack gives none, and how each stage plays, then **Make FF Version**. Sex per role is worked out from the pack; stages tagged for another cast are left out and reported.
+3. On a patched scene: click a role to change its race or sex, add tags from the same lists as the Scene Builder, and per stage set how it plays, leave it out, or add, change and remove cues (part of the clip, frame, start, end or leaving; every loop).
+4. Every change is saved at once in **Patches In** (blank: `Documents\Scene Forge Patches`): a folder this window reopens, and `<pack> FF patch.zip`. Install the zip beside the original, which is still needed: the patch holds scene lists only, no animations. If the author updates the pack, scenes that changed are marked; **Start Over** makes that one again.
+
+The new scenes have their own ids (`ffp.` + the original's), because OSF keeps only the first scene with an id. A patch that would lose any field of the original is refused. The Scene Builder now refuses scenes that use role templates or clip settings, which it would have dropped on writing.
+
 ## Folder structure
 
 * `templates/`: base `.gltf` models, organised `Race/Variant/model.gltf` (e.g. `templates/Human/Female/SFF Body.gltf`).

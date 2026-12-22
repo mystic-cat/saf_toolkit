@@ -635,12 +635,27 @@ class SSF_OT_SceneLoad(bpy.types.Operator):
             self.report({'ERROR'}, f"{found['id']} uses parts (nodes) in a way this panel does not edit; "
                                    "it edits stage lists and Start, Loop, End scenes. Nothing loaded")
             return {'CANCELLED'}
+        if not editable(found):
+            self.report({'ERROR'}, f"{found['id']} uses role templates or clip settings this panel would lose; "
+                                   "open it in the Pack Browser instead. Nothing loaded")
+            return {'CANCELLED'}
         fill_scene(sd, found, path)
         load_chest_ticks(sd, path, found.get("id", ""))
         folders.add_recent_pack(path)
         pack_clips(sd)   # reads each clip's race and length once, so the panel can show them
         self.report({'INFO'}, f"Loaded {found['id']} from {os.path.basename(path)}")
         return {'FINISHED'}
+
+
+def editable(scene):
+    """False for a scene the panel would lose something of when writing it back (2.5.73): roles taken from
+    the file's templates or cast, or clips given with settings but no "path"."""
+    roles = scene.get("roles") or []
+    if any(not isinstance(r, dict) or "id" in r for r in roles):
+        return False
+    stages = list(scene.get("stages") or []) + [s for n in scene.get("nodes") or [] for s in n.get("stages") or []]
+    lists = [(s.get("clips") or []) if isinstance(s, dict) else s for s in stages]
+    return all(len(clips) <= len(roles) and all(isinstance(c, str) or "path" in c for c in clips) for clips in lists)
 
 
 def load_chest_ticks(sd, pack, scene_id):
@@ -773,7 +788,7 @@ def size_stage(sd, index):
     return next((s for s in vocab.STAGES if set(vocab.size_tags(name, group, s)) == have), None)
 
 
-def draw_tag_picker(body, context, sd):
+def draw_tag_picker(body, context, sd, add="scene_forge.tag_pick"):
     v = vocab.get()
     if v.problem:
         look.note(body, context, v.problem, 'ERROR')
@@ -795,7 +810,7 @@ def draw_tag_picker(body, context, sd):
     except vocab.VocabError as err:
         text, icon = str(err), 'INFO'
     row = look.buttons(body)
-    row.operator("scene_forge.tag_pick", icon='ADD')
+    row.operator(add, icon='ADD')
     row.label(text=text, icon=icon)
 
 
@@ -1325,6 +1340,7 @@ class SSF_PT_SceneSummary(bpy.types.Panel):
         layout = self.layout
         sd = context.scene.ssf_scene
         look.button(layout, "scene_forge.open_scene_builder", icon='WINDOW', main=True)
+        look.button(layout, "scene_forge.open_pack_browser", icon='FILE_FOLDER')
         layout.separator()
         box = look.section(layout, "Scene Being Built", 'SCENE_DATA')
         path = pack_path(sd)

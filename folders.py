@@ -20,7 +20,10 @@ KINDS = {
     "blend": ("Saved .blend files", "blend_folder"),
     "sources": ("Set sources (one .blend per set)", "sources_folder"),
     "library": ("Pose library (saved poses)", "library_folder"),
+    "packs": ("Pack Browser (installed packs)", "browse_folder"),
+    "patches": ("FF patches (Pack Browser)", "patches_folder"),
 }
+GAME_OSF = r"C:\Program Files (x86)\Steam\steamapps\common\Starfield\Data\OSF"
 RECENT_KEY = "recent_packs"
 RECENT_MAX = 8
 FFA = r"D:\Dev\Starfield\mods\fertility-framework-animations\OSF\FFA"
@@ -33,6 +36,7 @@ def first_run(env=None):
     wanted = {
         "pack": FFA,
         "clips": os.path.join(FFA, "clips"),
+        "packs": GAME_OSF,
         "poses": os.path.join(home, "Documents", "My Games", "Starfield", "PoseCapture") if home else "",
     }
     return {k: v for k, v in wanted.items() if v and os.path.isdir(v)}

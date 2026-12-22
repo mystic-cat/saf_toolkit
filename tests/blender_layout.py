@@ -113,12 +113,13 @@ def headless(addon):
     check("four sidebar tabs, registered in order", tuple(order) == TABS, order)
     check("every sidebar panel is on one of the four tabs",
           set(by_tab) == set(TABS), by_tab)
-    pages = {"POSES": addon.ui.SSF_PT_Poses, "ATTACH": addon.ui.SSF_PT_Attach, "BUILDER": addon.scene_bl.SSF_PT_SceneData}
+    pages = {"POSES": addon.ui.SSF_PT_Poses, "ATTACH": addon.ui.SSF_PT_Attach, "BUILDER": addon.scene_bl.SSF_PT_SceneData,
+             "BROWSER": addon.browse_bl.SSF_PT_PackBrowser}
 
     class Screen(dict):
         areas = [SimpleNamespace(type='PROPERTIES')]
     seen = {page: [k for k, c in pages.items() if c.poll(SimpleNamespace(screen=Screen(ssf_page=page)))]
-            for page in ("POSES", "ATTACH", "BUILDER")}
+            for page in pages}
     check("each window shows only its own page", all(v == [k] for k, v in seen.items()), seen)
     check("an ordinary Properties editor shows the Scene Builder page only",
           [k for k, c in pages.items() if c.poll(SimpleNamespace(screen=Screen()))] == ["BUILDER"])
@@ -232,7 +233,7 @@ def windowed(addon, shots):
                     print(f"NOTE builder window {b.width}x{b.height} px")
                     shot(b, "scene_builder_window.png")
                 shot(main, "main_window.png")
-                for page in ("POSES", "ATTACH"):
+                for page in ("POSES", "ATTACH", "BROWSER"):
                     with bpy.context.temp_override(window=main, screen=main.screen, area=view, region=region):
                         r = bpy.ops.scene_forge.open_page(page=page)
                     check(f"{page} opens in its own window", r == {'FINISHED'}
@@ -240,12 +241,12 @@ def windowed(addon, shots):
                 return 1.5
             if s == 2:
                 main = wm.windows[0]
-                for page in ("POSES", "ATTACH"):
+                for page in ("POSES", "ATTACH", "BROWSER"):
                     w = addon.look.page_windows(wm, page, main)[0]
                     check(f"{page}: on the Scene tab", w.screen.areas[0].spaces.active.context == 'SCENE')
                     shot(w, page.lower() + "_window.png")
                 check("the Scene Builder is still the one builder window",
-                      len(addon.scene_bl.builder_windows(wm, main)) == 1 and len(wm.windows) == 4, len(wm.windows))
+                      len(addon.scene_bl.builder_windows(wm, main)) == 1 and len(wm.windows) == 5, len(wm.windows))
                 bpy.ops.wm.save_as_mainfile(filepath=blend)
                 bpy.ops.wm.open_mainfile(filepath=blend)
                 return None      # load_post carries on
@@ -262,8 +263,8 @@ def windowed(addon, shots):
                 wm = bpy.context.window_manager
                 check("the builder window comes back with the .blend",
                       len(addon.scene_bl.builder_windows(wm, wm.windows[0])) == 1, len(wm.windows))
-                check("so do Poses and Attach, each still its own page",
-                      all(len(addon.look.page_windows(wm, p, wm.windows[0])) == 1 for p in ("POSES", "ATTACH")))
+                check("so do Poses, Attach and the Pack Browser, each still its own page",
+                      all(len(addon.look.page_windows(wm, p, wm.windows[0])) == 1 for p in ("POSES", "ATTACH", "BROWSER")))
             except Exception:
                 traceback.print_exc()
                 results.append(False)

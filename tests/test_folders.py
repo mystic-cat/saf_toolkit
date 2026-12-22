@@ -66,6 +66,8 @@ class FolderTests(unittest.TestCase):
     def test_first_run_skips_missing_folders(self):
         shutil.rmtree(os.path.join(folders.FFA, "clips"))
         os.environ["USERPROFILE"] = os.path.join(self.tmp, "nobody")
+        self.addCleanup(setattr, folders, "GAME_OSF", folders.GAME_OSF)
+        folders.GAME_OSF = os.path.join(self.tmp, "no game")
         got = folders.first_run()
         self.assertEqual(set(got), {"pack"})
         self.assertEqual(folders.folder_for("clips"), "")

@@ -16,7 +16,7 @@ MAX_WIDTH = 760          # px at UI scale 1: no page or column of a page is draw
 TWO_COLUMNS = 1100       # px: from this width a page may use two columns
 PAGE_KEY = "ssf_page"    # on the screen of a window this add-on opened: which page it shows
 FOLD_KEY = "ssf_fold_"   # on the scene: 1 closed, 0 open
-PAGES = {"BUILDER": "Scene Builder", "POSES": "Poses", "ATTACH": "Attach"}
+PAGES = {"BUILDER": "Scene Builder", "POSES": "Poses", "ATTACH": "Attach", "BROWSER": "Pack Browser"}
 
 
 def ui_scale(context):
@@ -284,6 +284,7 @@ class SSF_OT_OpenPage(bpy.types.Operator):
     def description(cls, _context, properties):
         return {"POSES": "Open Poses in its own window: saved poses, game poses and recorded takes",
                 "ATTACH": "Open Attach in its own window: markers, contact point, bone tracking, hands and props",
+                "BROWSER": "Open the Pack Browser in its own window: installed OSF packs and FF versions of their scenes",
                 }.get(properties.page, "Open this page in its own window")
 
     def execute(self, context):

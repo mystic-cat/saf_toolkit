@@ -97,7 +97,7 @@ def main():
     check("first run: preferences filled from this machine's folders",
           all(getattr(prefs, folders.KINDS[k][1]) == v for k, v in first.items()), first)
     check("first run: FFA pack folder, its clips and PoseCapture used when present",
-          set(first) <= {"pack", "clips", "poses"} and
+          set(first) <= {"pack", "clips", "poses", "packs"} and
           all(os.path.isdir(v) for v in first.values()), sorted(first))
 
     # Load Game Pose: remembers the folder of the file it loaded
