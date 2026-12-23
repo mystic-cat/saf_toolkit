@@ -136,7 +136,7 @@ def pack_folder(clips):
     for name, raw in clips.items():
         with open(os.path.join(data, "SAF", "Animations", "Demo", name), "wb") as fh:
             fh.write(raw)
-    pack = {"schema": 1, "pack": "Demo Pack", "roles": {"f": {"gender": "female"}},
+    pack = {"schema": 1, "pack": "Demo Pack", "roles": {"f": {"gender": "female", "equip": {"female": ["Demo.esm|0x801"]}, "preserveBones": ["L_Nipple"]}},
             "scenes": [{"id": "demo.one", "name": "One", "roles": ["f"],
                         "stages": [{"clips": ["SAF/Animations/Demo/a.glb"], "loops": 0},
                                    {"clips": [{"file": "SAF/Animations/Demo/b.glb", "offset": {"y": 0.5, "heading": 90.0}}]},
@@ -225,6 +225,17 @@ def flow(sf):
     items = sf.scene_bl.clip_enum_items(op, bpy.context)
     check("the clip dropdown lists the pack's clip", any(i[0] == "SAF/Animations/Demo/a.glb" and "Demo Pack" in i[1] for i in items), items[:4])
 
+    # 2.5.81: a role that plays the pack's clip takes the pack role's settings; his own values stay.
+    got, note = pi.with_pack_settings({}, ["", "SAF/Animations/Demo/a.glb"])
+    check("a scene role takes the pack role's settings", got == {"equip": {"female": ["Demo.esm|0x801"]}, "preserveBones": ["L_Nipple"]}
+          and "equip, preserveBones" in note, (got, note))
+    got, note = pi.with_pack_settings({"name": "her", "preserveBones": ["Mine"]}, ["SAF/Animations/Demo/a.glb"])
+    check("what the role already has is kept", got["preserveBones"] == ["Mine"] and "equip" in got and note.startswith("took equip from"), (got, note))
+    check("a role without a pack clip is left as it is", pi.with_pack_settings({"name": "x"}, ["OSF/Mine/clips/own.gltf"]) == ({"name": "x"}, ""))
+    built = sf.scenepack.build_role(pi.with_pack_settings({}, ["SAF/Animations/Demo/a.glb"])[0], "her", "", None, "FEMALE")
+    check("the written role has its name, sex and the pack's settings",
+          built.get("name") == "her" and built.get("gender") == "female" and "equip" in built and "preserveBones" in built, built)
+
     # Make It My Own: the mark goes, the export works.
     bpy.context.scene.ssf_export_target = top.name
     rig.animation_data.action = bpy.data.actions["a"]
@@ -243,7 +254,7 @@ def flow(sf):
 
 def main():
     sf = load_addon()
-    check("version 2.5.80", sf.bl_info["version"] == (2, 5, 80), sf.bl_info["version"])
+    check("version 2.5.81", sf.bl_info["version"] == (2, 5, 81), sf.bl_info["version"])
     bpy.context.scene.render.fps = 30
     skeleton, _buffers = sf.packclip.load(TEMPLATE)
     tracks = synthetic_tracks(skeleton)

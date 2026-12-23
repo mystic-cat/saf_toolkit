@@ -684,7 +684,11 @@ Every stage in the Pack Browser has **Bring into Blender**. It puts a body with 
 
 **Export never writes a pack's own clip again.** SF Export says so when the Target carries one, and Save/Export Set reports it and writes the other actors. To change such an animation and export it under your own Set name, click **Make It My Own Animation** first.
 
-What is not carried: clips that are game animations (`.af`) or not installed as loose files are left out with the reason. Bones the chosen body does not have are named in the report and skipped. A role's pack settings (body parts it equips, bones it keeps) stay in the original pack and are not copied into a scene you build in your own pack.
+**The pack's role settings come along (2.5.81).** A role of your scene that plays a brought-in clip takes the settings the pack's own role has (the body parts it equips, the bones it keeps), so the clip plays as it does in the original. A setting your role already has keeps your value. Preview and Write Scene to Pack say which role took what. Stages brought in with 2.5.80 pick the settings up when you bring them in again.
+
+**IK on a brought-in animation (2.5.81).** A pack's clip has a key on every frame, and Add IK keys the handles on each of them. That pass no longer deforms the body's skin while it runs (about ten times faster), and the pointer counts up on long clips. A 20 second clip still takes around half a minute.
+
+What is not carried: clips that are game animations (`.af`) or not installed as loose files are left out with the reason. Bones the chosen body does not have are named in the report and skipped.
 
 ## Folder structure
 

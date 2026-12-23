@@ -182,6 +182,19 @@ def main():
         check(f"frame {int(f)}: head, hips and foot a body apart, above the floor", ok,
               (round((head - hips).length, 3), round((foot - hips).length, 3), round(hips.z, 3)))
 
+    # 2.5.81: IK on a clip keyed on every frame (his report 12-23: "It seems to have froze").
+    import time
+    bpy.context.scene.frame_set(int(first))
+    shown = [m for o in top.children_recursive if o.type == 'MESH' for m in o.modifiers if m.type == 'ARMATURE' and m.show_viewport]
+    began = time.time()
+    report = sf.ikrig.add_controls(bpy.context, rig)
+    took = time.time() - began
+    check(f"IK added on all {report['keyed']} keyed frames in {took:.1f} s", report["keyed"] == 80 and took < 30.0, took)
+    check("no keyed frame moved", report["move_m"] < 1e-3 and report["turn_deg"] < 0.5, (report["move_m"], report["turn_deg"]))
+    check("the body's skin is deformed again afterwards", shown and all(m.show_viewport for m in shown), len(shown))
+    sf.ikrig.remove_controls(bpy.context, rig)
+    check("the skin is still on after Remove IK", all(m.show_viewport for m in shown))
+
     if PICTURES:
         os.makedirs(PICTURES, exist_ok=True)
         try:

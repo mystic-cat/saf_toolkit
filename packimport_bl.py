@@ -8,6 +8,7 @@ The clip is shown on one of the toolkit's own bodies (the pack holds no mesh and
 skeleton). Its animation is marked with the path the pack lists it by, so the Scene Builder can list
 the original file and Export never writes a second copy of it.
 """
+import json
 import math
 import os
 
@@ -27,6 +28,9 @@ PACK_NAME = "ssf_pack_name"        # animation: the pack's name
 PACK_SECONDS = "ssf_pack_seconds"  # animation: the clip's length
 PACK_RIG = "ssf_pack_rig"          # animation: the armature data it was worked out for
 PACK_ROLE = "ssf_pack_role"        # actor top: "<scene id>|<role index>" it was brought in for
+PACK_SETTINGS = "ssf_pack_settings"  # animation: JSON of the pack role's own settings (equip, preserveBones, ...)
+# What a scene he builds sets for itself; every other key of the pack's role is carried over (2.5.81).
+OWN_ROLE_KEYS = ("name", "id", "gender", "filters", "offset", "missing")
 MIN_FIT = 0.6                      # share of a clip's moving bones a body must have to show it
 HUMAN_TEMPLATE = ("Human", "Female", "SFF Body.gltf")
 _LINEAR = 1                        # keyframe interpolation, as Blender numbers it
@@ -201,6 +205,41 @@ def pack_clips_here():
     return sorted(out)
 
 
+def settings_of(role):
+    """The pack role's settings a scene built elsewhere must carry to play the clip as the pack does:
+    the body parts it equips, the bones it keeps, anything else the author set on the role."""
+    return {k: v for k, v in (role or {}).items() if k not in OWN_ROLE_KEYS}
+
+
+def role_settings(refs):
+    """(settings, the clip they came with) for the first of a role's clips that was brought in from a
+    pack whose role has settings; ({}, "") when none has."""
+    wanted = [r.replace("\\", "/").lower() for r in refs if r]
+    for a in bpy.data.actions:
+        ref = str(a.get(PACK_CLIP, "")).replace("\\", "/").lower()
+        if ref and ref in wanted and a.get(PACK_SETTINGS):
+            try:
+                found = json.loads(a[PACK_SETTINGS])
+            except ValueError:
+                continue
+            if isinstance(found, dict) and found:
+                return found, str(a[PACK_CLIP])
+    return {}, ""
+
+
+def with_pack_settings(raw, refs):
+    """(role as the pack file will hold it, note): the pack's settings under what the role has already;
+    a key the role has keeps its own value."""
+    found, ref = role_settings(refs)
+    new = [k for k in found if k not in (raw or {})]
+    if not new:
+        return raw, ""
+    out = dict(raw or {})
+    for k in new:
+        out[k] = found[k]
+    return out, f"took {', '.join(new)} from the pack's role for {ref.rsplit('/', 1)[-1]}"
+
+
 def file_of(ref):
     """Where a brought-in clip was read from, "" when this file does not know it."""
     low = ref.replace("\\", "/").lower()
@@ -250,7 +289,6 @@ def race_models(race):
 
 
 def _names_only(path):
-    import json
     with open(path, encoding="utf-8") as fh:
         return {n.get("name", "") for n in json.load(fh).get("nodes", [])} - {""}
 
@@ -402,6 +440,7 @@ def stage_rows(scene, part, finder):
             row["file"] = finder.find(scene.file.path, ref) if finder else ""
             if not row["file"]:
                 row["problem"] = f"{ref} is not installed as a loose file"
+        row["settings"] = settings_of(role)
         rows.append(row)
     return rows
 
@@ -472,6 +511,8 @@ def bring(context, scene, part, finder, picks=None):
                 info = {"bones": 0, "lack": [], "root": "", "rate": 0.0, "fps": scene_fps(context.scene),
                         "start": action.frame_range[0], "end": action.frame_range[1],
                         "seconds": float(action.get(PACK_SECONDS, 0.0))}
+            if row["settings"]:
+                action[PACK_SETTINGS] = json.dumps(row["settings"])
             show_action(context, rig, action)
         except ImportStop as err:
             lines.append(f"{who}: not brought in, {err}")
@@ -603,7 +644,7 @@ class SSF_OT_PackClipRelease(bpy.types.Operator):
             self.report({'WARNING'}, "The Target's animation is not one brought in from a pack.")
             return {'CANCELLED'}
         ref = action[PACK_CLIP]
-        for key in (PACK_CLIP, PACK_FILE, PACK_NAME, PACK_SECONDS, PACK_RIG):
+        for key in (PACK_CLIP, PACK_FILE, PACK_NAME, PACK_SECONDS, PACK_RIG, PACK_SETTINGS):
             if key in action:
                 del action[key]
         self.report({'INFO'}, f"'{action.name}' is your own animation now; it no longer stands for {ref}.")

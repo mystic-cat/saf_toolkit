@@ -1098,8 +1098,80 @@ def _plain(context, armature, names):
     return out
 
 
+def _held_meshes():
+    """Objects some constraint looks at, with everything they hang from: a marker on her skin that a
+    hand or a mouth follows needs its skin deformed, so that mesh keeps working."""
+    out = set()
+
+    def take(obj):
+        while obj is not None and obj not in out:
+            out.add(obj)
+            obj = obj.parent
+    for obj in bpy.data.objects:
+        owners = [obj.constraints] + ([p.constraints for p in obj.pose.bones] if obj.type == 'ARMATURE' and obj.pose else [])
+        for cons in owners:
+            for c in cons:
+                take(getattr(c, "target", None))
+                for t in getattr(c, "targets", None) or []:
+                    take(getattr(t, "target", None))
+    return out
+
+
+class skins_off:
+    """2.5.81: while a pass walks every keyed frame, the rig's skin is not deformed. Each view update
+    deformed the whole body (about 11 ms on a VCO body, some 60 times a frame), so IK on a clip keyed
+    on every frame looked frozen: his words 12-23, "It seems to have froze". Nothing a pass reads
+    comes from the skin, save a marker something follows (_held_meshes), which stays on."""
+
+    def __init__(self, armature):
+        self.armature, self.off = armature, []
+
+    def __enter__(self):
+        try:
+            held = _held_meshes()
+            for obj in bpy.data.objects:
+                if obj.type != 'MESH' or obj in held:
+                    continue
+                for mod in obj.modifiers:
+                    if mod.type == 'ARMATURE' and mod.object is self.armature and mod.show_viewport:
+                        mod.show_viewport = False
+                        self.off.append(mod)
+        except Exception:   # noqa: BLE001  (a pass must run even when this cannot)
+            pass
+        return self
+
+    def __exit__(self, *_exc):
+        for mod in self.off:
+            try:
+                mod.show_viewport = True
+            except ReferenceError:
+                pass
+        return False
+
+
+class Busy:
+    """The pointer counts up while a pass walks many keyed frames (2.5.81), so a long one is seen to
+    be working. Short passes show nothing."""
+
+    def __init__(self, context, total):
+        self.wm = context.window_manager if total >= 40 and not bpy.app.background else None
+        self.n, self.total = 0, max(1, total)
+        if self.wm is not None:
+            self.wm.progress_begin(0, 100)
+
+    def step(self):
+        self.n += 1
+        if self.wm is not None:
+            self.wm.progress_update(min(99, int(100 * self.n / self.total)))
+
+    def done(self):
+        if self.wm is not None:
+            self.wm.progress_end()
+            self.wm = None
+
+
 def add_controls(context, armature):
-    with quiet():
+    with quiet(), skins_off(armature):
         return _add_controls(context, armature)
 
 
@@ -1168,7 +1240,9 @@ def _add_controls(context, armature):
         del want[cur]
     if not key_frames or cur in key_frames:
         _place(context, armature, limbs, side_local, rest_dirs, key_frame=cur if key_frames else None)
+    busy = Busy(context, 2 * len(key_frames))
     for f in key_frames:
+        busy.step()
         if f == cur:
             continue
         scene.frame_set(f)
@@ -1187,10 +1261,12 @@ def _add_controls(context, armature):
         _twist(armature, limb)
     add_scale_drivers(armature)
     for f in (key_frames or [cur]):
+        busy.step()
         if key_frames:
             scene.frame_set(f)
         _fit_riders(context, armature, limbs, want[f], key_frame=f if key_frames else None)
         _fit_twists(context, armature, limbs, want[f], key_frame=f if key_frames else None)
+    busy.done()
     keyed_worst = (0.0, 0.0)
     for f in (key_frames or [cur]):
         if key_frames:
@@ -1670,7 +1746,7 @@ def _set_basis(pbone, m, prev=None):
 
 
 def remove_controls(context, armature, every_frame=False):
-    with quiet():
+    with quiet(), skins_off(armature):
         return _remove_controls(context, armature, every_frame)
 
 
@@ -2105,7 +2181,7 @@ def own_actions(context, armature):
 
 
 def key_action(context, armature, action):
-    with quiet():
+    with quiet(), skins_off(armature):
         return _key_action(context, armature, action)
 
 
@@ -2134,10 +2210,13 @@ def _key_action(context, armature, action):
         for f in frames:
             scene.frame_set(f)
             plain[f] = {p.name: p.matrix_basis.copy() for p in pb if not is_control(p.name)}
+        busy = Busy(context, len(frames))
         for f in frames:
+            busy.step()
             scene.frame_set(f)
             worst = _most(worst, match_pose(context, armature, plain[f], key_frame=f))
             _stage("key_partial")
+        busy.done()
     finally:
         mute(armature, False)
         if made:
@@ -2276,10 +2355,15 @@ def autokey_handles(scene, depsgraph):
         ptr = action.as_pointer()
         if ptr in _body_keys and action not in changed:
             continue
+        if _quiet[0]:
+            # 2.5.81: the tool's own keying is not counted key by key (every key of a clip keyed on
+            # every frame was counted again after each one); the count starts afresh afterwards.
+            _body_keys.pop(ptr, None)
+            continue
         counts = _body_counts(obj, action)
         before = _body_keys.get(ptr)
         _body_keys[ptr] = counts
-        if _quiet[0] or before is None:
+        if before is None:
             continue
         if counts.get(frame, 0) > before.get(frame, 0) and frame in unkeyed_handle_frames(obj, action):
             key_controls_now(obj, frame)

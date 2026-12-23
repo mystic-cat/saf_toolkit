@@ -460,11 +460,17 @@ def gather(context):
     except ValueError:
         raw = {}
     roles = []
-    for item in sd.roles:
+    from . import packimport_bl
+    for n, item in enumerate(sd.roles):
         try:
             rraw = json.loads(item.raw) if item.raw else {}
         except ValueError:
             rraw = {}
+        # 2.5.81: a role playing a clip brought in from another pack takes that pack's role settings
+        rraw, took = packimport_bl.with_pack_settings(
+            rraw, [st.clips[n].path.strip() for st in sd.stages if n < len(st.clips)])
+        if took:
+            notes.append(f"role {item.name.strip() or n + 1} {took}")
         offset = scenepack.offset_value(item.ox, item.oy, item.oz, item.heading) if item.use_offset else None
         roles.append(scenepack.build_role(rraw, item.name.strip(), role_race(item), offset,
                                           # a role loaded before 2.5.78 has no Sex yet: keep what the pack says
