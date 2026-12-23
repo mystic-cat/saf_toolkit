@@ -169,7 +169,7 @@ def shown_patch(br):
 
 def make(br, scene):
     """(patch, notes): the scene's FF version from the word, race and stage settings above."""
-    race = dict(scenepack.KNOWN_RACES).get(br.race.capitalize())
+    race = scene_bl.RACE_REFS.get(br.race)
     word = "" if br.word == 'NONE' else br.word
     return pb.make_patch(scene, word, [None if pb.race_of(r) else race for r in scene.roles], None,
                          br.times if br.plays == 'COUNT' else None)
@@ -257,8 +257,8 @@ class SSF_BrowseData(bpy.types.PropertyGroup):
         description="Where patches are kept (blank: Documents\\Scene Forge Patches). Not the game or mod manager folder")
     word: bpy.props.EnumProperty(name="FF Word", description="What FF uses the scenes for", items=scene_bl.tag_word_items)
     race: bpy.props.EnumProperty(name="Race if Unset", description="For every role the pack gives no race; one role can be changed afterwards",
-                                 items=[(n.upper(), n, ref) for n, ref in scenepack.KNOWN_RACES]
-                                 + [('KEEP', "As the pack has it", "Set no race")], default='HUMAN')
+                                 items=[i for i in scene_bl.RACE_ITEMS if i[0] != 'CUSTOM']
+                                 + [('KEEP', "As the pack has it", "Set no race", 'NONE', 3)], default='HUMAN')
     plays: bpy.props.EnumProperty(name="Each Stage", items=[
         ('KEEP', "As the pack has it", "A stage that holds waits for the player's Advance key"),
         ('COUNT', "Plays a number of times", "Then the scene moves on by itself")])
@@ -723,7 +723,7 @@ class SSF_OT_PatchRole(bpy.types.Operator):
     bl_idname = "scene_forge.patch_role"
     bl_label = "Role"
     role: bpy.props.IntProperty(options={'HIDDEN'})
-    race_pick: bpy.props.EnumProperty(name="Race", items=scene_bl.RACE_ITEMS + [('NONE', "Any race", "No race filter")])
+    race_pick: bpy.props.EnumProperty(name="Race", items=scene_bl.RACE_ITEMS + [('NONE', "Any race", "No race filter", 'NONE', 99)])
     race: bpy.props.StringProperty(name="Race Form", description="Plugin.esm|0x00000000; several separated by commas")
     sex: bpy.props.EnumProperty(name="Sex", items=SEX_ITEMS)
 

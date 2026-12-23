@@ -20,7 +20,11 @@ LAST_EXPORT_KEY = "ssf_last_export"     # scene property: full path of the last 
 OFFSETS_KEY = "ssf_last_offsets"        # scene property: JSON {clip file name: offset}
 CUES_KEY = "ssf_last_cues"              # written by cues_bl on export
 
-RACE_ITEMS = [(n.upper(), n, ref) for n, ref in scenepack.KNOWN_RACES] + [('CUSTOM', "Other...", "Type a race form")]
+# A .blend file keeps the item's number, so CUSTOM stays 3, as it was with three races (2.5.78).
+RACE_ITEMS = [(n.upper(), n, ref + ("" if i < 3 else ". Every species on this skeleton"), 'NONE', i if i < 3 else i + 1)
+              for i, (n, ref) in enumerate(scenepack.KNOWN_RACES)] + [('CUSTOM', "Other...", "Type a race form", 'NONE', 3)]
+SEX_ITEMS = [('ANY', "Any", "Anyone can be put in this role"), ('FEMALE', "Female", "Only a female actor"),
+             ('MALE', "Male", "Only a male actor")]
 RACE_REFS = {n.upper(): ref for n, ref in scenepack.KNOWN_RACES}
 
 _scene_items_cache = {"key": None, "items": [('NONE', "(load a pack)", "")]}
@@ -60,6 +64,7 @@ class SSF_RoleItem(bpy.types.PropertyGroup):
     race_pick: bpy.props.EnumProperty(name="Race", items=RACE_ITEMS, default='HUMAN')
     race: bpy.props.StringProperty(name="Race Form", description="Plugin.esm|0x00000000; several separated by commas",
                                    default="")
+    sex: bpy.props.EnumProperty(name="Sex", description="Who can be put in this role", items=SEX_ITEMS, default='ANY')
     use_offset: bpy.props.BoolProperty(name="Offset", default=False,
                                        description="Place this role at an offset from the scene anchor")
     ox: bpy.props.FloatProperty(name="X", precision=4)
@@ -296,6 +301,12 @@ class SSF_SceneData(bpy.types.PropertyGroup):
         description="List every race's clips in the clip lists, not only the role's race")
     raw: bpy.props.StringProperty(default="")
     loaded_from: bpy.props.StringProperty(default="")
+    # New Pack (starter_bl.py)
+    new_pack_name: bpy.props.StringProperty(name="Name", description="What people see, e.g. Hug Pack", default="")
+    new_pack_in: bpy.props.StringProperty(name="Keep In", description="The folder you work in (blank: Documents). "
+                                          "Not the game's folder: the zip is what you install", subtype='DIR_PATH', default="")
+    new_pack_undress: bpy.props.BoolProperty(name="Undress Actors", default=False,
+                                             description="OSF takes the actors' clothes off for this pack's scenes")
 
 
 # ---------------------------------------------------------------------------------------------
@@ -321,10 +332,21 @@ def fill_role(item, role):
     pick = next((k for k, ref in RACE_REFS.items() if ref.lower() == text.lower()), None)
     item.race_pick = pick or 'CUSTOM'
     item.race = text if pick is None else ""
+    item.sex = scenepack.role_sex(role)
     off = role.get("offset")
     item.use_offset = isinstance(off, dict)
     off = off if isinstance(off, dict) else {}
     item.ox, item.oy, item.oz, item.heading = (float(off.get(k, 0.0)) for k in scenepack.OFFSET_KEYS)
+
+
+def fill_sexes(sd):
+    """Roles loaded before 2.5.78 have no Sex: take it from the role as the pack had it."""
+    for item in sd.roles:
+        if item.raw and not item.is_property_set("sex"):
+            try:
+                item.sex = scenepack.role_sex(json.loads(item.raw))
+            except (ValueError, AttributeError):
+                pass
 
 
 def clip_text(clip):
@@ -444,7 +466,9 @@ def gather(context):
         except ValueError:
             rraw = {}
         offset = scenepack.offset_value(item.ox, item.oy, item.oz, item.heading) if item.use_offset else None
-        roles.append(scenepack.build_role(rraw, item.name.strip(), role_race(item), offset))
+        roles.append(scenepack.build_role(rraw, item.name.strip(), role_race(item), offset,
+                                          # a role loaded before 2.5.78 has no Sex yet: keep what the pack says
+                                          item.sex if item.is_property_set("sex") else None))
     three = sd.shape == 'THREE'
     if three and len(sd.stages) != 3:
         problems.append(f"a Start, Loop, End scene has exactly three parts; this one has {len(sd.stages)}")
@@ -1382,6 +1406,7 @@ def draw_write(layout, context, sd, full=True):
     row = look.buttons(body, main=True)
     row.operator("scene_forge.scene_preview", icon='TEXT')
     row.operator("scene_forge.scene_write", icon='FILE_TICK')
+    look.button(body, "scene_forge.pack_zip", icon='PACKAGE')
 
 
 class SSF_PT_SceneData(bpy.types.Panel):
@@ -1402,13 +1427,16 @@ class SSF_PT_SceneData(bpy.types.Panel):
         three = sd.shape == 'THREE'
         left, right = look.columns(self.layout, context)
 
+        from . import starter_bl
+        starter_bl.draw_new_pack(left, context, sd)
         box = look.section(left, "Pack and Scene to Load", 'FILE_FOLDER')
         row = look.fields(box).row(align=True)
         row.prop(sd, "pack_path")
         row.operator("scene_forge.pack_recent", text="", icon='DOWNARROW_HLT')
         row.operator("scene_forge.pick_path", text="", icon='FILEBROWSER').kind = 'pack'
         if not sd.pack_path.strip():
-            look.note(box, context, "Blank = the FFA pack in the repo", 'INFO')
+            look.note(box, context, "Blank = the FFA pack in the repo" if pack_path(sd)
+                      else "No pack picked. Make one with New Pack, or pick a .osf.json file", 'INFO')
         look.fields(box).prop(sd, "scene_pick", text="Scene")
         row = look.buttons(box)
         row.operator("scene_forge.scene_load", text="Load Scene", icon='IMPORT')
@@ -1496,7 +1524,8 @@ def draw_role(box, i, r):
     col.prop(r, "race_pick", text="Race")
     if r.race_pick == 'CUSTOM':
         col.prop(r, "race")
-    elif r.race_pick == 'HUMAN':
+    col.prop(r, "sex")
+    if r.race_pick == 'HUMAN':
         col.prop(r, "clip_body")
     col.prop(r, "use_offset")
     if r.use_offset:

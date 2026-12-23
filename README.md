@@ -32,6 +32,14 @@ Coming next: a one-button pack build.
 3. **Edit > Preferences > Add-ons > Install...**, pick the zip.
 4. Tick **Animation: Stellar Scene Forge**.
 5. The panels are in the 3D Viewport sidebar (press `N`), on four tabs (see **Where things are** below).
+6. On **SF Model**, open **Setup** and click **Check Setup** (2.5.78). It says whether Blender's version, Geometry Bridge, VCO, the game, SFSE, OSF Animation and SIF were found, what each is for, and what to do when one is missing. **Folders in Preferences...** is where the VCO and game folders are set by hand.
+
+### Your own pack, from nothing (2.5.78)
+1. **SF Scene > Open Scene Builder > New Pack**: type a name, pick the folder to keep it in (blank: Documents) and click **Make Pack**. It makes `<Name>/OSF/<Name>/<name>.osf.json` and a `clips` folder beside it, and sets the Pack File and the Export Path to them. It never writes over a pack, and refuses the game and mod manager folders.
+2. Animate, export the clips, build the scene and click **Write Scene to Pack**.
+3. **Zip Pack** checks every clip your scenes play and writes `<Name>.zip` beside the `OSF` folder, ready for a mod manager. Backups and `.blend` files stay out. A missing or broken clip stops it, and the message names the clip. It zips the `OSF` folder only; plugins or scripts beside it are named, not packed.
+
+A new user's walk through all of it: [Your first scene](docs/guide/02-your-first-scene.md).
 
 ### Where things are
 The sidebar has one tab per job, in this order:
@@ -601,7 +609,7 @@ The **Scene Builder** (SF Scene > **Open Scene Builder**, or the Scene tab of an
 
    The list is SIF's own `docs/pack-vocabulary.json`, read from `D:\Dev\Starfield\mods\sif*` when it is there (the newest one, so a tag added to SIF shows up by itself), else the copy in `templates/`.
    **Check before writing**, at the bottom, names what SIF would ignore or play wrong: a cue or tag it does not know, a tag for a role the scene does not have, a stop with no start, shares that do not add up to 1, and size tags that shut out the size the clips are named for. It never stops the write.
-4. **Roles**: the name, the race (Human, Xenogrub, Heatleech, or Other... for any `Plugin.esm|0xID`, several separated by commas), and the **Offset**. **From Export** fills the offset worked out when that role's clip was exported with Pivot at Contact Point.
+4. **Roles**: the name, the race (Human, Xenogrub, Heatleech, every other creature skeleton by its name in **Bring In a Model** (2.5.78), or Other... for any `Plugin.esm|0xID`, several separated by commas), the **Sex** (Any, Female or Male; 2.5.78) and the **Offset**. A creature race covers every species on that skeleton. **From Export** fills the offset worked out when that role's clip was exported with Pivot at Contact Point.
 5. **Stages**: one clip per role, as the pack lists it (`OSF/FFA/clips/x.gltf`). Beside each clip:
    - the **arrow** lists the clips found next to the pack (its `clips` folder, and every folder its scenes already use), only this role's race (clips whose race cannot be told are listed last, marked; **Show All Clips** above the parts lists every race), each by a friendly name and its length: `heatleech_birth_f_1.gltf` reads **Heatleech Birth 1** (the role letters `f`, `m`, `x` and `vco` are dropped, words capitalised; hover for the file name). The race comes from the clip's own bones (matched against the race's template), else from its file name (`_x` with a creature name first is that creature; `_f`, `_m`, `vco` are Human). A Human role's **Clips For** (Any body, Female, Male, VCO) narrows its lists by the file name (`_vco`, `_m`, `_f`; the skeletons are the same, so the bones cannot tell); it is not written to the pack. Male and VCO clips read e.g. **Xenogrub Birth 1 (VCO)**;
    - the **folder button** opens the file browser in the remembered clips folder; the file is stored the way the pack lists it, and a file outside the pack's `OSF` folder is refused;
@@ -619,7 +627,7 @@ Set **Shape** to **Start, Loop, End** for a scene with a start, a loop a mod end
 
 The tool calls the parts Start, Loop and End; the pack keeps OSF's ids for them, `in`, `loop` and `out`, so scenes written before still load and mods still end the loop with `"out"`. It is written in OSF's graph form: `"entry": "in"` and `"nodes"` with `in`, `loop` (`"loops": 0`) and `out`, the loop's only branch being `out` (id `out`, label `Out`, the default). A stage list cannot be stepped by `SIF.Step`: its stages have no named branch. Cues sit on each part, not on its stage, because OSF refuses cues on a stage inside a part. Tick **Every Loop** on a loop cue that should fire on each pass. A cue with no value counts 0 shares in a three-part scene (SIF counts cues on stage lists only), so give such cues a value. Loading a scene with parts of any other shape is refused, so it is never rewritten by mistake.
 
-Writing changes only that scene's text (or adds it at the end); every other scene, the file's own settings, key order and line endings stay byte for byte. Keys the panel does not show (gender, equip, timers and so on) are kept. A copy of the file before the write is saved beside it as `<file>.bak-<date-time>`; OSF only loads files ending in `.osf.json`, so the copy is never loaded. A file that does not parse, a scene OSF would refuse, or a file in the game folder is not written, and the text says why, one problem per line; with a screen, a popup lists them too. If a stage's clips differ in length the write goes ahead with a warning, because OSF times the cues on the first role's clip.
+Writing changes only that scene's text (or adds it at the end); every other scene, the file's own settings, key order and line endings stay byte for byte. Keys the panel does not show (equip, timers and so on) are kept. A copy of the file before the write is saved beside it as `<file>.bak-<date-time>`; OSF only loads files ending in `.osf.json`, so the copy is never loaded. A file that does not parse, a scene OSF would refuse, or a file in the game folder is not written, and the text says why, one problem per line; with a screen, a popup lists them too. If a stage's clips differ in length the write goes ahead with a warning, because OSF times the cues on the first role's clip.
 
 Put clips in your pack under `Data/OSF/<YourPack>/` and list them in your pack's `.osf.json` scene file (see OSF Animation's documentation).
 

@@ -45,6 +45,23 @@ KNOWN_RACES = (
     ("Human", "Starfield.esm|0x0000347D"),
     ("Xenogrub", "Starfield.esm|0x0029A905"),
     ("Heatleech", "Starfield.esm|0x002AAD58"),
+    # 2.5.78: every other creature skeleton the add-on has a model of, by its folder's name. Read from the
+    # RACE records of Starfield.esm, 2026-12-23 (each names its skeleton's folder). One race covers every
+    # species on that skeleton. New ones go at the end: .blend files keep the place in this list.
+    ("BipedA", "Starfield.esm|0x00243BFC"),
+    ("Critter", "Starfield.esm|0x000176B6"),
+    ("FloaterA", "Starfield.esm|0x0002E9BB"),
+    ("FlyerA", "Starfield.esm|0x00243E11"),
+    ("HexapodA", "Starfield.esm|0x002CCAAA"),
+    ("HopperA", "Starfield.esm|0x0000A1D7"),
+    ("MantaA", "Starfield.esm|0x0028B3E4"),
+    ("MantidA", "Starfield.esm|0x0029F8A3"),
+    ("OctopedeA", "Starfield.esm|0x00015B13"),
+    ("QuadrupedA", "Starfield.esm|0x00050301"),
+    ("QuadrupedB", "Starfield.esm|0x002CCAB0"),
+    ("QuadrupedC", "Starfield.esm|0x00261647"),
+    ("SwimmerA", "Starfield.esm|0x0026AECC"),
+    ("Terrormorph", "Starfield.esm|0x0021A8D7"),
 )
 KNOWN_TAGS = ("ff", "social", "intimate", "furniture", "sleep", "birth", "nurse", "tame", "drain", "pump",
               "xeno", "vco",
@@ -279,9 +296,22 @@ def offset_value(x, y, z, heading):
             "heading": round(float(heading), 4)}
 
 
-def build_role(raw, name, race, offset):
-    """A role dict from the original (kept keys) and the panel's name, race text and offset (or None)."""
+def role_sex(role):
+    """ANY, FEMALE or MALE: a role's "gender" or "filters.gender" (docs/SCENE_SCHEMA.md; m and f work too)."""
+    g = role.get("gender") or (role.get("filters") or {}).get("gender") or ""
+    return {"f": "FEMALE", "female": "FEMALE", "m": "MALE", "male": "MALE"}.get(str(g).lower(), "ANY")
+
+
+def build_role(raw, name, race, offset, sex=None):
+    """A role dict from the original (kept keys) and the panel's name, race text, offset (or None) and
+    sex (ANY, FEMALE or MALE; None leaves it as it is)."""
     role = dict(raw) if raw else {}
+    if sex is not None and sex != role_sex(role):
+        role.pop("gender", None)
+        if isinstance(role.get("filters"), dict):
+            role["filters"] = {k: v for k, v in role["filters"].items() if k != "gender"}
+        if sex != "ANY":
+            role["gender"] = sex.lower()
     if name:
         role["name"] = name
     else:
@@ -301,8 +331,8 @@ def build_role(raw, name, race, offset):
     else:
         role["offset"] = offset
     if not raw:
-        # A new role in the pack's key order: name, filters, offset.
-        role = {k: role[k] for k in ("name", "filters", "offset") if k in role}
+        # A new role in the pack's key order: name, gender, filters, offset.
+        role = {k: role[k] for k in ("name", "gender", "filters", "offset") if k in role}
     return role
 
 

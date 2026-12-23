@@ -22,35 +22,27 @@ The bodies in these pictures wear a plain tunic that I added for the guide. Your
 
 ## 1. Make the pack folder
 
-The tool adds scenes to a pack file, but it does not make the file for you. You do this once for each pack.
+The tool makes the folders and the pack file for you. You do this once for each pack.
 
-1. **Make these folders** anywhere you like, but not inside the game's folder. The name `OSF` matters. `HugPack` can be your own name.
+1. **Open Blender** and press N with the mouse over the 3D view. The sidebar opens.
+2. **Click the SF Scene tab,** then **Open Scene Builder**. It opens in its own window.
+3. **Open New Pack** at the top, if it is folded.
+4. **Type** `Hug Pack` in Name.
+5. **Set Keep In** to a folder you like, but not inside the game's folder. This page uses `C:\Modding`, so make that folder first.
+6. **Click Make Pack.** Leave Undress Actors off, so everyone stays dressed.
 
-   ```
-   C:\Modding\HugPack\OSF\HugPack\clips
-   ```
+You now have this, and your clips will be saved in the `clips` folder:
 
-2. **Open Notepad** and paste this:
-
-   ```json
-   {
-     "schema": 1,
-     "name": "Hug Pack",
-     "pack": "HugPack",
-     "stripActors": false,
-     "scenes": []
-   }
-   ```
-
-3. **Save it** as `hugpack.osf.json` in `C:\Modding\HugPack\OSF\HugPack`, next to the `clips` folder. In the save box, set "Save as type" to "All files", or Notepad adds `.txt` to the name.
-
-`"stripActors": false` keeps everyone dressed.
+```
+C:\Modding\HugPack\OSF\HugPack\hugpack.osf.json
+C:\Modding\HugPack\OSF\HugPack\clips
+```
 
 ## 2. Bring in two people
 
-1. **Open Blender** and delete the cube, the camera and the light.
+1. **In the main Blender window,** delete the cube, the camera and the light.
 2. **Save the file** as `C:\Modding\HugPack\hug.blend`.
-3. **Press N** with the mouse over the 3D view. The sidebar opens. Click the **SF Model** tab. If the buttons look cut off, drag the sidebar's left edge to make it wider.
+3. **Click the SF Model tab** in the sidebar. If the buttons look cut off, drag the sidebar's left edge to make it wider.
 4. **Under Bring In a Model,** pick Race **Human**, Variant **Female** and Model **VCO Female**. Click **Import Model**.
 5. **Under Pose with Handles (IK),** click **Add IK Legs and Arms**. Large handles appear at the feet, hands, knees, elbows and head.
 6. **Do the same for the man:** Variant **Male**, Model **VCO Male**, **Import Model**, then **Add IK Legs and Arms**.
@@ -132,7 +124,7 @@ A cue does nothing on its own. A mod has to listen for it.
 ## 6. Export both clips
 
 1. **Click the SF Export tab.**
-2. **Set Export Path** to `C:\Modding\HugPack\OSF\HugPack\clips`.
+2. **Check that Export Path** is `C:\Modding\HugPack\OSF\HugPack\clips`. Make Pack set it for you.
 3. **Set the Target to her.** Under Name you should see "Writes hug_1_f_vco.gltf".
 4. **Click Export OSF Clip,** near the bottom of the tab.
 5. **Set the Target to him.** The line changes to "Writes hug_1_m_vco.gltf". Click **Export OSF Clip** again.
@@ -146,18 +138,17 @@ There is also a **Save/Export Set** button, which writes everyone at once. It ne
 ## 7. Build the scene
 
 1. **Click the SF Scene tab,** then **Open Scene Builder**. It opens in its own window.
-2. **Set Pack File** to your `hugpack.osf.json`. The folder button next to it lets you browse.
-3. **Click New Scene.**
-4. **Under This Scene,** type `hugpack.hug` in Id and `Hug` in Name. The id must be yours alone, so start it with your pack's name.
-5. **Under Add a Tag,** type `sif.word.hug` in Or Type Tags and click the **+** next to it. This is how SIF finds your scene when a mod asks for a "hug".
+2. **Check that Pack File** ends in `hugpack.osf.json`. Make Pack set it for you.
+3. **Under This Scene,** finish the Id so it reads `hugpack.hug`, and type `Hug` in Name. The id must be yours alone, so start it with your pack's name.
+4. **Under Add a Tag,** type `sif.word.hug` in Or Type Tags and click the **+** next to it. This is how SIF finds your scene when a mod asks for a "hug".
 
 ![The top of the Scene Builder with the hug filled in](images/02-scene-builder-top.png)
 
-6. **Under Roles,** there is one role called "human". Change its Name to `her`.
-7. **Click Add Role.** The new role starts as a Xenogrub. Change its Name to `him` and its Race to **Human**.
-8. **Under Stage 1,** click the small arrow next to her clip field and pick the clip that ends in `hug_1_f_vco.gltf`. For him, pick `hug_1_m_vco.gltf`.
-9. **Set Plays to Times** and Times to `4`. The hug plays four times, eight seconds in all, and then the scene ends.
-10. **Leave Cues on From export.** Your cue shows below it.
+5. **Under Roles,** there is one role called "human". Change its Name to `her` and its Sex to **Female**.
+6. **Click Add Role.** The new role starts as a Xenogrub. Change its Name to `him`, its Race to **Human** and its Sex to **Male**.
+7. **Under Stage 1,** click the small arrow next to her clip field and pick the clip that ends in `hug_1_f_vco.gltf`. For him, pick `hug_1_m_vco.gltf`.
+8. **Set Plays to Times** and Times to `4`. The hug plays four times, eight seconds in all, and then the scene ends.
+9. **Leave Cues on From export.** Your cue shows below it.
 
 ![The stage with both clips, and the Write buttons](images/02-scene-builder-stage.png)
 
@@ -173,18 +164,9 @@ You will see two warnings. Both are fine here:
 
 The tool keeps a copy of the old pack file next to the new one, with the date in its name. You can delete those copies when you are happy with the scene.
 
-**Say who is who.** The Scene Builder has no box for male or female, so either person could get either clip. To fix that, open `hugpack.osf.json` in Notepad and add a gender to both roles:
-
-```json
-{ "name": "her", "gender": "female", "filters": { "race": "Starfield.esm|0x0000347D" } },
-{ "name": "him", "gender": "male", "filters": { "race": "Starfield.esm|0x0000347D" } }
-```
-
-The tool keeps these when you load the scene and write it again.
-
 ## 9. Put it in the game
 
-1. **Zip the `OSF` folder** inside `C:\Modding\HugPack`. When you open the zip, `OSF` must be the first thing you see. Leave out the `.blend` file and the dated copies.
+1. **Click Zip Pack** in the Scene Builder. It checks your clips and makes `C:\Modding\HugPack\Hug Pack.zip`. If a clip is missing or broken, it says which one and makes no zip.
 2. **Install the zip** with your mod manager, like any other mod.
 3. **Check the result.** This file should now exist in the game's folder:
 
@@ -192,7 +174,7 @@ The tool keeps these when you load the scene and write it again.
    Data\OSF\HugPack\hugpack.osf.json
    ```
 
-When you change something later, change it in `C:\Modding\HugPack`, then zip and install again. The tool will not write to a pack inside the game's folder.
+When you change something later, change it in `C:\Modding\HugPack`, then click Zip Pack and install again. The tool will not write to a pack inside the game's folder.
 
 ## 10. See it play
 
@@ -224,9 +206,9 @@ SIF looks for a scene with the tag `sif.word.hug` that fits these two people.
 
 ## If it does not play
 
-- **The pack is not in the browser.** Check that the file is at `Data\OSF\HugPack\hugpack.osf.json` and does not end in `.txt`. Then look at the Mod Issues tab in OSF Settings, which lists mistakes in pack files. A missing comma is the most common one.
-- **The scene is there but will not start.** Check that the two people fit the roles: both human, and one man and one woman if you added the genders.
+- **The pack is not in the browser.** Check that the file is at `Data\OSF\HugPack\hugpack.osf.json`. Then look at the Mod Issues tab in OSF Settings, which lists mistakes in pack files. A missing comma is the most common one.
+- **The scene is there but will not start.** Check that the two people fit the roles: both human, and one man and one woman as you set in Sex.
 - **The two people stand inside each other.** Look at his clip in Blender first. If you moved him in Object Mode, put him back, move him with **Body** as in step 2, and export his clip again.
 - **It jumps each time it starts over.** Frame 48 is not the same as frame 1. Do the frame 48 part of step 4 again.
 - **"VCO" or "Geometry Bridge" is in the message when you import.** Turn on Starfield Geometry Bridge in Blender's preferences. If VCO is not found, set the VCO Folder in Scene Forge's preferences.
-- **The message says the pack has no "scenes" list.** The text from step 1 was not saved completely. Paste it again.
+- **Something the tool needs is not found.** Open **Setup** at the bottom of SF Model and click **Check Setup**. It names what is missing and what to do.

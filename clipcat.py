@@ -32,6 +32,9 @@ RACE_TEMPLATES = {
     "Xenogrub": ("LarvaA", "Grub.gltf"),
     "Heatleech": ("ParasiteA", "Heatleech.gltf"),
 }
+# 2.5.78: the other creature races are named like their templates folder; all its models' bones together
+# tell a clip of any species on that skeleton.
+RACE_TEMPLATES.update({n: (n,) for n, _ref in scenepack.KNOWN_RACES if n not in RACE_TEMPLATES})
 MATCH_SHARE = 0.6
 _cache = {}            # file -> (mtime, info)
 _template_names = {}   # race -> set of node names
@@ -63,11 +66,16 @@ def template_names(templates_dir):
     for race, parts in RACE_TEMPLATES.items():
         if race in _template_names:
             continue
-        try:
-            with open(os.path.join(templates_dir, *parts), encoding="utf-8") as f:
-                _template_names[race] = {n.get("name", "") for n in json.load(f).get("nodes", [])} - {""}
-        except (OSError, ValueError):
-            _template_names[race] = set()
+        path, names = os.path.join(templates_dir, *parts), set()
+        files = [path] if path.endswith(".gltf") else [
+            os.path.join(folder, n) for folder, _dirs, found in os.walk(path) for n in found if n.endswith(".gltf")]
+        for file in files:
+            try:
+                with open(file, encoding="utf-8") as f:
+                    names |= {n.get("name", "") for n in json.load(f).get("nodes", [])}
+            except (OSError, ValueError):
+                pass
+        _template_names[race] = names - {""}
     return _template_names
 
 

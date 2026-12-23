@@ -7,6 +7,7 @@ from . import poselib_bl
 from . import playset
 from . import sets_bl
 from . import sizesets_bl
+from . import starter_bl
 from . import props_bl
 from . import utils
 
@@ -60,6 +61,7 @@ class SSF_PT_Panel(bpy.types.Panel):
         row.operator("scene_forge.open_page", text="Attach...", icon='LINKED').page = 'ATTACH'
         look.tip(body, context, "Each opens in its own window. Poses: saved and game poses. "
                                  "Attach: contact point, bone tracking, hands and props.")
+        starter_bl.draw_setup(layout, context)
 
 
 def draw_top_bar(self, context):
