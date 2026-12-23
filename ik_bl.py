@@ -89,7 +89,7 @@ FINGER_NOTE = ("orange handles on the tips of the face fingers and one Face Fing
 
 
 class SSF_OT_IkAdd(bpy.types.Operator):
-    """Let you pose by pulling: grab COM (the hips) and move it down and the knees bend while the feet stay put; grab a foot or hand handle (orange) and the leg or arm follows. On a Xenogrub or the Heatleech: orange Body, Head and Tail handles bend the body along a curve. Nothing moves when you add it; the clip export still writes plain game keys"""
+    """Let you pose by pulling: grab COM (the hips) and move it down and the knees bend while the feet stay put; grab a foot or hand handle (orange) and the leg or arm follows. On a creature without legs: orange Body, Head and Tail handles bend the body along a curve, and each wing or fin has its own. Nothing moves when you add it; the clip export still writes plain game keys"""
     bl_idname = "scene_forge.ik_add"
     bl_label = "Add IK Legs and Arms"
     bl_options = {'REGISTER', 'UNDO'}
@@ -131,8 +131,12 @@ class SSF_OT_IkAdd(bpy.types.Operator):
             head = ", and the head" if any(l[0] == "C" for l in ikrig.limbs_of(armature)) else ""
             fingers = sum(1 for l in ikrig.limbs_of(armature) if ikrig.is_face(l))
             head += f", and the tips of the {fingers} face fingers" if fingers else ""
-            notes = [f"handles on the {len(legs)} feet of {armature.name} ({', '.join(l[4] for l in legs)}{head}); "
-                     f"{hips_label(armature)} are picked: press G to move the body, the feet stay put"]
+            ride = ikrig.rig_set(armature)[4]
+            stay = "the feet stay put" if any(l[5] not in ride for l in legs) else "the wings go with it"
+            notes = [f"handles on {armature.name}: {', '.join(l[4] for l in legs)}{head}; "
+                     f"{hips_label(armature)} are picked: press G to move the body, {stay}"]
+            if any(ikrig.one_bone(l) for l in legs):
+                notes.append("legs of one bone turn towards their handle (they have no knee to bend)")
         else:
             head = " and the head" if any(l[0] == "C" for l in ikrig.limbs_of(armature)) else ""
             notes = [f"handles on both feet and hands{head} of {armature.name}; COM (the hips) is picked: press G to move it"]
@@ -154,9 +158,11 @@ class SSF_OT_IkAdd(bpy.types.Operator):
 
 
     def _creature(self, context, armature, report):
-        tips = [k for k in report["segments"] if k.endswith("_Tip")]
-        notes = [f"orange handles Body, Head, Tail{', the two tail tips' if tips else ''} and a Mid handle "
-                 f"on each half on {armature.name}; Body is picked: G moves the creature, R turns it"]
+        sides = [k for k in report["segments"] if k not in ("Head", "Tail")]
+        what = "the two tail tips" if any(k.endswith("_Tip") for k in sides) else f"{len(sides)} wings or fins"
+        notes = [f"orange handles Body, {', '.join(k for k in report['segments'] if k not in sides)}"
+                 f"{', ' + what if sides else ''}, and a Mid handle on each part that bends, on {armature.name}; "
+                 "Body is picked: G moves the creature, R turns it"]
         if armature.pose.use_auto_ik:
             armature.pose.use_auto_ik = False
             notes.append("Auto IK switched off (the handles do its job)")
@@ -510,9 +516,11 @@ def draw_ik(layout, context):
                           "Remove, then Add: the poses stay and Head turns the whole head.", 'ERROR')
             draw_shrink(layout, context, armature)
             jaw = bodyrig.jaw_of(armature)
+            fins = any(s["anchor"] and not s["key"].endswith("_Tip") for s in bodyrig.find(armature))
             draw_help(layout, context, [
                 "Orange handles: Body moves it all; Head and Tail bend the body.",
                 "Mid handles shape the curve. R on Head or Tail turns only that end."]
+                + (["Each wing or fin has its own handle at its tip, and a Mid handle."] if fins else [])
                 + ([f"To open the mouth, turn the bone {jaw}."] if jaw else []))
         else:
             look.button(layout, "scene_forge.ik_add", "Add IK Body Curve", 'CON_SPLINEIK')
@@ -538,8 +546,11 @@ def draw_ik(layout, context):
         if ikrig.has_limb_body(armature):
             lines.append("Body handle (on the ground): G moves the whole actor, R turns it in place.")
         if legged:
-            lines += ["Pick Hips, G down: the legs bend, the feet stay. C_hips alone: the rear.",
+            entry = ikrig.rig_set(armature)
+            lines += [f"Pick Hips, G down: the legs bend, the feet stay. {entry[3]} alone: the rear.",
                       "Orange handles: each foot and its knee. R on a foot turns only the foot."]
+            if any(l[5] in entry[4] for l in ikrig.limbs_of(armature)):
+                lines.append("Arm and wing handles go along with the body.")
         else:
             lines += ["Pull COM down: knees bend. Orange handles: feet, hands, knees, elbows.",
                       "Turn a hand or foot: pick its handle, press R. The arm or leg stays."]

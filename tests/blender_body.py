@@ -12,7 +12,7 @@ viewport shows it with the body curve on (the open question: does Spline IK surv
 export bake), and the same check fails on the plain keys; no control bone or curve reaches the
 clip; Remove keeps the look and takes the curves away; a saved pose applies with it on; it
 survives save and reopen; lifting the Heatleech's head and tail lifts them with the tail
-tips attached; every LarvaA model takes it; a creature with legs is refused.
+tips attached; every LarvaA model takes it; a rig that is no game creature is refused.
 Prints one PASS/FAIL line per check and exits 1 on any failure.
 """
 import importlib.util
@@ -599,17 +599,20 @@ def main():
               and old == (end != "C_Head") and (body.jaw_of(arm) == "C_Head") == old and kept < (0.00001, 0.01),
               f"{on}, old {old}, kept {fmt(kept)}")
 
-    # 4. A creature with legs IK does not know yet is refused with a plain message, nothing added
-    # (Quadruped A, e.g. the Trihorn, takes IK Legs from 2.5.32: Quadruped B's Loxodonta does not).
+    # 4. A rig with legs that is no game creature's is refused with a plain message, nothing added
+    # (every game creature takes IK from 2.5.77: tests/blender_ikxeno.py; here its leg bones are renamed).
     res, top, arm = import_creature(scene, "QuadrupedB", "Loxodonta.gltf")
+    for b in arm.data.bones:
+        if b.name[2:] in ("Thigh", "Calf"):
+            b.name = b.name + "_Other"
     try:
         ik.check_rig(arm)
         said = ""
     except ik.IkProblem as err:
         said = str(err)
     r = bpy.ops.scene_forge.ik_add()
-    check("a creature with legs IK does not know (Loxodonta): refused, says legs come later, nothing added",
-          r == {'CANCELLED'} and "later version" in said and not ik.has_controls(arm) and not body.curves_of(arm), said)
+    check("a rig with legs IK does not know: refused, says why, nothing added",
+          r == {'CANCELLED'} and "game's own skeletons" in said and not ik.has_controls(arm) and not body.curves_of(arm), said)
 
 
 try:

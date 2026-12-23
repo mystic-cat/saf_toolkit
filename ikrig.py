@@ -91,6 +91,58 @@ QUADRUPED = (
     ("L", "L_BackAnkle", ("L_BackFemur", "L_BackTibia"), 0, "left back leg", "BackFoot", "BackKnee"),
     ("R", "R_BackAnkle", ("R_BackFemur", "R_BackTibia"), 0, "right back leg", "BackFoot", "BackKnee"),
 )
+# Every other creature with legs (2.5.77). A limb whose end bone is also its last bending bone has no
+# foot bone: the game's last leg bone runs from the last joint to the ground, so its handle sits on
+# the real foot tip, measured from the skin (foot_tip). A leg of one bone only turns towards its handle.
+def _pair(words, *limb):
+    """One limb on both sides: end bone, bending bones, plain name, handle word, bend handle word."""
+    tip, bones, plain, end, bend = limb
+    return tuple((s, f"{s}_{tip}", tuple(f"{s}_{b}" for b in bones), 0, plain.format(words[s]), end, bend)
+                 for s in ("L", "R"))
+
+
+_LR = {"L": "left", "R": "right"}
+BIPED = _pair(_LR, "Ankle", ("Thigh", "Calf"), "{} leg", "Foot", "Knee")
+BIPED_MORE = (
+    _pair(_LR, "WristFront", ("BicepsFront", "ForearmFront"), "{} arm", "Hand", "Elbow")
+    + _pair(_LR, "WristRear", ("BicepsRear", "ForearmRear"), "{} rear arm", "RearHand", "RearElbow"))
+QUADRUPED_B = (
+    _pair(_LR, "Wrist", ("Bicep", "Elbow"), "{} front leg", "FrontFoot", "FrontKnee")
+    + _pair(_LR, "Ankle", ("Thigh", "Calf"), "{} back leg", "BackFoot", "BackKnee"))
+FLYER = _pair(_LR, "Wrist", ("Biceps", "Forearm"), "{} wing", "Wing", "WingElbow")
+FLYER_MORE = _pair(_LR, "Foot", ("Thigh", "Calf"), "{} leg", "Foot", "Knee")
+HEXAPOD = tuple(l for part, plain in (("Front", "front"), ("Mid", "middle"), ("Back", "back"))
+                for l in _pair(_LR, f"Leg{part}3", (f"Leg{part}Font", f"Leg{part}2", f"Leg{part}3"),
+                               "{} " + plain + " leg", f"{part}Foot", f"{part}Knee"))
+HEXAPOD_MORE = _pair(_LR, "Arm3", ("ArmBase", "Arm1", "Arm2", "ArmElbow"), "{} arm", "Hand", "Elbow")
+HOPPER = tuple(l for part, plain in (("Front", "front"), ("Mid", "middle"), ("Back", "back"))
+               for l in _pair(_LR, f"{part}Leg4", (f"{part}Leg2", f"{part}Leg3", f"{part}Leg4"),
+                              "{} " + plain + " leg", f"{part}Foot", f"{part}Knee"))
+MANTID = (
+    _pair(_LR, "FrontLeg4", ("FrontLeg1", "FrontLeg2", "FrontLeg3", "FrontLeg4"), "{} front leg", "FrontFoot", "FrontKnee")
+    + _pair(_LR, "BackLeg4", ("BackLeg", "BackLeg2", "BackLeg3", "BackLeg4"), "{} back leg", "BackFoot", "BackKnee"))
+MANTID_MORE = (
+    _pair(_LR, "Wrist", ("Biceps", "Forarm"), "{} arm", "Hand", "Elbow")
+    + _pair(_LR, "FrontVentralWrist", ("FrontVentralBicep", "FrontVentralForeArm"), "{} front belly arm",
+            "BellyHand", "BellyElbow")
+    + _pair(_LR, "BackVentralWrist", ("BackVentralBicep", "BackVentralForeArm"), "{} back belly arm",
+            "BackBellyHand", "BackBellyElbow"))
+OCTOPEDE = tuple(l for i, k in enumerate("ABCD")
+                 for l in _pair(_LR, f"Leg{k}_3", (f"Leg{k}_1", f"Leg{k}_2", f"Leg{k}_3"), "{} leg " + str(i + 1),
+                                f"Foot{i + 1}", f"Knee{i + 1}"))
+OCTOPEDE_MORE = _pair(_LR, "Wrist", ("Biceps", "Forearm"), "{} arm", "Hand", "Elbow")
+CRITTER = tuple(l for bone, plain, word in (("FrontLegB1", "front leg", "FrontFoot"), ("MiddleLegA1", "middle leg", "MidFoot"),
+                                            ("MiddleLegB1", "second middle leg", "MidFoot2"), ("BackLegA1", "back leg", "BackFoot"))
+                for l in _pair(_LR, bone, (bone,), "{} " + plain, word, word + "Bend"))
+CRITTER_MORE = (
+    _pair(_LR, "FrontLegA2", ("FrontLegA1", "FrontLegA2"), "{} foremost leg", "FrontFoot2", "FrontFoot2Bend")
+    + _pair(_LR, "BackLegB1", ("BackLegB1",), "{} second back leg", "BackFoot2", "BackFoot2Bend")
+    + _pair(_LR, "BackLegC2", ("BackLegC1", "BackLegC2"), "{} hindmost leg", "BackFoot3", "BackFoot3Bend"))
+# Limbs only some models of the family have (a rig is known without them), by kind.
+MORE_LIMBS = {"biped": BIPED_MORE, "flyer": FLYER_MORE, "hexapod": HEXAPOD_MORE, "mantid": MANTID_MORE,
+              "octopede": OCTOPEDE_MORE, "critter": CRITTER_MORE}
+# A bone that tells the family from another with the same limb names (the flyer's feathers).
+RIG_MARKS = {"flyer": "L_Feather2"}
 # Head and neck (2.5.33): the neck bends like a leg towards a Head handle (on the head) with a
 # neck-bend handle (in front of the neck), both riding on the chest, so bending the spine carries
 # the head; R on the Head handle turns only the head. Side "C" marks it.
@@ -98,6 +150,11 @@ NECKS = {
     "human": (("C", "C_Head", ("C_Neck", "C_Neck1"), 0, "neck and head", "Head", "Neck"),),
     "terrormorph": (("C", "C_Head", ("C_Neck1", "C_Neck2", "C_Neck3"), 0, "neck and head", "Head", "Neck"),),
     "quadruped": (("C", "C_Head1", ("C_Neck1", "C_Neck2"), 0, "neck and head", "Head", "Neck"),),
+    "biped": (("C", "C_Head", ("C_Neck1", "C_Neck2", "C_Neck3", "C_Neck4"), 0, "neck and head", "Head", "Neck"),),
+    "quadruped_b": (("C", "C_Head", ("C_Neck", "C_Neck2", "C_Neck3", "C_Neck4", "C_Neck5", "C_Neck6"), 0,
+                     "neck and head", "Head", "Neck"),),
+    "flyer": (("C", "C_Head", ("C_spine4", "C_spine5", "C_spine6"), 0, "neck and head", "Head", "Neck"),),
+    "mantid": (("C", "C_Head1", ("C_Neck1", "C_Neck2", "C_Neck3"), 0, "neck and head", "Head", "Neck"),),
 }
 # The Terrormorph's face fingers (2.5.37): seven fingers on the head (A, B, C right; A, B left on
 # C_Head; D left and right on the jaw, each on its DBase bone), four bones each. Each finger's first
@@ -117,11 +174,21 @@ FACE_FINGERS = {
         for side in ("R", "L") for f in "ABCD")),
 }
 # kind, plain name, limbs, the hips bone (G on it moves the body over the planted feet), the
-# handles that ride on the hips (VCO's hands), the other body bone to pick with the hips.
+# handles that ride on the body (VCO's hands on the hips; a creature's arms and wings on the bone
+# they hang from), the other body bone to pick with the hips.
 RIG_SETS = (
+    # first: a flyer with legs has every limb name of a human (its feathers tell it, RIG_MARKS)
+    ("flyer", "Flyer", FLYER, "C_hips", ("Wing",), ("C_spine",)),
     ("human", "VCO body", LIMBS, HIPS, ("Hand",), ()),
     ("terrormorph", "Terrormorph", TERRORMORPH, "C_hips", (), ("C_spine",)),
     ("quadruped", "Quadruped", QUADRUPED, "C_hips", (), ("C_spine",)),
+    ("quadruped_b", "Quadruped B", QUADRUPED_B, "C_hips", (), ("C_spine",)),
+    ("biped", "Biped", BIPED, "C_hips", ("Hand", "RearHand"), ("C_Spine",)),
+    ("hexapod", "Hexapod", HEXAPOD, "C_Hips", ("Hand",), ("C_Spine",)),
+    ("hopper", "Hopper", HOPPER, "C_hips1", (), ("C_spine1",)),
+    ("mantid", "Mantid", MANTID, "C_hips", ("Hand", "BellyHand", "BackBellyHand"), ("C_Spine",)),
+    ("octopede", "Octopede", OCTOPEDE, "C_hips", ("Hand",), ("C_Spine1",)),
+    ("critter", "Critter", CRITTER, "C_hips1", (), ("C_spine1",)),
 )
 # A knee or elbow bent less than this counts as straight: its bend side comes from the body.
 STRAIGHT_M = 0.015
@@ -227,7 +294,7 @@ def rig_set(armature):
         return None
     names = armature.data.bones
     for entry in RIG_SETS:
-        if all(_has(names, l) for l in entry[2]):
+        if all(_has(names, l) for l in entry[2]) and RIG_MARKS.get(entry[0], entry[2][0][1]) in names:
             return entry
     return None
 
@@ -274,7 +341,8 @@ def wanted_limbs(armature):
     if entry is None:
         return [l for l in LIMBS if _has(names, l)]
     face = face_fingers(armature)
-    return (list(entry[2]) + [l for l in NECKS.get(entry[0], ()) if _has(names, l)]
+    more = MORE_LIMBS.get(entry[0], ())
+    return (list(entry[2]) + [l for l in more if _has(names, l)] + [l for l in NECKS.get(entry[0], ()) if _has(names, l)]
             + (list(face[2]) if face else []))
 
 
@@ -370,14 +438,67 @@ def _local(armature, name, visual):
     return rest_rel.inverted() @ visual[bone.parent.name].inverted() @ visual[name]
 
 
+def no_foot(limb):
+    """The limb has no foot bone (2.5.77): its last bending bone is also its end bone."""
+    return limb[1] == limb[2][-1]
+
+
+def one_bone(limb):
+    return len(limb[2]) == 1
+
+
+def foot_tip(armature, bone):
+    """The far end of a bone's skin at rest (armature space): the middle of the outermost tenth of
+    the points it holds. The bone's own tail when it has no skin in the file."""
+    head = armature.data.bones[bone].head_local
+    inv = armature.matrix_world.inverted()
+    pts = []
+    for o in bpy.data.objects:
+        if o.type != 'MESH' or not any(m.type == 'ARMATURE' and m.object == armature for m in o.modifiers):
+            continue
+        group = o.vertex_groups.get(bone)
+        if group is None:
+            continue
+        to_rig = inv @ o.matrix_world
+        pts += [to_rig @ v.co for v in o.data.vertices
+                if any(g.group == group.index and g.weight > 0.5 for g in v.groups)]
+    far = max(((p - head).length for p in pts), default=0.0)
+    if far < 1e-4:
+        return armature.data.bones[bone].tail_local.copy()
+    out = [p for p in pts if (p - head).length >= far * 0.9]
+    return sum(out, Vector()) / len(out)
+
+
+def end_rest(armature, limb):
+    """Where the limb ends at rest (armature space): its foot (hand) bone, or its foot tip. With the
+    IK on the tip is the helper chain's end, so it never changes with the skin."""
+    bones = armature.data.bones
+    if not no_foot(limb):
+        return bones[limb[1]].head_local.copy()
+    chain = bones.get(chain_name(limb, len(limb[2]) - 1))
+    return chain.tail_local.copy() if chain is not None else foot_tip(armature, limb[1])
+
+
+def end_now(armature, limb, at_rest=None):
+    """Where the limb ends in the pose as it shows (pose space)."""
+    pbone = armature.pose.bones[limb[1]]
+    if not no_foot(limb):
+        return pbone.head.copy()
+    return pbone.matrix @ pbone.bone.matrix_local.inverted() @ (at_rest or end_rest(armature, limb))
+
+
 def rest_directions(armature):
     """The rig's forward and up in pose space at rest (from the toes and COM)."""
     b = armature.data.bones
     if is_legged_creature(armature):
-        tips = [b[l[1]].head_local for l in limbs_of(armature) if is_leg(l)]
-        up = b[hips_of(armature)].head_local - sum(tips, Vector()) / len(tips)
+        entry = rig_set(armature)
+        tips = [end_rest(armature, l) for l in limbs_of(armature) if is_leg(l) and l[5] not in entry[4]]
+        if tips:
+            up = b[hips_of(armature)].head_local - sum(tips, Vector()) / len(tips)
+        else:   # a flyer without legs
+            up = armature.matrix_world.to_3x3().inverted() @ Vector((0.0, 0.0, 1.0))
         up.normalize()
-        front = next((x for x in ("C_Neck1", "C_spine5", "C_spine2") if x in b), None)
+        front = next((x for x in ("C_Neck1", "C_spine5", "C_spine2", "C_Neck", "C_Spine3", "C_Spine2") if x in b), None)
         forward = (b[front].head_local - b[hips_of(armature)].head_local) if front else up.orthogonal()
         forward = forward - up * forward.dot(up)
         if forward.length < 1e-6:
@@ -397,13 +518,13 @@ def rest_directions(armature):
 
 def _limb_length(armature, limb):
     b = armature.data.bones
-    joints = [b[n].head_local for n in limb[2]] + [b[limb[1]].head_local]
+    joints = [b[n].head_local for n in limb[2]] + [end_rest(armature, limb)]
     return sum((joints[i + 1] - joints[i]).length for i in range(len(joints) - 1))
 
 
 def _inner(heads):
     """The mean of a leg's inner joints (the knee; a three-bone leg's two middle joints)."""
-    inner = heads[1:]
+    inner = heads[1:] or heads   # a leg of one bone has no knee
     return sum(inner, Vector()) / len(inner)
 
 
@@ -417,14 +538,14 @@ def _bend_side(armature, limb, rest_dirs):
     whether the body's default was used (limb straight, or bent the wrong way a little)."""
     pb = armature.pose.bones
     root = limb[2][0]
-    a, m, c = pb[root].head, _inner([pb[n].head for n in limb[2]]), pb[limb[1]].head
+    a, m, c = pb[root].head, _inner([pb[n].head for n in limb[2]]), end_now(armature, limb)
     line = c - a
     off = _perp(m - a, line)
     parent = pb[root].parent
     turn = (parent.matrix @ parent.bone.matrix_local.inverted()).to_3x3() if parent else Matrix.Identity(3)
     if limb[3] == 0:  # the bend the leg has at rest
         b = armature.data.bones
-        ra, rc = b[root].head_local, b[limb[1]].head_local
+        ra, rc = b[root].head_local, end_rest(armature, limb)
         rest_off = _perp(_inner([b[n].head_local for n in limb[2]]) - ra, rc - ra)
         default = _perp(turn @ rest_off, line)
     else:
@@ -439,6 +560,8 @@ def _bend_side(armature, limb, rest_dirs):
 
 def _make_bones(context, armature, limbs):
     """Edit mode: per limb a target on the tip's rest, a pole, the helper chain and its riders."""
+    ends = {l: end_rest(armature, l) for l in limbs}
+    sizes = {l: _limb_length(armature, l) for l in limbs}
     view = context.view_layer
     keep_active = view.objects.active
     keep_mode = armature.mode
@@ -474,24 +597,29 @@ def _make_bones(context, armature, limbs):
         for limb in limbs:
             games = [eb[n] for n in limb[2]]
             tip = eb[limb[1]]
-            size = _limb_length(armature, limb)
+            size = sizes[limb]
             t = eb.new(target_name(limb))
             t.head, t.tail, t.roll = tip.head.copy(), tip.tail.copy(), tip.roll
-            t.length = max(0.12, size * 0.18)
+            if no_foot(limb):
+                turn = tip.tail - tip.head
+                t.head, t.tail = ends[limb], ends[limb] + turn
+                t.roll = tip.roll
+            t.length = max(0.12, size * 0.18) if size > 0.4 else max(0.02, size * 0.3)
             if is_face(limb):
                 t.length = max(0.03, size * 0.2)
                 t.parent = eb[FINGERS_JAW if limb in on_jaw else FINGERS]  # all seven move with Face Fingers
             elif limb[0] == "C":
                 t.parent = games[0].parent  # the head rides with the chest
             elif limb[5] in ride:
-                t.parent = eb[hips]  # the hands ride with the body; the feet stay on the floor
+                # the hands ride with the body; the feet stay on the floor
+                t.parent = eb[hips] if entry is None or entry[0] == "human" else games[0].parent
             p = eb.new(pole_name(limb))
             _pole_rest(p, t, eb[knee_of(limb)])
             chain = []
             for i, game in enumerate(games):
                 c = eb.new(chain_name(limb, i))
                 c.head = game.head.copy()
-                c.tail = (games[i + 1] if i + 1 < len(games) else tip).head.copy()
+                c.tail = games[i + 1].head.copy() if i + 1 < len(games) else ends[limb]
                 c.parent = chain[-1] if chain else games[0].parent
                 c.use_connect = bool(chain)
                 chain.append(c)
@@ -522,8 +650,8 @@ def _make_bones(context, armature, limbs):
             pbone.bone_group = group
             pbone.rotation_mode = 'QUATERNION'
             pbone.bone.show_wire = True
-        if is_face(limb):
-            armature.data.bones[pole_name(limb)].hide = True   # the bend handles stay out of the face
+        if is_face(limb) or one_bone(limb):   # the bend handles stay out of the face; one bone has no knee
+            armature.data.bones[pole_name(limb)].hide = True
     if any(is_face(l) for l in limbs):
         pb = armature.pose.bones
         for name in (FINGERS, FINGERS_JAW):
@@ -602,7 +730,10 @@ def _place(context, armature, limbs, side_local, rest_dirs, key_frame=None):
     for limb in limbs:
         root = pb[limb[2][0]]
         tips[limb] = pb[limb[1]].matrix.copy()
-        line = pb[limb[1]].head - root.head
+        end = end_now(armature, limb)
+        if no_foot(limb):   # the handle sits on the foot tip and is turned as the last leg bone
+            tips[limb].translation = end
+        line = end - root.head
         bend = _perp(_inner([pb[n].head for n in limb[2]]) - root.head, line)
         if bend.length >= STRAIGHT_M:
             side = bend  # bent: the pole goes in the limb's own plane
@@ -650,9 +781,12 @@ def _body_rest(armature):
     inv = mw.inverted()
     bones = armature.data.bones
     hips = mw @ bones[hips_of(armature)].head_local
-    feet = [mw @ bones[l[1]].head_local for l in limbs_of(armature)
+    feet = [mw @ end_rest(armature, l) for l in limbs_of(armature)
             if is_leg(l) and l[5] not in (rig_set(armature) or (0, 0, 0, 0, ("Hand",)))[4]]
-    ground = min((f.z for f in feet), default=hips.z - 0.9)
+    top = armature
+    while top.parent is not None:
+        top = top.parent
+    ground = min((f.z for f in feet), default=top.matrix_world.translation.z if is_legged_creature(armature) else hips.z - 0.9)
     base = Vector((hips.x, hips.y, ground))
     size = max((hips.z - ground) * 0.35, 0.1)
     return inv @ base, inv @ (base + Vector((0, 0, size)))
@@ -722,7 +856,8 @@ def _constrain(armature, limb):
     ik = pb[chain_name(limb, n - 1)].constraints.new('IK')
     ik.name = CONSTRAINT
     ik.target, ik.subtarget = armature, target_name(limb)
-    ik.pole_target, ik.pole_subtarget = armature, pole_name(limb)
+    if not one_bone(limb):
+        ik.pole_target, ik.pole_subtarget = armature, pole_name(limb)
     ik.chain_count = n
     ik.use_stretch = False
     for i in range(n):
@@ -730,6 +865,8 @@ def _constrain(armature, limb):
         c.name = CONSTRAINT
         c.target, c.subtarget = armature, rider_name(limb, i)
         c.target_space = c.owner_space = 'POSE'
+    if no_foot(limb):   # the last leg bone rides the chain: its foot tip is the chain's end
+        return ik
     tip = pb[limb[1]]
     c = tip.constraints.new('COPY_LOCATION')
     c.name = CONSTRAINT
@@ -750,6 +887,8 @@ def _angle(a, b):
 
 def _fit_pole_angle(context, armature, limb, ik, want):
     """The pole angle that keeps the limb as it was (want: pose matrices before the controls)."""
+    if one_bone(limb):
+        return 0.0
     pb = armature.pose.bones
 
     def err(angle):
@@ -1267,7 +1406,7 @@ def hand_twists(armature, limb):
     """[(twist bone, share)] of a limb: the children of its middle bone (forearm, calf) named
     after its end bone + '_Twist' (VCO: R_Wrist_Twist, _Twist1, _Twist2; the calf has none)."""
     bones = armature.data.bones
-    mid = bones.get(limb[2][1])
+    mid = None if no_foot(limb) else bones.get(limb[2][1])
     if mid is None:
         return []
     names = sorted(c.name for c in mid.children if c.name.startswith(limb[1] + "_Twist") and not is_control(c.name))
@@ -1294,7 +1433,7 @@ def chain_bones(armature):
         out.extend(limb[2])
         out.append(limb[1])
         out.extend(n for n, _s in twist_bones(armature, limb))
-    return out
+    return list(dict.fromkeys(out))   # a leg without a foot bone names its last bone twice
 
 
 def _twist(armature, limb):

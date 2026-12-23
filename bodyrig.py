@@ -1,5 +1,6 @@
 """IK Body Curve: pose a long creature without legs by pulling handles, the Xenogrub (LarvaA,
-every model) and the Heatleech (ParasiteA).
+every model) and the Heatleech (ParasiteA); since 2.5.77 also the floaters, mantas and swimmers, whose
+wings and fins get a curve each (_family).
 
 These rigs have no COM bone (COM is the armature object), no connected bone and no bone whose
 tail points at its child, so the spine cannot take Blender's IK directly. As IK Legs and Arms
@@ -110,7 +111,7 @@ def _front(armature, line):
 
 def jaw_of(armature):
     """C_Head's name when the Head handle holds a bone behind it (C_Head is the jaw, posed by itself)."""
-    if not is_body(armature):
+    if not is_body(armature) or _family(armature):
         return None
     end = find(armature)[0]["end"]
     b = armature.data.bones[end]
@@ -132,6 +133,73 @@ def old_head(armature):
     return _skull(armature, line) != "C_Head"
 
 
+# Floaters, mantas and swimmers (2.5.77): the root bone of the front part, of the long back part, and
+# whether their side chains (wings, fins) get a curve each. A part too short to bend (a swimmer's neck,
+# a floater's top) is one stiff piece with one handle; the bones past it turn by themselves.
+def _family(armature):
+    """(front roots, back root) of a floater, manta or swimmer, else None."""
+    bones = armature.data.bones
+    roots = [b.name for b in bones if b.parent is None and not ikrig.is_control(b.name)]
+    have = set(roots)
+    if have == {"C_spine", "C_neck"}:
+        return ["C_neck"], "C_spine"                      # swimmer
+    if have == {"C_spine", "C_tail"}:
+        return ["C_spine"], "C_tail"                      # manta
+    if "C_hips" in have and have <= {"C_hips", "C_spine", "C_BodyDeform_Def"} and not any(
+            b.name.startswith(("L_", "R_")) and _depth(b, b.name[:2]) >= LONG_SIDE for b in bones):
+        return [n for n in ("C_spine", "C_BodyDeform_Def") if n in have], "C_hips"   # floater
+    return None
+
+
+def _stem_line(bone):
+    """bone and the bones numbered after it (C_hips, C_hips2, ... C_Hips5), parents first."""
+    stem = bone.name.rstrip("0123456789").lower()
+    out = [bone]
+    while True:
+        kid = next((c for c in _kids(out[-1]) if c.name.rstrip("0123456789").lower() == stem), None)
+        if kid is None:
+            return out
+        out.append(kid)
+
+
+def _bendable(line):
+    """The whole line when it has joints to bend, else its first joint's bones (a stiff piece)."""
+    groups = _groups(line)
+    return line if len(groups) >= MIN_JOINTS else line[:len(groups[0])]
+
+
+def _find_family(armature, family):
+    bones = armature.data.bones
+    fronts, back = family
+    segs = []
+    if fronts:
+        line = _bendable(_stem_line(bones[fronts[0]]))
+        seg = _segment("Head", line)
+        if is_stiff(seg):   # a floater's deform bone sits on its top's joint and goes with it
+            seg["bones"] = [n for n in fronts[1:]] + seg["bones"]
+            seg["groups"] = [list(seg["bones"])]
+        segs.append(seg)
+    segs.append(_segment("Tail", _bendable(_stem_line(bones[back]))))
+    on_body = {n for s in segs for n in s["bones"]}
+    for b in bones:   # wings and fins: a curve each, starting on the body bone they hang from
+        if ikrig.is_control(b.name) or not b.name.startswith(("L_", "R_")) or b.parent is None:
+            continue
+        if b.parent.name.startswith(b.name[:2]) or b.parent.name not in on_body:
+            continue
+        line = _stem_line(b)
+        if len(_groups(line)) >= MIN_JOINTS:
+            seg = _segment(b.name.rstrip("0123456789"), line, anchor=b.parent.name)
+            seg["parent"] = anchor_name(seg)      # its handles go with the body
+            seg["side"] = True
+            segs.append(seg)
+    return segs
+
+
+def is_stiff(seg):
+    """One joint: a stiff piece held by its end handle (no Mid handle, no curve)."""
+    return len(seg["groups"]) < 2
+
+
 def find(armature):
     """The body's segments: Head (front half), Tail (back half), then the tail tips if any.
     Raises ikrig.IkProblem with a plain message when the rig is not such a creature."""
@@ -139,9 +207,11 @@ def find(armature):
         raise ikrig.IkProblem("Pick an actor with a rig as the Target first.")
     bones = armature.data.bones
     roots = [b for b in bones if b.parent is None and not ikrig.is_control(b.name)]
-    not_body = (f"{armature.name} is not a rig IK knows: IK Legs and Arms works on a VCO body, the "
-                "Terrormorph and the Quadruped A and C creatures, the body curve on the Xenogrub and the "
-                "Heatleech. Other creatures come in a later version.")
+    not_body = (f"{armature.name} is not a rig IK knows: IK Legs and Arms works on a VCO body and "
+                "the game's creatures with legs, the body curve on its creatures without.")
+    family = _family(armature)
+    if family:
+        return _find_family(armature, family)
     if len(roots) != 2 or not all(r.name.startswith("C_") for r in roots):
         raise ikrig.IkProblem(not_body)
     lines = [_line(r, "C_") for r in roots]
@@ -169,9 +239,8 @@ def find(armature):
             continue
         if _depth(b, b.name[:2]) >= LONG_SIDE:
             raise ikrig.IkProblem(
-                f"{armature.name} has legs or arms ({b.name}); IK Legs works on the Terrormorph and the "
-                "Quadruped A and C creatures, other creatures with legs come in a later version. The body "
-                "curve works on the Xenogrub and the Heatleech.")
+                f"{armature.name} has legs or arms ({b.name}) that are not a game creature's; IK "
+                "knows the game's own skeletons.")
     return segs
 
 
@@ -203,7 +272,7 @@ def anchor_name(seg):
 
 
 def handle_names(segs):
-    return [BODY] + [n for s in segs for n in (end_name(s), mid_name(s))]
+    return [BODY] + [n for s in segs for n in ((end_name(s),) if is_stiff(s) else (end_name(s), mid_name(s)))]
 
 
 def curve_name(armature, seg):
@@ -215,6 +284,11 @@ def _start(seg):
     return anchor_name(seg) if seg["anchor"] else BODY
 
 
+def carrier_name(seg, i):
+    """The control bone rider i hangs on: its helper, or a stiff piece's own handle."""
+    return end_name(seg) if is_stiff(seg) else helper_name(seg, i)
+
+
 def _riders(seg):
     """[(helper index, game bone)]: each game bone rides the helper starting at its joint; the
     last joint's bones ride the last helper (at its tail)."""
@@ -222,7 +296,7 @@ def _riders(seg):
     out = []
     for i, group in enumerate(g):
         for name in group:
-            out.append((min(i, len(g) - 2), name))
+            out.append((max(0, min(i, len(g) - 2)), name))
     return out
 
 
@@ -250,11 +324,16 @@ def _make_bones(context, armature, segs):
         layer = [i for i, on in enumerate(armature.data.layers) if on][:1] or [0]
         layers = [i == layer[0] for i in range(32)]
         made = []
-        head, tail = segs[0], segs[1]
+        body_segs = [s for s in segs if not s["anchor"]]
+        head, tail = body_segs[0], body_segs[-1]
         p_front, p_back = eb[head["bones"][0]].head.copy(), eb[tail["bones"][0]].head.copy()
         front_end, back_end = eb[head["end"]].head.copy(), eb[tail["end"]].head.copy()
-        length = max((front_end - back_end).length, 0.05)
-        along = (front_end - back_end).normalized()
+        span = front_end - back_end
+        if span.length < 0.05:   # a round body: both parts start and end in the middle
+            span = max((b.head - p_front for b in eb), key=lambda v: v.length).copy()
+            span = span if span.length > 0.05 else Vector((0.0, 0.0, 0.3))
+        length = max(span.length, 0.05)
+        along = span.normalized()
         body = eb.new(BODY)
         body.head = (p_front + p_back) / 2
         body.tail = body.head + along * length * 0.25
@@ -262,7 +341,7 @@ def _make_bones(context, armature, segs):
         for seg in segs:
             pts = [eb[g[0]].head.copy() for g in seg["groups"]]
             seg_len = sum((pts[i + 1] - pts[i]).length for i in range(len(pts) - 1))
-            size = max(seg_len * 0.3, 0.04)
+            size = max(seg_len * 0.3, 0.04) if not is_stiff(seg) else length * 0.4
             if seg["anchor"]:
                 a = eb.new(anchor_name(seg))
                 a.head = pts[0]
@@ -281,18 +360,21 @@ def _make_bones(context, armature, segs):
                 h.use_connect = i > 0
                 helpers.append(h)
                 prev = h
-            for i, game in _riders(seg):
-                g = eb[game]
-                r = eb.new(rider_name(game))
-                r.head, r.tail, r.roll = g.head.copy(), g.tail.copy(), g.roll
-                r.parent = helpers[i]
-                made.append(r)
             parent = eb[seg["parent"]]
             end_game = eb[seg["end"]]
             e = eb.new(end_name(seg))
             e.head, e.tail, e.roll = end_game.head.copy(), end_game.tail.copy(), end_game.roll
             e.length = size
             e.parent = parent
+            for i, game in _riders(seg):
+                g = eb[game]
+                r = eb.new(rider_name(game))
+                r.head, r.tail, r.roll = g.head.copy(), g.tail.copy(), g.roll
+                r.parent = helpers[i] if helpers else e
+                made.append(r)
+            if is_stiff(seg):
+                made.append(e)
+                continue
             m = eb.new(mid_name(seg))
             m.head = (pts[0] + pts[-1]) / 2
             m.tail = m.head + (pts[-1] - pts[0]).normalized() * size * 0.6
@@ -326,6 +408,8 @@ def _make_curves(context, armature, segs):
     pb = armature.pose.bones
     collections = list(armature.users_collection) or [context.scene.collection]
     for seg in segs:
+        if is_stiff(seg):
+            continue
         name = curve_name(armature, seg)
         old = bpy.data.objects.get(name)
         if old is not None:
@@ -427,8 +511,9 @@ def scale_pairs(armature):
             if parent is not None and parent.name in where:
                 expr += f"/(1+(e-1)*{ramp(parent.name):.6g})"
             else:
-                handles["m"] = mid_name(seg)
-                expr += "*m"
+                if not is_stiff(seg):
+                    handles["m"] = mid_name(seg)
+                    expr += "*m"
                 if parent is None or parent.name not in every:
                     handles["b"] = BODY
                     expr += "*b"
@@ -476,10 +561,12 @@ def _place(context, armature, segs, want, key_frame=None):
     def carried(bone, by, by_matrix):
         return by_matrix @ bones[by].matrix_local.inverted() @ bones[bone].matrix_local
 
-    root = segs[0]["bones"][0]
+    root = segs[0]["end"] if is_stiff(segs[0]) else segs[0]["bones"][0]
     _set(context, pb[BODY], carried(BODY, root, want[root]), key_frame)
     for seg in segs:
         _set(context, pb[end_name(seg)], carried(end_name(seg), seg["end"], want[seg["end"]]), key_frame)
+        if is_stiff(seg):
+            continue
         if seg["anchor"]:
             start = carried(anchor_name(seg), seg["anchor"], want[seg["anchor"]]).translation
         else:
@@ -500,7 +587,7 @@ def _fit_riders(context, armature, segs, want, key_frame=None):
         ikrig._update(context)
         for i, game in _riders(seg):
             rider = pb[rider_name(game)]
-            helper = pb[helper_name(seg, i)]
+            helper = pb[carrier_name(seg, i)]
             m = rider.bone.matrix_local.inverted() @ helper.bone.matrix_local @ helper.matrix.inverted() @ want[game]
             loc, rot, _scale = m.decompose()
             rider.location = loc
@@ -652,10 +739,18 @@ def _factors(segs, seg, index):
     ramp = index / (n - 1) if n > 1 else 1.0
     handles = {"e": end_name(seg), "m": mid_name(seg), "b": BODY}
     expr = f"*(1+(e-1)*{ramp:.6g})*m*b"
-    if seg["anchor"]:            # a tail tip goes with the end of the half it leaves
+    if is_stiff(seg):
+        del handles["m"]
+        expr = f"*(1+(e-1)*{ramp:.6g})*b"
+    if seg["anchor"]:            # a tail tip (or fin) goes with the joint it leaves
         host = next(s for s in segs if seg["anchor"] in s["bones"])
-        handles.update({"t": end_name(host), "u": mid_name(host)})
-        expr += "*t*u"
+        at = next(i for i, g in enumerate(host["groups"]) if seg["anchor"] in g)
+        place = at / (len(host["groups"]) - 1) if not is_stiff(host) else 1.0
+        handles["t"] = end_name(host)
+        expr += f"*(1+(t-1)*{place:.6g})" if place < 1.0 else "*t"
+        if not is_stiff(host):
+            handles["u"] = mid_name(host)
+            expr += "*u"
     return expr, handles
 
 
@@ -698,7 +793,7 @@ def section_drivers(armature):
                 def shown(d, game=game, i=i, j=j):
                     ikrig._prop_var(d, "o", armature, f'pose.bones["{game}"].scale[{i}]')
                     ikrig._transform_var(d, "p", armature, "")
-                    ikrig._transform_var(d, "h", armature, helper_name(seg, j))
+                    ikrig._transform_var(d, "h", armature, carrier_name(seg, j))
                 drive(rider, i, shown, "o*p/h" + extra, handles)
 
 
@@ -759,7 +854,7 @@ def add_sections(context, armature):
     """Turn sections on for this rig, in every animation of it. Returns [(animation, frames)]
     whose scale keys were rewritten."""
     if not is_body(armature):
-        raise ikrig.IkProblem("Add IK Body Curve first (Xenogrub and Heatleech).")
+        raise ikrig.IkProblem("Add IK Body Curve first (creatures without legs).")
     if sections_on(armature):
         return []
     scene = context.scene

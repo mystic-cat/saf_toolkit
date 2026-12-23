@@ -48,7 +48,7 @@ Saving and loading your own poses, game poses and takes, finding a loop in a tak
 ## 5. Posing with handles (IK)
 Not written yet. File: `05-ik.md`
 
-People, legged creatures, and the body curve on the Xenogrub and Heatleech. What happens to your keys when you take the handles off.
+People, every creature with legs, and the body curve on creatures without (grubs, floaters, mantas, swimmers). What happens to your keys when you take the handles off.
 - [IMAGE: a person with the handles showing]
 - [IMAGE: a Xenogrub with the body curve]
 

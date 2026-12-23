@@ -155,7 +155,7 @@ For a scene that plays at one creature size (e.g. a Xenogrub nurse version at 0.
 
 **Adult** then **Set Size** puts it back to full size.
 
-**Sizing with the IK on (2.5.39).** Set Size, or S on the actor's top object, works with every IK on, in either order: IK first and then sized, or sized first and then IK added. This covers IK Legs and Arms with the Body handle (her, the Terrormorph with its face fingers, Quadruped A and C) and the IK Body Curve (the Xenogrub, the Heatleech).
+**Sizing with the IK on (2.5.39).** Set Size, or S on the actor's top object, works with every IK on, in either order: IK first and then sized, or sized first and then IK added. This covers IK Legs and Arms with the Body handle and the IK Body Curve, on every creature.
 - Every bone and the mesh show at their full-size place times the size, and nothing stretches.
 - The clip is the same at any size.
 - **Before 2.5.39** the actor broke when sized. The Body handle's hold on COM dropped the size, and the body curve stayed at the size it had when the IK was added.
@@ -541,7 +541,39 @@ The rest works as with IK Legs and Arms:
 - Export OSF Clip writes the pose the viewport shows (the test proves 0.002 mm), never the handles or curves;
 - Save Pose and the pose list work with it on (a picked handle counts as its half of the body, Body as all of it).
 
-The curve objects (`SSF_IK_curve_<rig>_Head` and the others) are hidden in the outliner and are not part of the actor; leave them alone. Creatures with legs are refused for now ("IK for creatures with legs comes in a later version").
+The curve objects (`SSF_IK_curve_<rig>_Head` and the others) are hidden in the outliner and are not part of the actor; leave them alone. 
+
+### IK on every creature (2.5.77)
+
+Every creature model in the tool takes IK. Set the Target and click the button in **Pose with Handles (IK)**; the tool picks the right kind.
+
+**Creatures with legs** get **Add IK Legs and Arms**. Pick Hips and G: the body moves, the feet stay.
+
+| Creature | Legs | Also, on models that have them |
+| --- | --- | --- |
+| BipedA | 2 legs | front arms, rear arms, head and neck |
+| QuadrupedA, QuadrupedC | 4 legs | head and neck |
+| QuadrupedB | 4 legs | head and the long neck |
+| HexapodA | 6 legs | the two big arms |
+| HopperA | 6 legs | |
+| MantidA | 4 legs | arms, front and back belly arms, head and neck |
+| OctopedeA | 8 legs (Foot1 to Foot4 on each side, front to back) | arms |
+| FlyerA | wings | legs, head and neck |
+| Critter | 8 small legs | up to 6 more |
+| Terrormorph | 6 legs and arms | head and neck, face fingers |
+
+- **Arms and wings go with the body**, as a person's hands do. Feet stay where they are.
+- **Foot on the ground:** the last leg bone of a Hexapod, Hopper, Mantid, Octopede or Critter runs from the last joint to the ground, with no foot bone. The handle sits on the real foot tip, measured from the skin. R on such a handle does nothing: the leg's angle comes from the knee handle.
+- **A Critter's legs of one bone** have no knee, so they turn towards their handle and cannot stretch to it. Move the body far and the foot leaves its spot.
+- Tails, jaws, antennae, toes and the wings of Hoppers and Mantids are turned directly, as before.
+
+**Creatures without legs** get **Add IK Body Curve**:
+
+- **MantaA:** Body, Head and Tail with their Mid handles, and one handle and a Mid handle on every wing with three joints or more.
+- **SwimmerA:** the same for the tail and the fins. The neck is one stiff piece on the Head handle; C_head and C_jaw turn directly.
+- **FloaterA:** Body, Head (the top) and Tail (what hangs below). Where the lower body has fewer than three joints, Tail is one stiff piece with no Mid handle. Loose cloth bones are left to the game.
+
+The test (`tests/blender_ikxeno.py`) runs all 226 models: adding, sizing and removing move nothing on the keyed frames.
 
 ### Cues (body events)
 
