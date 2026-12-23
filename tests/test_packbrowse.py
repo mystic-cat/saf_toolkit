@@ -290,6 +290,42 @@ class SetTests(Base):
             ps.save()
 
 
+class ReviewTests(Base):
+    def test_reviewed_usual_cue_and_one_zip(self):
+        home, s = os.path.join(self.tmp, "all"), self.scene["demo.pair"]
+        with self.assertRaises(pb.PatchError):
+            pb.pack_all(home)
+        for pack in ("One", "Two"):
+            ps = pb.PatchSet(home, pack)
+            p, _ = pb.make_patch(s, "mate")
+            self.assertTrue(pb.add_usual(p, "sif.seed", 0.8))
+            self.assertFalse(pb.add_usual(p, "sif.seed=0.5", 0.5))      # it has a seed cue already
+            self.assertEqual(p.view().parts[-1].cues()[-1][1], {"at": 0.8, "id": "sif.seed"})
+            ps.put(s, p)
+            ps.reviewed |= {s.id.lower(), "demo.skipped"}
+            ps.save()
+        empty = pb.PatchSet(home, "Three")                              # only skipped scenes so far
+        empty.reviewed.add("x")
+        empty.save()
+        self.assertEqual(pb.PatchSet(home, "Three").reviewed, {"x"})
+        self.assertEqual(pb.PatchSet(home, "One").reviewed, {s.id.lower(), "demo.skipped"})
+        path, packs = pb.pack_all(home)
+        self.assertEqual(packs, [("One", 1), ("Two", 1)])
+        with zipfile.ZipFile(path) as zf:
+            names = [n for n in zf.namelist() if n.endswith(".osf.json")]
+            self.assertEqual(len(names), 2)
+            for n in names:
+                self.assertEqual(json.loads(zf.read(n))["scenes"][0]["id"], "ffp." + s.id)
+        self.assertEqual(pb.pack_all(home)[1], packs)                   # its own zip is not taken in
+
+    def test_seconds(self):
+        self.assertEqual(pb.fraction_of(14.5, 18.0), 0.8056)
+        self.assertEqual(pb.fraction_of(18.0, 18.0), 0.9999)
+        for bad in ((19, 18.0), (1, None)):
+            with self.assertRaises(pb.PatchError):
+                pb.fraction_of(*bad)
+
+
 @unittest.skipUnless(EXAMPLE and os.path.isdir(EXAMPLE), "the example pack is not installed here")
 class ExamplePackTests(Base):
     def test_every_scene_round_trips(self):

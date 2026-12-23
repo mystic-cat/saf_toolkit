@@ -568,6 +568,25 @@ def position(mode, value):
     return {"at": mode.lower()}
 
 
+def fraction_of(seconds, length):
+    """A time in the clip as the 0 to 1 place a cue is written at."""
+    if not length:
+        raise PatchError("the clip's length is not known here; give the place as part of the clip")
+    if not 0 <= seconds <= length:
+        raise PatchError(f"the clip runs from 0 to {length:.2f} s")
+    return min(round(seconds / length, 4), 0.9999)
+
+
+def add_usual(patch, cue_id, at):
+    """Put a cue on the last stage, unless the scene has that cue already. True when added."""
+    view = patch.view()
+    name = vocab.cue_split(cue_id)[0]
+    if not view.parts or any(vocab.cue_split(c)[0] == name for c in view.cue_ids()):
+        return False
+    add_cue(patch, len(view.parts) - 1, cue_id, "FRACTION", at)
+    return True
+
+
 def add_cue(patch, part_index, cue_id, mode="FRACTION", value=0.5, every_loop=False):
     part = _part(patch, part_index)
     if not cue_id.strip():
@@ -789,6 +808,7 @@ class PatchSet:
         self.folder = os.path.join(self.home, self.title)
         self.zip = self.folder + ".zip"
         self.patches = {}        # original scene id, lower case -> Patch
+        self.reviewed = set()    # original scene ids, lower case, he has gone through
         self._files = []         # relative paths this patch wrote last time
         self._load()
 
@@ -800,6 +820,7 @@ class PatchSet:
             with open(side, encoding="utf-8") as fh:
                 data = json.load(fh)
             self._files = [f for f in data["files"] if self._mine(f)]
+            self.reviewed = {str(s).lower() for s in data.get("reviewed", [])}
             for new_id, e in data["scenes"].items():
                 with open(os.path.join(self.folder, e["file"]), encoding="utf-8") as fh:
                     doc = json.load(fh)
@@ -875,7 +896,8 @@ class PatchSet:
         extra = f"SFSE/{self.title} - needs {needs}.txt"
         for rel, text in list(texts.items()) + [(extra, self.note_text())]:
             _write(os.path.join(self.folder, rel), text)
-        _write(side, json.dumps({"sceneForgePatch": 1, "pack": self.pack, "files": sorted(texts), "scenes": listed},
+        _write(side, json.dumps({"sceneForgePatch": 1, "pack": self.pack, "files": sorted(texts),
+                                 "reviewed": sorted(self.reviewed), "scenes": listed},
                                 indent=1, ensure_ascii=False))
         for rel in self._files:
             if rel not in texts and os.path.isfile(os.path.join(self.folder, rel)):
@@ -901,6 +923,45 @@ class PatchSet:
 
     def remove(self, scene_id):
         return self.patches.pop(scene_id.lower(), None) is not None
+
+
+ALL_ZIP = "All FF patches.zip"
+
+
+def pack_all(home, game_data=""):
+    """Write every patch in this folder into one zip. Returns (zip path, [(pack, scenes)])."""
+    home = os.path.abspath(home)
+    texts, packs = {}, []
+    for name in sorted(os.listdir(home)) if os.path.isdir(home) else []:
+        side = os.path.join(home, name, SIDECAR)
+        if not os.path.isfile(side):
+            continue
+        try:
+            with open(side, encoding="utf-8") as fh:
+                pack = json.load(fh)["pack"]
+        except (OSError, ValueError, KeyError, TypeError) as err:
+            raise PatchError(f"the patch in {name} does not read ({err})")
+        ps = PatchSet(home, pack, game_data)
+        if not ps.patches:
+            continue
+        for rel, text in ps.files()[0].items():
+            if rel in texts:
+                raise PatchError(f"two patches would write {rel}")
+            texts[rel] = text
+        packs.append((pack, len(ps.patches)))
+    if not packs:
+        raise PatchError("no pack has a patched scene yet")
+    note = ("All FF patches\n\nLets Fertility Framework and SIF use scenes of these packs. INSTALL EACH ORIGINAL PACK TOO:\n"
+            "this holds no animations, only scene lists that name their clips.\n\n"
+            + "".join(f"  {p}: {n} scene(s)\n" for p, n in packs)
+            + "\nInstall this in place of the single patches, not beside them.\n"
+              "(This file also tells mod managers that OSF belongs in the Data folder. The game does not read it.)\n")
+    out = os.path.join(home, ALL_ZIP)
+    with zipfile.ZipFile(out + ".tmp", "w", zipfile.ZIP_DEFLATED) as zf:
+        for rel, text in sorted(texts.items()) + [("SFSE/All FF patches - needs the original packs.txt", note)]:
+            zf.writestr(rel, text)
+    os.replace(out + ".tmp", out)
+    return out, packs
 
 
 def _write(path, text):

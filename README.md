@@ -604,6 +604,10 @@ To check clips already on disk (a pack folder, or single files): `python tools/c
 3. On a patched scene: click a role to change its race or sex, add tags from the same lists as the Scene Builder, and per stage set how it plays, leave it out, or add, change and remove cues (part of the clip, frame, start, end or leaving; every loop).
 4. Every change is saved at once in **Patches In** (blank: `Documents\Scene Forge Patches`): a folder this window reopens, and `<pack> FF patch.zip`. Install the zip beside the original, which is still needed: the patch holds scene lists only, no animations. If the author updates the pack, scenes that changed are marked; **Start Over** makes that one again.
 
+**Reviewing a pack scene by scene (2.5.75).** Set **Show** to **Not reviewed** and pick the first scene. Check the actors, add tags and cues (the first change makes the FF version), then click **Done, Next Scene**, or **Skip** to leave it out. The marks are kept with the patch, so you can stop and go on later. Each stage shows its length, and a cue can be placed in **Seconds**. **Usual Cue** puts the cue you use most on the last stage of every ticked scene that does not have it yet.
+
+**Pack All Patches** writes the patches of every pack into one `All FF patches.zip`. Install it in place of the single zips. Each original pack is still needed.
+
 The new scenes have their own ids (`ffp.` + the original's), because OSF keeps only the first scene with an id. A patch that would lose any field of the original is refused. The Scene Builder now refuses scenes that use role templates or clip settings, which it would have dropped on writing.
 
 ## Folder structure

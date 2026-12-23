@@ -22,7 +22,8 @@ STATE_LOOK = {pb.READY: ("Ready", 'CHECKMARK'), pb.NEEDS: ("Needs a patch", 'TOO
               "STALE": ("Original changed", 'ERROR')}
 SEX_ITEMS = [('ANY', "Any", "Either sex"), ('FEMALE', "Female", "Only a woman or a female creature"),
              ('MALE', "Male", "Only a man or a male creature")]
-PLACE_ITEMS = [('FRACTION', "Part of the clip", "0 is the start, 0.5 halfway, 0.99 the end"),
+PLACE_ITEMS = [('SECONDS', "Seconds", "Seconds from the start of the clip; written as its part of the clip"),
+               ('FRACTION', "Part of the clip", "0 is the start, 0.5 halfway, 0.99 the end"),
                ('FRAME', "Frame", "A frame of the clip, counted from 0 at 30 frames a second"),
                ('ENTER', "Start of the stage", "When the stage begins"),
                ('END', "End of the clip", "The first time the clip reaches its end"),
@@ -30,7 +31,7 @@ PLACE_ITEMS = [('FRACTION', "Part of the clip", "0 is the start, 0.5 halfway, 0.
 MANY = 8       # stages drawn before the rest are folded away
 
 # What was read from disk. Nothing here is saved in the .blend.
-_read = {"folder": "", "files": [], "scenes": {}, "packs": [], "finder": None, "missing": {}, "set": None, "seconds": {}}
+_read = {"folder": "", "files": [], "scenes": {}, "packs": [], "finder": None, "missing": {}, "set": None, "seconds": {}, "draft": None}
 _keep = {}
 
 
@@ -124,6 +125,7 @@ def fill_rows(br, context, keep=""):
             state = "STALE" if ps.stale(s) else "PATCHED"
         row.state = state
         row.tick = row.key in ticked
+        row.done = ps is not None and row.key in ps.reviewed
     br.index = next((i for i, r in enumerate(br.rows) if r.key == keep), 0 if len(br.rows) else -1)
     sync(br)
 
@@ -131,7 +133,7 @@ def fill_rows(br, context, keep=""):
 def sync(br):
     """The role names of the patch on screen, for the tag picker."""
     br.roles.clear()
-    p = shown_patch(br)
+    p = work_patch(br)
     for i, r in enumerate(p.view().roles if p is not None else []):
         br.roles.add().name = r["name"] or str(i + 1)
 
@@ -157,6 +159,29 @@ def shown_patch(br):
     return ps.get(row.key) if row is not None and ps is not None else None
 
 
+def make(br, scene):
+    """(patch, notes): the scene's FF version from the word, race and stage settings above."""
+    race = dict(scenepack.KNOWN_RACES).get(br.race.capitalize())
+    word = "" if br.word == 'NONE' else br.word
+    return pb.make_patch(scene, word, [None if pb.race_of(r) else race for r in scene.roles], None,
+                         br.times if br.plays == 'COUNT' else None)
+
+
+def work_patch(br):
+    """The picked scene's patch, else the one its first change would start from (not saved)."""
+    p = shown_patch(br)
+    row, scene = active(br)
+    if p is not None or scene is None:
+        return p
+    key = (br.pack, row.key, br.word, br.race, br.plays, br.times)
+    if _read["draft"] is None or _read["draft"][0] != key:
+        try:
+            _read["draft"] = (key, make(br, scene)[0])
+        except pb.PatchError:
+            _read["draft"] = (key, None)
+    return _read["draft"][1]
+
+
 def read_folder(br, context):
     folder = bpy.path.abspath(br.folder).strip()
     files = pb.scan(folder)
@@ -167,7 +192,7 @@ def read_folder(br, context):
                 scenes[s.id.lower()] = s
                 counts[s.pack] = counts.get(s.pack, 0) + 1
     _read.update(folder=folder, files=files, scenes=scenes, packs=sorted(counts.items(), key=lambda e: e[0].lower()),
-                 finder=pb.ClipFinder(scene_bl.game_data_folder(context)), missing={}, set=None, seconds={})
+                 finder=pb.ClipFinder(scene_bl.game_data_folder(context)), missing={}, set=None, seconds={}, draft=None)
     names = [p for p, _n in _read["packs"]]
     br.pack = br.pack if br.pack in names else names[0] if names else 'NONE'
     fill_rows(br, context)
@@ -184,6 +209,7 @@ class SSF_BrowseRow(bpy.types.PropertyGroup):
     state: bpy.props.StringProperty()
     own: bpy.props.StringProperty()
     why: bpy.props.StringProperty()
+    done: bpy.props.BoolProperty()
     tick: bpy.props.BoolProperty(name="Pick", description="Take this scene along when you make FF versions")
 
 
@@ -204,6 +230,7 @@ class SSF_BrowseData(bpy.types.PropertyGroup):
         ('ALL', "All", "Every scene"), ('READY', "Ready", "FF and SIF can use these as they are"),
         ('NEEDS', "Needs a patch", "These work once they have an FF version"),
         ('BLOCKED', "Can't play yet", "Something else is in the way; pick a scene to see what"),
+        ('TODO', "Not reviewed", "Scenes you have not marked Done or skipped"),
         ('PATCHED', "Patched", "Scenes in your patch")])
     rows: bpy.props.CollectionProperty(type=SSF_BrowseRow)
     index: bpy.props.IntProperty(name="Scene", description="Click a scene to see what it needs", default=-1, update=on_index)
@@ -220,6 +247,10 @@ class SSF_BrowseData(bpy.types.PropertyGroup):
         ('KEEP', "As the pack has it", "A stage that holds waits for the player's Advance key"),
         ('COUNT', "Plays a number of times", "Then the scene moves on by itself")])
     times: bpy.props.IntProperty(name="Times", default=5, min=1, max=999)
+    usual_beat: bpy.props.EnumProperty(name="Cue", description="The cue you put on most scenes", items=cues_bl.beat_items)
+    usual_other: bpy.props.StringProperty(name="Cue Id", description="Any id, e.g. mymod.flash")
+    usual_value: bpy.props.StringProperty(name="Value", description="For cues that take one; blank for none")
+    usual_at: bpy.props.FloatProperty(name="Part of the Clip", default=0.8, min=0.0, max=0.9999, precision=4, step=1)
 
 
 class SSF_UL_BrowseScenes(bpy.types.UIList):
@@ -229,6 +260,8 @@ class SSF_UL_BrowseScenes(bpy.types.UIList):
         row = layout.row(align=True)
         row.prop(item, "tick", text="")
         row.label(text=item.name, icon=STATE_LOOK.get(item.state, ("", 'DOT'))[1])
+        if item.done:
+            row.label(text="", icon='CHECKMARK')
 
     def draw_filter(self, _context, _layout):
         pass
@@ -241,6 +274,9 @@ def shown(br, row):
     """Whether the list shows this row."""
     if br.show == 'PATCHED':
         if row.state not in ("PATCHED", "STALE"):
+            return False
+    elif br.show == 'TODO':
+        if row.done:
             return False
     elif br.show != 'ALL' and row.own != br.show:
         return False
@@ -264,25 +300,34 @@ def refresh(context):
         area.tag_redraw()
 
 
+def put_back(ps, scene, old):
+    if old is None:
+        ps.remove(scene.id)
+    else:
+        ps.patches[scene.id.lower()] = old
+
+
 def change(op, context, what, said=""):
-    """Run what(patch) on the picked scene's patch and save it; on any problem nothing has changed."""
+    """Run what(patch) on the picked scene's patch and save it; on any problem nothing has changed.
+    A scene without one gets it here, from the settings above (2.5.75)."""
     br = data(context)
     _row, scene = active(br)
     ps, old = None, None
     try:
         ps = patch_set(br, context)
         old = ps.get(scene.id) if scene is not None else None
-        if old is None:
-            raise pb.PatchError("make the FF version first")
+        start = old or work_patch(br)
+        if start is None:
+            raise pb.PatchError("pick a scene first")
         if ps.stale(scene):
             raise pb.PatchError("the original changed since this was made; use Start Over")
-        new = copy.deepcopy(old)
+        new = copy.deepcopy(start)
         what(new)
         ps.put(scene, new)
         ps.save()
     except (pb.PatchError, vocab.VocabError, OSError) as err:
-        if old is not None:
-            ps.patches[scene.id.lower()] = old
+        if ps is not None and scene is not None:
+            put_back(ps, scene, old)
         op.report({'WARNING'}, str(err)[:1].upper() + str(err)[1:])
         return {'CANCELLED'}
     refresh(context)
@@ -379,8 +424,6 @@ class SSF_OT_PatchMake(bpy.types.Operator):
         if not rows or br.word in ("", 'NONE'):
             self.report({'WARNING'}, "Pick a scene first")
             return {'CANCELLED'}
-        race = dict(scenepack.KNOWN_RACES).get(br.race.capitalize())
-        loops = br.times if br.plays == 'COUNT' else None
         made, had, notes = 0, 0, []
         ps, before = None, {}
         try:
@@ -391,7 +434,7 @@ class SSF_OT_PatchMake(bpy.types.Operator):
                 if ps.get(s.id) is not None and not self.again:
                     had += 1
                     continue
-                p, said = pb.make_patch(s, br.word, [None if pb.race_of(r) else race for r in s.roles], None, loops)
+                p, said = make(br, s)
                 ps.put(s, p)
                 notes += said
                 made += 1
@@ -414,6 +457,119 @@ class SSF_OT_PatchMake(bpy.types.Operator):
                 print("Pack Browser:", n)
         self.report({'INFO'}, text)
         return {'FINISHED'}
+
+
+def ticked_or_picked(br):
+    row, _scene = active(br)
+    return [r for r in br.rows if r.tick] or ([row] if row is not None else [])
+
+
+class SSF_OT_PatchUsual(bpy.types.Operator):
+    """Put the usual cue on the last stage of every ticked scene (none ticked: the picked one), making FF versions where there are none. Scenes that have this cue already are left alone"""
+    bl_idname = "scene_forge.patch_usual"
+    bl_label = "Add Usual Cue"
+
+    def execute(self, context):
+        br = data(context)
+        rows = ticked_or_picked(br)
+        cid = cue_id_of(br.usual_beat, br.usual_other, br.usual_value)
+        if not rows or not cid:
+            self.report({'WARNING'}, "Pick a scene and a cue first")
+            return {'CANCELLED'}
+        added, had, old_ones, ps, before = 0, 0, 0, None, {}
+        try:
+            ps = patch_set(br, context)
+            before = dict(ps.patches)
+            for r in rows:
+                s = _read["scenes"][r.key]
+                if ps.stale(s):
+                    old_ones += 1
+                    continue
+                p = copy.deepcopy(ps.get(s.id)) or make(br, s)[0]
+                if pb.add_usual(p, cid, br.usual_at):
+                    ps.put(s, p)
+                    added += 1
+                else:
+                    had += 1
+            if added:
+                ps.save()
+        except (pb.PatchError, vocab.VocabError, OSError) as err:
+            if ps is not None:
+                ps.patches = before
+            self.report({'ERROR'}, f"Nothing changed: {err}")
+            return {'CANCELLED'}
+        refresh(context)
+        self.report({'INFO'}, f"{cid} put on {added} scene(s)" + (f"; {had} already have it" if had else "")
+                    + (f"; {old_ones} left alone, their original changed" if old_ones else ""))
+        return {'FINISHED'}
+
+
+class SSF_OT_BrowseNext(bpy.types.Operator):
+    bl_idname = "scene_forge.browse_next"
+    bl_label = "Done, Next Scene"
+    skip: bpy.props.BoolProperty(default=False, options={'HIDDEN', 'SKIP_SAVE'})
+
+    @classmethod
+    def description(cls, _context, properties):
+        return ("Mark this scene reviewed without adding it to the patch, and go to the next one" if properties.skip else
+                "Mark this scene reviewed, put it in the patch if it is not there yet, and go to the next one the list shows")
+
+    def execute(self, context):
+        br = data(context)
+        row, scene = active(br)
+        if scene is None:
+            self.report({'WARNING'}, "Pick a scene first")
+            return {'CANCELLED'}
+        ps, old, was = None, None, None
+        try:
+            ps = patch_set(br, context)
+            old, was = ps.get(scene.id), set(ps.reviewed)
+            if not self.skip:
+                if ps.stale(scene):
+                    raise pb.PatchError("the original changed since this was made; use Start Over")
+                if old is None:
+                    ps.put(scene, make(br, scene)[0])
+            ps.reviewed.add(row.key)
+            ps.save()
+        except (pb.PatchError, OSError) as err:
+            if was is not None:
+                ps.reviewed = was
+                put_back(ps, scene, old)
+            self.report({'WARNING'}, str(err)[:1].upper() + str(err)[1:])
+            return {'CANCELLED'}
+        at, key = br.index, row.key
+        refresh(context)
+        order = list(range(at + 1, len(br.rows))) + list(range(at))
+        left = [i for i in order if not br.rows[i].done and shown(br, br.rows[i])]
+        what = "skipped" if self.skip else "done"
+        if left:
+            br.index = left[0]
+            self.report({'INFO'}, f"{key} {what}; {len(left)} shown to go")
+        else:
+            self.report({'INFO'}, f"{key} {what}; every scene shown here is reviewed")
+        return {'FINISHED'}
+
+
+class SSF_OT_PatchPackAll(bpy.types.Operator):
+    """Write the patches of every pack in Patches In into one zip for your mod manager. Install it in place of the single patches"""
+    bl_idname = "scene_forge.patch_pack_all"
+    bl_label = "Pack All Patches"
+
+    def execute(self, context):
+        try:
+            path, packs = pb.pack_all(home(data(context)), scene_bl.game_data_folder(context))
+        except (pb.PatchError, OSError) as err:
+            self.report({'WARNING'}, str(err)[:1].upper() + str(err)[1:])
+            return {'CANCELLED'}
+        self.report({'INFO'}, f"{sum(n for _p, n in packs)} scene(s) of {len(packs)} pack(s) in {path}")
+        show_file(path)
+        return {'FINISHED'}
+
+
+def show_file(path):
+    if not bpy.app.background:
+        import subprocess
+        subprocess.Popen(["explorer.exe", "/select,", os.path.normpath(path)])
 
 
 class SSF_OT_PatchRemove(bpy.types.Operator):
@@ -453,7 +609,7 @@ class SSF_OT_PatchRole(bpy.types.Operator):
     sex: bpy.props.EnumProperty(name="Sex", items=SEX_ITEMS)
 
     def invoke(self, context, _event):
-        p = shown_patch(data(context))
+        p = work_patch(data(context))
         if p is None:
             return {'CANCELLED'}
         r = p.view().roles[self.role]
@@ -498,6 +654,18 @@ class SSF_OT_PatchTagAdd(bpy.types.Operator):
         return change(self, context, lambda p: pb.set_tag(p, scene_bl.picked_tag(br)))
 
 
+def cue_entry(beat):
+    return next((e for e in vocab.get().cues if cues_bl.beat_key(e["id"]) == beat), None)
+
+
+def cue_id_of(beat, other, value):
+    e = cue_entry(beat)
+    if e is None:
+        return other.strip()
+    value = (value.strip() or vocab.fixed_value(e)) if vocab.takes_value(e) else ""
+    return e["id"] + (f"={value}" if value else "")
+
+
 class SSF_OT_PatchCue(bpy.types.Operator):
     """Add a cue to this stage, or change it"""
     bl_idname = "scene_forge.patch_cue"
@@ -510,10 +678,17 @@ class SSF_OT_PatchCue(bpy.types.Operator):
     place: bpy.props.EnumProperty(name="When", items=PLACE_ITEMS)
     fraction: bpy.props.FloatProperty(name="Part of the Clip", default=0.5, min=0.0, max=0.9999, precision=4, step=1)
     frame: bpy.props.IntProperty(name="Frame", default=0, min=0)
+    seconds: bpy.props.FloatProperty(name="Seconds", default=0.0, min=0.0, precision=2, step=10)
     every_loop: bpy.props.BoolProperty(name="Every Loop", description="Fire each time the clip repeats, not only the first")
 
-    def entry(self):
-        return next((e for e in vocab.get().cues if cues_bl.beat_key(e["id"]) == self.beat), None)
+    def length(self, context):
+        """The seconds of the stage's first clip, which OSF times its cues on; None when not known."""
+        br = data(context)
+        _row, scene = active(br)
+        p = work_patch(br)
+        parts = p.view().parts if p is not None else []
+        clips = parts[self.part].clips if self.part < len(parts) else []
+        return seconds(scene, clips[0]) if clips else None
 
     def fill(self, cue):
         """Show an existing cue in the fields."""
@@ -531,7 +706,7 @@ class SSF_OT_PatchCue(bpy.types.Operator):
             self.place, self.fraction = 'FRACTION', float(at or 0.0)
 
     def invoke(self, context, _event):
-        p = shown_patch(data(context))
+        p = work_patch(data(context))
         if p is None:
             return {'CANCELLED'}
         if self.cue >= 0:
@@ -545,32 +720,34 @@ class SSF_OT_PatchCue(bpy.types.Operator):
     def draw(self, context):
         col = look.fields(self.layout)
         col.prop(self, "beat")
-        e = self.entry()
+        e = cue_entry(self.beat)
         if self.beat == 'OTHER':
             col.prop(self, "other")
         elif e is not None and vocab.takes_value(e):
             col.prop(self, "value")
         col.prop(self, "place")
-        if self.place in ('FRACTION', 'FRAME'):
-            col.prop(self, "fraction" if self.place == 'FRACTION' else "frame")
+        if self.place in ('FRACTION', 'FRAME', 'SECONDS'):
+            col.prop(self, self.place.lower())
             col.prop(self, "every_loop")
+            length = self.length(context)
+            look.note(self.layout, context, f"The clip runs {length:.2f} s" if length else "The clip's length is not known here",
+                      'TIME', inset=20)
         if e is not None:
             look.note(self.layout, context, e.get("use", ""), 'INFO', inset=20)
 
-    def cue_id(self):
-        e = self.entry()
-        if e is None:
-            return self.other.strip()
-        value = (self.value.strip() or vocab.fixed_value(e)) if vocab.takes_value(e) else ""
-        return e["id"] + (f"={value}" if value else "")
-
     def execute(self, context):
-        cid = self.cue_id()
-        spot = self.frame if self.place == 'FRAME' else self.fraction
-        loop = self.every_loop and self.place in ('FRACTION', 'FRAME')
+        cid = cue_id_of(self.beat, self.other, self.value)
+        place, spot = self.place, self.frame if self.place == 'FRAME' else self.fraction
+        if place == 'SECONDS':
+            try:
+                place, spot = 'FRACTION', pb.fraction_of(self.seconds, self.length(context))
+            except pb.PatchError as err:
+                self.report({'WARNING'}, str(err)[:1].upper() + str(err)[1:])
+                return {'CANCELLED'}
+        loop = self.every_loop and place in ('FRACTION', 'FRAME')
         if self.cue >= 0:
-            return change(self, context, lambda p: pb.edit_cue(p, self.part, self.cue, cid, self.place, spot, loop))
-        return change(self, context, lambda p: pb.add_cue(p, self.part, cid, self.place, spot, loop))
+            return change(self, context, lambda p: pb.edit_cue(p, self.part, self.cue, cid, place, spot, loop))
+        return change(self, context, lambda p: pb.add_cue(p, self.part, cid, place, spot, loop))
 
 
 class SSF_OT_PatchCueRemove(bpy.types.Operator):
@@ -594,7 +771,7 @@ class SSF_OT_PatchLoops(bpy.types.Operator):
     every: bpy.props.BoolProperty(name="Every Stage", description="Set all of this scene's stages the same")
 
     def invoke(self, context, _event):
-        p = shown_patch(data(context))
+        p = work_patch(data(context))
         if p is None:
             return {'CANCELLED'}
         now = p.view().parts[self.part].stage.get("loops", 1)
@@ -637,9 +814,7 @@ class SSF_OT_PatchShow(bpy.types.Operator):
         if ps is None or not os.path.isfile(ps.zip):
             self.report({'WARNING'}, "This pack has no patch yet")
             return {'CANCELLED'}
-        if not bpy.app.background:
-            import subprocess
-            subprocess.Popen(["explorer.exe", "/select,", os.path.normpath(ps.zip)])
+        show_file(ps.zip)
         return {'FINISHED'}
 
 
@@ -654,13 +829,13 @@ def plays_text(part):
     return {"ONCE": "once", "COUNT": f"{loops} times", "HOLD": "until Advance", "TIMER": f"{timer:g} s"}[mode]
 
 
-def cue_text(cue):
+def cue_text(cue, length=None):
     at = f"frame {cue['atFrame']}" if "atFrame" in cue else \
-        f"at {cue['at']:g}" if isinstance(cue.get("at"), (int, float)) else str(cue.get("at", ""))
+        f"at {cue['at']:g}" + (f" ({cue['at'] * length:.1f} s)" if length else "") if isinstance(cue.get("at"), (int, float)) else str(cue.get("at", ""))
     return f"{cue.get('id') or cue.get('request')}  {at}" + ("  every loop" if cue.get("repeat") == "loop" else "")
 
 
-def draw_stages(layout, context, scene, patched):
+def draw_stages(layout, context, scene, patched, original):
     parts = scene.parts
     for i, p in enumerate(parts):
         if i == MANY and not look.is_open(context.scene, "browsestages", True):
@@ -670,7 +845,8 @@ def draw_stages(layout, context, scene, patched):
             break
         box = layout.box().column(align=True)
         row = box.row()
-        row.label(text=p.label, icon='PLAY')
+        length = seconds(original, p.clips[0]) if p.clips else None
+        row.label(text=p.label + (f"  ({length:.1f} s)" if length else ""), icon='PLAY')
         if patched and p.timing:
             row.operator("scene_forge.patch_loops", text=f"Plays {plays_text(p)}").part = i
             row.operator("scene_forge.patch_stage_drop", text="", icon='X', emboss=False).part = i
@@ -682,7 +858,7 @@ def draw_stages(layout, context, scene, patched):
             box.label(text=f"{who or n + 1}: {ref.rsplit('/', 1)[-1]}")
         for k, c in p.cues():
             row = box.row(align=True)
-            row.label(text=cue_text(c), icon='MARKER')
+            row.label(text=cue_text(c, length), icon='MARKER')
             if patched:
                 op = row.operator("scene_forge.patch_cue", text="", icon='GREASEPENCIL', emboss=False)
                 op.part, op.cue = i, k
@@ -713,7 +889,10 @@ def draw_original(layout, context, row, scene):
 
 
 def draw_patch(layout, context, br, row, scene, patch):
-    body = look.section(layout, "FF Version", 'PACKAGE')
+    saved = shown_patch(br) is not None
+    body = look.section(layout, "FF Version" if saved else "FF Version (not made yet)", 'PACKAGE')
+    if not saved:
+        look.note(body, context, "Any change here makes it, with the word, race and stages set in Make FF Versions.", 'INFO')
     if row.state == "STALE":
         look.note(body, context, "The original changed since this was made. Start Over makes it again.", 'ERROR')
     view = patch.view()
@@ -740,11 +919,16 @@ def draw_patch(layout, context, br, row, scene, patch):
         sub = look.group(body, f"To Check ({len(warned)})")
         for w in warned:
             look.note(sub, context, w[:1].upper() + w[1:], 'ERROR')
-    line = look.buttons(body)
-    line.operator("scene_forge.patch_make", text="Start Over", icon='LOOP_BACK').again = True
-    line.operator("scene_forge.patch_remove", icon='X')
+    if saved:
+        line = look.buttons(body)
+        line.operator("scene_forge.patch_make", text="Start Over", icon='LOOP_BACK').again = True
+        line.operator("scene_forge.patch_remove", icon='X')
     body = look.section(layout, f"Stages and Cues ({len(view.parts)})", 'SEQUENCE')
-    draw_stages(body, context, view, row.state != "STALE")
+    draw_stages(body, context, view, row.state != "STALE", scene)
+    look.button(body, "scene_forge.patch_usual", "Add Usual Cue", 'ADD')
+    line = look.buttons(layout, main=True)
+    line.operator("scene_forge.browse_next", icon='CHECKMARK').skip = False
+    line.operator("scene_forge.browse_next", text="Skip", icon='FORWARD').skip = True
 
 
 class SSF_PT_PackBrowser(bpy.types.Panel):
@@ -785,7 +969,8 @@ class SSF_PT_PackBrowser(bpy.types.Panel):
         count = {k: sum(1 for r in br.rows if r.own == k) for k in (pb.READY, pb.NEEDS, pb.BLOCKED)}
         in_patch = sum(1 for r in br.rows if r.state in ("PATCHED", "STALE"))
         look.note(body, context, f"Ready {count[pb.READY]}, needs a patch {count[pb.NEEDS]}, can't play yet "
-                                 f"{count[pb.BLOCKED]}; {in_patch} in your patch")
+                                 f"{count[pb.BLOCKED]}; {in_patch} in your patch, "
+                                 f"{sum(1 for r in br.rows if r.done)} reviewed")
         line = look.buttons(body)
         line.operator("scene_forge.browse_tick", text="Pick All Shown", icon='CHECKBOX_HLT').on = True
         line.operator("scene_forge.browse_tick", text="Pick None", icon='CHECKBOX_DEHLT').on = False
@@ -800,6 +985,18 @@ class SSF_PT_PackBrowser(bpy.types.Panel):
             col.prop(br, "times")
         look.button(body, "scene_forge.patch_make", f"Make FF Version of {ticked} Scenes" if ticked > 1 else
                     "Make FF Version", 'ADD', main=True)
+
+        body = look.section(left, "Usual Cue", 'MARKER')
+        col = look.fields(body)
+        col.prop(br, "usual_beat")
+        e = cue_entry(br.usual_beat)
+        if br.usual_beat == 'OTHER':
+            col.prop(br, "usual_other")
+        elif e is not None and vocab.takes_value(e):
+            col.prop(br, "usual_value")
+        col.prop(br, "usual_at")
+        look.button(body, "scene_forge.patch_usual", f"Add to Last Stage of {ticked} Scenes" if ticked > 1 else
+                    "Add to Last Stage", 'ADD')
 
         row, scene = active(br)
         if scene is not None:
@@ -816,22 +1013,24 @@ class SSF_PT_PackBrowser(bpy.types.Panel):
             look.button(body, "scene_forge.patch_show", icon='FILE_FOLDER')
         else:
             look.note(body, context, "No scene of this pack is in a patch yet")
+        look.button(body, "scene_forge.patch_pack_all", icon='FILE_ARCHIVE')
 
     @staticmethod
     def draw_scene(layout, context, br, row, scene):
         draw_original(layout, context, row, scene)
-        patch = shown_patch(br)
+        patch = work_patch(br)
         if patch is not None:
             draw_patch(layout, context, br, row, scene, patch)
         else:
             body = look.section(layout, f"Stages and Cues ({len(scene.parts)})", 'SEQUENCE')
-            draw_stages(body, context, scene, False)
+            draw_stages(body, context, scene, False, scene)
 
 
 classes = (SSF_BrowseRole, SSF_BrowseRow, SSF_BrowseData, SSF_UL_BrowseScenes, SSF_OT_OpenPackBrowser,
            SSF_OT_BrowseFolder, SSF_OT_BrowseRead, SSF_OT_BrowseTick, SSF_OT_PatchMake, SSF_OT_PatchRemove,
            SSF_OT_PatchRole, SSF_OT_PatchTag, SSF_OT_PatchTagAdd, SSF_OT_PatchCue, SSF_OT_PatchCueRemove,
-           SSF_OT_PatchLoops, SSF_OT_PatchStageDrop, SSF_OT_PatchShow, SSF_PT_PackBrowser)
+           SSF_OT_PatchLoops, SSF_OT_PatchStageDrop, SSF_OT_PatchShow, SSF_OT_PatchUsual,
+           SSF_OT_BrowseNext, SSF_OT_PatchPackAll, SSF_PT_PackBrowser)
 
 
 def register_props():

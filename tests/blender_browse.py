@@ -199,6 +199,47 @@ def main():
     names = set(re.findall(r"icon='(\w+)'", code)) | {i for _t, i in bb.STATE_LOOK.values()}
     check("every icon exists in this Blender", names <= icons, names - icons)
 
+    # reviewing one after the other (2.5.75)
+    clip = json.dumps({"accessors": [{"max": [10.0]}], "animations": [{"samplers": [{"input": 0}]}]}).encode()
+    for n in ("a_m.glb", "a_f.glb"):
+        with open(os.path.join(naf, n), "wb") as fh:
+            fh.write(clip)
+    ops.browse_read()
+    br.show, br.index = 'TODO', 0
+    check("nothing patched or reviewed yet", not bb.known_set(br).patches and not any(r.done for r in br.rows))
+    log = draw(bb.SSF_PT_PackBrowser)
+    check("an unpatched scene can be edited at once", ("operator", "scene_forge.patch_cue", "Add Cue...") in log
+          and ("label", "FF Version (not made yet)") in log and not any("Start Over" in str(e) for e in log))
+    ops.patch_cue(part=1, beat='OTHER', other="my.flash", place='SECONDS', seconds=2.5)
+    check("a cue in seconds makes the FF version", br.rows[0].state == "PATCHED"
+          and patch().raw["stages"][1]["cue"] == [{"at": 0.25, "id": "my.flash"}], patch() and patch().raw["stages"])
+    check("lengths and times are shown", "(10.0 s)" in str(draw(bb.SSF_PT_PackBrowser)) and "(2.5 s)" in str(draw(bb.SSF_PT_PackBrowser)))
+    check("past the end: refused", refused(lambda: ops.patch_cue(part=1, beat='OTHER', other="x", place='SECONDS', seconds=11)))
+    ops.browse_next()
+    check("Done goes to the next scene", br.rows[0].done and br.rows[br.index].name == "t.gone")
+    ops.browse_next(skip=True)
+    check("Skip leaves it out of the patch", br.rows[1].done and br.rows[1].state == "BLOCKED" and br.rows[br.index].name == "t.ready")
+    ops.browse_next()
+    check("Done makes the FF version", br.rows[2].state == "PATCHED" and br.rows[br.index].name == "t.trio")
+    ops.browse_read()
+    check("reviewed marks are kept", [r.done for r in br.rows] == [True, True, True, False])
+    br.index = 3
+    ops.browse_next(skip=True)
+    check("all reviewed", all(r.done for r in br.rows))
+    br.show = 'ALL'
+    br.usual_beat, br.usual_other, br.usual_at = 'OTHER', "my.usual", 0.8
+    ops.browse_tick(on=True)
+    ops.patch_usual()
+    check("the usual cue on every ticked scene", all(p.raw["stages"][-1]["cue"][-1] == {"at": 0.8, "id": "my.usual"}
+          for p in bb.known_set(br).patches.values()) and len(bb.known_set(br).patches) == 4)
+    ops.patch_usual()
+    check("never twice", all(p.view().cue_ids().count("my.usual") == 1 for p in bb.known_set(br).patches.values()))
+    ops.patch_pack_all()
+    with zipfile.ZipFile(os.path.join(bb.home(br), pb.ALL_ZIP)) as zf:
+        got = [json.loads(zf.read(n)) for n in zf.namelist() if n.endswith(".osf.json")]
+    check("one zip of every patch", sum(len(d["scenes"]) for d in got) == 4)
+    check("the original is still as the author left it", json.loads(slurp(src)) == new)
+
     # the Scene Builder keeps its hands off
     sb = addon.scene_bl
     check("the Scene Builder refuses such scenes", not any(sb.editable(s) for s in PACK["scenes"][:3]))
