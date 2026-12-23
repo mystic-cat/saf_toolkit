@@ -21,12 +21,14 @@ Why the files look the way they do (read in OSF Animation 2.1.0 and SIF.dll 2.4.
 """
 
 import copy
+import gzip
 import hashlib
 import json
 import os
 import re
 import struct
 import zipfile
+import zlib
 
 from . import scenepack
 from . import vocab
@@ -327,21 +329,24 @@ class ClipFinder:
 
 
 def clip_seconds(path):
-    """The length of a .gltf or .glb clip (its last key time), None when it does not say."""
+    """The length of a .gltf or .glb clip (its last key time), None when it does not say.
+    2.5.74: either may be gzipped under the same name, as OSF reads them (all of Gergel Ebanex is)."""
     try:
-        if path.lower().endswith(".glb"):
-            with open(path, "rb") as fh:
-                magic, _ver, _len, size, kind = struct.unpack("<4sIII4s", fh.read(20))
-                if magic != b"glTF" or kind != b"JSON":
+        with open(path, "rb") as fh:
+            packed = fh.read(2) == b"\x1f\x8b"
+        with (gzip.open if packed else open)(path, "rb") as fh:
+            head = fh.read(20)
+            if head[:4] == b"glTF":
+                size, kind = struct.unpack("<I4s", head[12:20])
+                if kind != b"JSON":
                     return None
                 gltf = json.loads(fh.read(size))
-        else:
-            with open(path, encoding="utf-8-sig") as fh:
-                gltf = json.load(fh)
+            else:
+                gltf = json.loads((head + fh.read()).decode("utf-8-sig"))
         acc = gltf["accessors"]
         ends = [acc[s["input"]]["max"][0] for s in gltf["animations"][0]["samplers"]]
         return float(max(ends)) if ends else None
-    except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError, struct.error):
+    except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError, EOFError, struct.error, zlib.error):
         return None
 
 

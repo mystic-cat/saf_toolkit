@@ -3,6 +3,7 @@
 The installed example pack (Nexus 17739) is read when it is on this machine (never copied into the
 repo); SSF_EXAMPLE_PACK points somewhere else. The small packs below cover every form without it."""
 import copy
+import gzip
 import glob
 import importlib
 import json
@@ -108,6 +109,12 @@ class ReadTests(Base):
         find = pb.ClipFinder(os.path.join(self.tmp, "nogame"))
         self.assertEqual(len(find.missing(self.scene["demo.pair"])), 3)
         self.assertEqual(pb.clip_seconds(find.find(self.scene["demo.pair"].file.path, "D/a1.glb")), 1.5)
+        with open(glb, "rb") as fh:
+            zipped = gzip.compress(fh.read())
+        for data, want in ((zipped, 1.5), (zipped[:40], None)):      # OSF reads gzipped clips (2.5.74)
+            with open(glb, "wb") as fh:
+                fh.write(data)
+            self.assertEqual(pb.clip_seconds(glb), want)
         with open(glb, "wb") as fh:
             fh.write(b"glTF")
         self.assertIsNone(pb.clip_seconds(glb))
