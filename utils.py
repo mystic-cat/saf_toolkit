@@ -180,6 +180,7 @@ def actor_label(obj):
 
 
 _target_items = []   # Blender needs the enum strings kept alive
+_race_items = []
 
 
 def get_scene_root_objects(self, context):
@@ -193,6 +194,33 @@ def get_scene_root_objects(self, context):
     return items
 
 
+def target_picked(self, context):
+    """The Target as he picked it, kept by object."""
+    obj = self.objects.get(self.ssf_export_target)
+    if obj is not self.ssf_target_ref:
+        self.ssf_target_ref = obj
+
+
+@bpy.app.handlers.persistent
+def hold_target(scene, _depsgraph=None):
+    """2.5.82 (review): Blender keeps a list choice by its place in the list, so deleting, adding or
+    renaming another object silently made a different actor the Target (export, IK and Set Size then
+    worked on that one). The Target is put back on the object he picked while it is in the scene."""
+    try:
+        ref = scene.ssf_target_ref
+        if ref is None:
+            target_picked(scene, None)       # a file from before 2.5.82: the Target shown now is the one meant
+            return
+        if scene.objects.get(ref.name) is not ref or ref.parent is not None:
+            scene.ssf_target_ref = None      # gone, or parented: whatever the list shows now is the Target
+            target_picked(scene, None)
+            return
+        if scene.ssf_export_target != ref.name:
+            scene.ssf_export_target = ref.name
+    except (AttributeError, TypeError, ReferenceError):
+        pass
+
+
 def get_race_items(self, context):
     items = []
     templates_dir = get_templates_dir()
@@ -202,6 +230,7 @@ def get_race_items(self, context):
                 items.append((d, d, f"Select {d} Race"))
     if not items:
         items.append(("NONE", "No Races Found", "Add folders to the templates directory"))
+    _race_items[:] = items      # 2.5.82 (review): Blender needs the strings kept alive
     return items
 
 

@@ -157,6 +157,8 @@ def make(context, stage, use_shown):
             new = act.copy()
             new.name = name
             new.use_fake_user = True
+            for k in [k for k in new.keys() if k.startswith("ssf_pack_")]:
+                del new[k]          # 2.5.82 (review): a copy is his own, not the pack's clip
         notes.append(f"{len(named)} animation(s) copied")
         if links:
             notes.append(f"Bone Track links stay with the set they were made in ({', '.join(sorted(set(links)))}); "

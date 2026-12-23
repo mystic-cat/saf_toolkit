@@ -71,6 +71,7 @@ class PackFile:
         self.path = os.path.normpath(path)
         self.rel = os.path.relpath(self.path, root).replace("\\", "/") if root else os.path.basename(path)
         self.data, self.problem, self.scenes = {}, "", []
+        self.odd = []        # scenes left out because they do not read: "<id>: why"
         try:
             with open(self.path, encoding="utf-8-sig") as fh:
                 data = json.loads(strip_comments(fh.read()))
@@ -88,7 +89,11 @@ class PackFile:
             else [data] if "id" in data else []
         for raw in raws:
             if isinstance(raw, dict) and isinstance(raw.get("id"), str) and raw["id"]:
-                self.scenes.append(Scene(self, raw))
+                try:
+                    self.scenes.append(Scene(self, raw))
+                except (KeyError, TypeError, ValueError, AttributeError, IndexError) as err:
+                    # 2.5.82 (review): one oddly shaped scene does not stop the whole folder being read
+                    self.odd.append(f"{raw['id']}: {type(err).__name__} {err}")
 
     @property
     def pack(self):
@@ -216,7 +221,7 @@ def parts_of(raw):
 
 
 def clip_name(clip):
-    return clip if isinstance(clip, str) else str(clip.get("file", "")) if isinstance(clip, dict) else ""
+    return clip if isinstance(clip, str) else str(clip.get("file") or clip.get("path") or "") if isinstance(clip, dict) else ""
 
 
 def clip_ref(clip, clip_root=""):

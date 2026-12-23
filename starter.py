@@ -56,7 +56,8 @@ def new_pack(parent, name, undress=False, game_data=""):
 def leave_out(name):
     """Files in the pack's folder that are only for its author: backups, .blend files, half-written files."""
     low = name.lower()
-    return ".bak-" in low or low.endswith((".blend", ".tmp", ".bak", ".zip")) or re.search(r"\.blend\d+$", low) is not None
+    # 2.5.82 (review): the tool's own note file names the author's folders; the kept last export is not the pack's
+    return ".bak-" in low or low.endswith((".blend", ".tmp", ".bak", ".zip", ".sceneforge.json", ".ssf_prev")) or re.search(r"\.blend\d+$", low) is not None
 
 
 def _problems(path):
@@ -113,7 +114,9 @@ def zip_pack(pack_path, out="", game_data=""):
         problems = _problems(path)
         if problems:
             raise StartError(f"{os.path.basename(path)}: {'; '.join(problems)}. Export it again")
-    mine = next(p for p in packs if os.path.normcase(p.path) == os.path.normcase(os.path.abspath(pack_path)))
+    mine = next((p for p in packs if os.path.normcase(p.path) == os.path.normcase(os.path.abspath(pack_path))), None)
+    if mine is None:    # 2.5.82 (review): a file picked that is not a pack
+        raise StartError(f"{os.path.basename(pack_path)} is not a pack file (its name must end in {FILE_END})")
     title = re.sub(r"[^\w .-]+", " ", str(mine.data.get("name") or mine.pack)).strip(" .") or "Pack"
     out = out or os.path.join(root, title + ".zip")
     note = (f"{title}\n\nScenes for OSF Animation: {len(scenes)} scene(s), {len(played)} clip(s).\n"

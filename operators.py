@@ -50,7 +50,9 @@ class SSF_OT_ImportModel(bpy.types.Operator):
         if tops is None:
             self.report({'ERROR'}, f"Could not find {template_path(race, subfolder, filename)}")
             return {'CANCELLED'}
-        self.report({'INFO'}, f"Imported {filename} as {', '.join(t.name for t in tops)}.")
+        if tops and tops[0].name in context.scene.objects:
+            scene.ssf_export_target = tops[0].name      # 2.5.82 (review): as a VCO import does
+        self.report({'INFO'}, f"Imported {filename} as {', '.join(t.name for t in tops)}; it is the Target now.")
         return {'FINISHED'}
 
 
@@ -181,8 +183,9 @@ class SSF_OT_PickPath(bpy.types.Operator):
     def execute(self, context):
         if self.kind == 'pack':
             path = bpy.path.abspath(self.filepath)
-            if not os.path.isfile(path):
-                self.report({'WARNING'}, "Pick the pack's .osf.json file.")
+            if not os.path.isfile(path) or not path.lower().endswith(".osf.json"):
+                # 2.5.82 (review): any other .json (the tool's own note file) is not a pack OSF loads
+                self.report({'WARNING'}, "Pick the pack's .osf.json file (its name ends in .osf.json).")
                 return {'CANCELLED'}
             context.scene.ssf_scene.pack_path = path
         else:
@@ -357,6 +360,10 @@ class SSF_OT_ExportClip(bpy.types.Operator):
                 note += f" ({held.note})"
         except ClipNotReady as err:
             self.report({'ERROR'}, str(err))
+            return {'CANCELLED'}
+        except (OSError, RuntimeError) as err:   # 2.5.82 (review): a locked clip, a read-only folder, the glTF add-on off
+            self.report({'ERROR'}, f"Not exported: {err}. Check the clip is not open elsewhere, {export_dir} can be "
+                                   "written, and Blender's glTF 2.0 add-on is on (Preferences > Add-ons)")
             return {'CANCELLED'}
         self.report({'INFO'}, f"Exported OSF clip to {export_path}{note}")
         return {'FINISHED'}

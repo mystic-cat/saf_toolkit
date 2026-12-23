@@ -19,7 +19,16 @@ PART_ITEMS = [('START', "Start", "The Start part: plays once"),
               ('WHOLE', "Whole", "A clip that is the whole scene (no part in the file name)")]
 PART_OF = {'START': "start", 'LOOP': "loop", 'END': "end", 'WHOLE': ""}
 ENUM_OF = {v: k for k, v in PART_OF.items()}
-DEFAULT_SOURCES = r"D:\Dev\Starfield\work\animation\Animations\FFA"
+
+
+def default_sources():
+    """2.5.82 (review): with no Source Folder set and none remembered, the folder of this .blend, or
+    Documents for a file never saved. (It was a folder on the author's own machine.)"""
+    if bpy.data.filepath:
+        return os.path.dirname(bpy.data.filepath)
+    return os.path.join(os.path.expanduser("~"), "Documents")
+
+
 _pending = {}          # Open Source: what to pick once the file is open
 _sidecar_cache = {}
 _enum_keep = {}
@@ -319,7 +328,7 @@ def joint_layout_warnings(by_actor):
 
 def source_folder(scene):
     folder = bpy.path.abspath(scene.ssf_source_folder).strip() if scene.ssf_source_folder.strip() else ""
-    return os.path.normpath(folder or folders.folder_for("sources") or DEFAULT_SOURCES)
+    return os.path.normpath(folder or folders.folder_for("sources") or default_sources())
 
 
 def pack_of(scene):
@@ -435,6 +444,8 @@ def show_part(context, part):
             continue
         if rig.animation_data is None:
             rig.animation_data_create()
+        if rig.animation_data.action is not None and rig.animation_data.action != act:
+            rig.animation_data.action.use_fake_user = True   # 2.5.82 (review): an animation outside the set too
         rig.animation_data.action = act
         switched.append((top.name, act.name))
         a, b = int(round(act.frame_range[0])), int(round(act.frame_range[1]))
@@ -779,7 +790,11 @@ class SSF_OT_NextSetNumber(bpy.types.Operator):
         folder, _p = utils.resolve_export_dir(scene)
         if folder and os.path.isdir(folder):
             names += os.listdir(folder)
+        if not scene.ssf_set_name.strip():      # 2.5.82 (review): it did nothing visible
+            self.report({'WARNING'}, "Type a Set name first; the next free number is counted for that set.")
+            return {'CANCELLED'}
         scene.ssf_set_number = clipsets.next_number(names, scene.ssf_set_name)
+        self.report({'INFO'}, f"{scene.ssf_set_name.strip()}: the next free number is {scene.ssf_set_number}")
         return {'FINISHED'}
 
 
@@ -942,7 +957,13 @@ class SSF_OT_OpenSource(bpy.types.Operator):
         _pending.clear()
         _pending.update({"stem": clipsets.action_stem(p.set, p.number, p.part), "actor": p.actor,
                          "vco": p.vco})
-        bpy.ops.wm.open_mainfile(filepath=path)
+        _pending["path"] = os.path.normcase(os.path.abspath(path))
+        try:
+            bpy.ops.wm.open_mainfile(filepath=path)
+        except RuntimeError as err:   # 2.5.82 (review): the next file opened by hand is not treated as this one
+            _pending.clear()
+            self.report({'ERROR'}, f"Could not open {path}: {err}")
+            return {'CANCELLED'}
         return {'FINISHED'}
 
 
@@ -953,6 +974,8 @@ def _after_open(_dummy):
         return
     want = dict(_pending)
     _pending.clear()
+    if want.get("path") and os.path.normcase(os.path.abspath(bpy.data.filepath or "")) != want["path"]:
+        return      # another file was opened: nothing of Open Source applies to it
     scene = bpy.context.scene
     names = [want["stem"] + "_" + want["actor"], want["stem"]] if want["actor"] else [want["stem"]]
     act = next((bpy.data.actions[n] for n in names if n in bpy.data.actions), None)
@@ -1043,7 +1066,7 @@ def register_props():
         name="Source Folder", default="",   # its own button browses: no second one
         update=folders.path_updater("sources", "ssf_source_folder"),
         description="Where each set's .blend is kept (<set>_<n>.blend). Blank: the remembered folder, "
-                    "else " + DEFAULT_SOURCES)
+                    "else the folder of this .blend")
     if _after_open not in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.append(_after_open)
 

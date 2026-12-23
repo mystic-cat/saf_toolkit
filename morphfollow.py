@@ -26,7 +26,7 @@ def file_for(pack_path):
 
 
 def _clip_path(clip):
-    return clip.get("path", "") if isinstance(clip, dict) else (clip or "")
+    return str(clip.get("file") or clip.get("path") or "") if isinstance(clip, dict) else (clip or "")
 
 
 def _attaches(node):

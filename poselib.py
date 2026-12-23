@@ -55,7 +55,13 @@ def signature(bone_names):
 
 
 def slug(text):
-    s = re.sub(r"[^A-Za-z0-9]+", "_", (text or "").strip()).strip("_").lower()
+    """A file-safe form of a name. 2.5.82 (review): a name with letters outside A to Z (Japanese, Cyrillic,
+    accents) also gets six hex digits of its own, or every such pose shared the file "pose"."""
+    text = (text or "").strip()
+    s = re.sub(r"[^A-Za-z0-9]+", "_", text).strip("_").lower()
+    if any(c.isalnum() and not c.isascii() for c in text):
+        mark = hashlib.sha1(text.lower().encode("utf-8")).hexdigest()[:6]
+        return f"{s}_{mark}" if s else f"pose_{mark}"
     return s or "pose"
 
 

@@ -317,6 +317,7 @@ def _record(scene, clip, lane):
 # in the loop. I don't know why it's showing on start or end." The End was written while the
 # timeline still showed the Loop's markers, so the End clip took the Loop's cues.
 OWNER_KEY = "ssf_cue_owner"         # scene: the animation whose cue markers the timeline shows
+OWNER_REF = "ssf_cue_owner_ref"     # scene: the same animation as a pointer, so a rename by hand is followed (2.5.82)
 KEPT_KEY = "ssf_cue_markers"        # action: its own cue markers, JSON [[name, frame]] (gamepose_bl)
 
 
@@ -382,7 +383,15 @@ def sync_markers(scene):
     if act is None or act.name.startswith(("SSF_TMP_", "SAF_TMP_", "ssf_tmp_")):
         return False
     owner = scene.get(OWNER_KEY)
+    ref = scene.get(OWNER_REF)
+    ref = ref if isinstance(ref, bpy.types.Action) else None
     if owner == act.name:
+        if ref != act:
+            scene[OWNER_REF] = act
+        return False
+    if owner and ref == act:
+        # 2.5.82 (review): the animation was renamed by hand: the cues on the timeline are still its own
+        scene[OWNER_KEY] = act.name
         return False
     markers = scene.timeline_markers
     mine = [(m.name, m.frame) for m in markers if cues.cue_id(m.name)]
@@ -398,10 +407,14 @@ def sync_markers(scene):
         if give:
             _drop_copied(scene, loop)
         scene[OWNER_KEY] = act.name
+        scene[OWNER_REF] = act
         return bool(give)
-    old = bpy.data.actions.get(owner)
+    old = bpy.data.actions.get(owner) if owner else None
+    if old is None and owner and ref is not None and ref.name in bpy.data.actions:
+        old = ref               # renamed by hand, then another animation shown
     if old is not None:
         old[KEPT_KEY] = json.dumps([[n, f] for n, f in mine])
+    scene[OWNER_REF] = act
     for m in [m for m in markers if cues.cue_id(m.name)]:
         markers.remove(m)
     for n, f in _kept(act):

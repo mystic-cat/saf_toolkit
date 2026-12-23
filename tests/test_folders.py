@@ -68,6 +68,8 @@ class FolderTests(unittest.TestCase):
         os.environ["USERPROFILE"] = os.path.join(self.tmp, "nobody")
         self.addCleanup(setattr, folders, "GAME_OSF", folders.GAME_OSF)
         folders.GAME_OSF = os.path.join(self.tmp, "no game")
+        self.addCleanup(setattr, folders, "SOURCES", folders.SOURCES)
+        folders.SOURCES = os.path.join(self.tmp, "no sources")
         got = folders.first_run()
         self.assertEqual(set(got), {"pack"})
         self.assertEqual(folders.folder_for("clips"), "")

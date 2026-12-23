@@ -10,10 +10,10 @@ A Blender 3.6 add-on for authoring Starfield animations for **OSF Animation**. I
 
 ## Features
 
-* **Model Importer:** spawn base race models and skeletons from the bundled templates (race, variant, model). Rigs display as octahedral bones in front of the mesh.
+* **Bring In a Model:** spawn base race models and skeletons from the bundled templates (race, variant, model). Rigs display as octahedral bones in front of the mesh.
 * **VCO bodies:** pose and animate on the VCO (Vitruvian Character Overhaul) female, male or erect male body with the game's head attached, read from **your own VCO install and game files** (see *VCO bodies* below).
 * **OSF Clip Export:** one click exports the selected actor's animation as an embedded `.gltf` clip ready for OSF Animation:
-  * Blender's `.001` name suffixes are stripped from the actor's bones, objects and actions for the export only, and the top node is named `Root`. Your scene is put back exactly as it was afterwards, so several actors can share one `.blend`.
+  * Blender's `.001` name suffixes are stripped from the actor's bones, objects and actions for the export only, and the top node is named `Root`. The names are put back afterwards (the export leaves Blender in Object mode with the actor selected), so several actors can share one `.blend`.
   * The export root carries no rotation (OSF keeps a root's rotation, which would tip the actor over).
   * The body animation is the first animation in the file (OSF plays only the first one). If the actor has other actions, the export message says so.
   * Only the actor's own action is written; other actors' actions that Blender would add are left out.
@@ -21,7 +21,7 @@ A Blender 3.6 add-on for authoring Starfield animations for **OSF Animation**. I
   * Animation data only: meshes, materials, skins and morphs are left out.
   * Every written clip is checked last (no rotation or scale on the export root, body animation first). A clip that fails is named in the error and the export stops. Leftover temp copies from older exports (`SAF_TMP_*`) are dropped.
 
-Coming next: a one-button pack build.
+A pack is built with **New Pack** and zipped for a mod manager with **Zip Pack** (SF Scene tab).
 
 ---
 
@@ -87,20 +87,20 @@ Your old `.blend` files open normally. Rigs imported by SAF Toolkit are still re
 * **Race:** the race folder.
 * **Variant:** the subfolder (e.g. Male / Female), when the race has them.
 * **Model:** the `.gltf` to import.
-* Click **Import Selected Model**.
+* Click **Import Model**.
 
 ### VCO bodies
 Requires VCO installed (through Vortex, or in the game's `Data` folder), the game installed (the head is the game's own mesh; set **Starfield Data Folder** in the preferences if it is not in the usual Steam folder), and the **Starfield Geometry Bridge** add-on enabled.
 
-1. In the **Model Importer**, pick Race **Human**, Variant **Female** or **Male**, then Model **VCO Female**, **VCO Male** or **VCO Male (erect)** (listed after the templates).
-2. Click **Import Selected Model**. The add-on finds VCO by itself (or set **VCO Folder** in the add-on preferences), unpacks the skeleton, body, hands and head into a cache on your machine (`%LOCALAPPDATA%\StellarSceneForge\cache`, changeable in the preferences), and binds them to a rig built from VCO's own `skeleton.nif` plus the face bones of its `skeleton_facebones.nif`, with the game's bone names. The head is the game's base head (VCO ships none), attached to the neck like the SFF Body template's; the eyes are a separate game mesh and are not imported.
+1. In the **Bring In a Model** box (SF Model tab), pick Race **Human**, Variant **Female** or **Male**, then Model **VCO Female**, **VCO Male** or **VCO Male (erect)** (listed after the templates).
+2. Click **Import Model**. The add-on finds VCO by itself (or set **VCO Folder** in the add-on preferences), unpacks the skeleton, body, hands and head into a cache on your machine (`%LOCALAPPDATA%\StellarSceneForge\cache`, changeable in the preferences), and binds them to a rig built from VCO's own `skeleton.nif` plus the face bones of its `skeleton_facebones.nif`, with the game's bone names. The head is the game's base head (VCO ships none), attached to the neck like the SFF Body template's; the eyes are a separate game mesh and are not imported.
 3. Pose the rig; the body follows. The body is not selectable, so clicks land on the bones.
 4. VCO's `TF_*` physics bones sit on hidden bone layer 2, the 46 `faceBone_*` bones on hidden bone layer 3, and helper bones nothing deforms under (cameras, weapon and backpack points, tail stubs) on hidden bone layer 4. Non-deforming bones draw short (8 cm) so they do not cover the body; COM stays visible. A text block "<name> bones" lists the rig's bones compared with the SFF Body template.
 
 **Licence:** VCO's assets may not be redistributed or modified. This add-on ships nothing of VCO's: it reads your install, copies the needed files unchanged into your local cache, and shows them for posing only. It never exports or alters a VCO mesh and adds no shape keys. The head comes from your game files the same way.
 
 ### Switch an SFF Body animation file to VCO
-Open the .blend, select the human actor (any part of it; if you have the creature selected and the scene has one human actor, that one is used), and click **Switch Rig to VCO...** (in the Model Importer box). Pick the body (VCO Female for a female actor, VCO Male for a male one) and where to save: the result is always saved as a new file (by default `<name>_VCO.blend` next to the original), and the add-on refuses to save over the file you have open. Your original .blend is not changed on disk.
+Open the .blend, select the human actor (any part of it; if you have the creature selected and the scene has one human actor, that one is used), and click **Switch Rig to VCO...** (in the Bring In a Model box). Pick the body (VCO Female for a female actor, VCO Male for a male one) and where to save: the result is always saved as a new file (by default `<name>_VCO.blend` next to the original), and the add-on refuses to save over the file you have open. Your original .blend is not changed on disk.
 
 What it does:
 - Imports the VCO body where the old actor stands, and moves every animation on the old rig onto the VCO rig. Each bone keeps its world-space movement; positions follow VCO's own bone lengths, and the hips keep their travel.
@@ -111,9 +111,9 @@ What it does:
 - Bones VCO does not have (the SFF Body's toe bones) are listed in the message and not carried; VCO's game skeleton has no such bones.
 
 ### 2. Export a clip
-1. Save your `.blend` (clips go next to it), or set an **Export Path**.
+1. Set an **Export Path** (your pack's `clips` folder). Left blank, clips go to the folder you last exported to, or next to the saved `.blend` when there is none yet.
 2. **Target:** the top-level object of the actor to export (the template's `Root`).
-3. **File Name:** e.g. `xenogrub_mate_f_1`.
+3. **Name:** fill in Set, Number, Part and Actor and the file name is made for you (e.g. `hug_1_loop_f`); or switch to your own File Name.
 4. Click **Export OSF Clip**.
 
 For a two-actor scene, export each actor as its own clip (one clip per role).
@@ -275,7 +275,7 @@ The offset is in her frame: x to her right, y in front of her, z up, metres; hea
 - **It acts on every frame of the animation.** Attach in the part where she holds it (the Loop). In a Start where the grub crawls in from far away, her arms would stretch toward it before the latch.
 
 
-**New Animation...** (Model Importer box, above Load Game Pose) starts a new animation on the Target's rig without losing the one it had:
+**New Animation...** (Bring In a Model box, above Load Game Pose) starts a new animation on the Target's rig without losing the one it had:
 
 - a fresh, empty action, named as you type it (spaces become `_`); the name also goes into Export Clip's **File Name**, so the export needs no typing. A name already used by an action in the file is refused;
 - the action the rig had is kept in the file (fake user), never deleted. Its cue markers are taken off the timeline and stored on it (`ssf_cue_markers`); other markers stay;
@@ -299,7 +299,7 @@ The offset is in her frame: x to her right, y in front of her, z up, metres; hea
   - Bone Track links and props are not part of it. The message names the links that were on when it was saved.
   - Files: `<name>.sfseq.json` and `<name>.sfseq.blend` in the library folder.
 - **Every actor at once (2.5.41).** One New Animation starts a new animation on every actor in the file, each keyed on frame 1 with the pose it shows when you press the button. So at the end of a start part, one press begins the loop for her and the grub together, each where the start left it.
-- **Copy Animation From File (2.5.56).** Animate > **Copy Animation From File...**, with the Target set: pick a .blend, then a set from it. The file is read without opening it, and only animations whose keyed bones fit the Target's rig are offered, so another actor's animation never comes in (xenogrub_nurse_1_end is the grub's End; hers is xenogrub_nurse_1_end_f_vco, and that is the one offered). The Start, Loop and End are copied in and renamed to this file's Set and Number (heatleech_nurse_1_start, _loop, _end); the Start goes on the Target, the other actors keep their animations. Each part's cue markers come with it (from any animation of that part in the set, or the timeline there), and the Hands follow chest ticks when that file has any. An animation of the new name already here is not overwritten unless **Replace existing** is ticked; then the old one is kept as ..._replaced.
+- **Copy From File (2.5.56).** Animate > **Copy From File...**, with the Target set: pick a .blend, then a set from it. The file is read without opening it, and only animations whose keyed bones fit the Target's rig are offered, so another actor's animation never comes in (xenogrub_nurse_1_end is the grub's End; hers is xenogrub_nurse_1_end_f_vco, and that is the one offered). The Start, Loop and End are copied in and renamed to this file's Set and Number (heatleech_nurse_1_start, _loop, _end); the Start goes on the Target, the other actors keep their animations. Each part's cue markers come with it (from any animation of that part in the set, or the timeline there), and the Hands follow chest ticks when that file has any. An animation of the new name already here is not overwritten unless **Replace existing** is ticked; then the old one is kept as ..._replaced.
 - **Export folder carried between files (2.5.57).** A .blend with a blank Export Path takes the folder clips were last exported to (or last picked), and shows it in the field; the Scene panel's pack does the same with the last pack loaded or written. A path saved in the file always wins. Only a folder he used counts: with none, a blank path still exports beside the .blend.
 - **Every part of an actor has the same joints (2.5.58).** OSF blends from the pose on screen only between clips with the same joints; otherwise it starts from the engine pose and she pops (his xenogrub nurse run: her Loop had 200 joints, Start and End 198). A physics bone a Bone Track link keeps in one part (2.5.46: her TF_Nipple_L pulled by the grub's mouth in the Loop, with TF_Breast_Lower_L) is now kept in every part of that actor in Save/Export Set, so that breast is held by the clip in the Start and End too. The report names the bones; a set whose parts still differ gets a WARNING naming the joints.
 - **Pivoted roles get their offset (2.5.58).** A clip exported with Pivot at Contact Point now carries a mark with the role offset. Write Scene to Pack fills a role left without an offset whose clips were pivoted (the clip's mark, else the offset recorded in the .blend at export) and names it in the report; with no offset known it refuses, saying to export again with Partner set or to tick Offset. Older grub clips are found by the grub's mouth sitting at the clip's origin.
@@ -472,7 +472,7 @@ Add IK Legs and Arms puts an orange **Body** handle on the ground under the hips
 
 #### Actor names from the race or species (2.5.35)
 
-Import Selected Model and the VCO import name the actor from what it is:
+Import Model and the VCO import name the actor from what it is:
 - **Names:** Xenogrub (the LarvaA Maggot model, which the FF calls the Xenogrub), Heatleech, Terrormorph, Terrormorph Plated, Sirens, HumanFemale (the SFF Body), HumanFemale VCO and HumanMale VCO. Any other template takes its file name (Grub, Bladed Back, ...).
 - **The armature:** a template's armature is "<name> Rig". A VCO body is one object, so it has only the one name.
 - **A second import of the same kind** gets "Xenogrub 2" instead of ".001".
@@ -671,6 +671,23 @@ To check clips already on disk (a pack folder, or single files): `python tools/c
 **Pack All Patches** writes the patches of every pack into one `All FF patches.zip`. Install it in place of the single zips. Each original pack is still needed.
 
 The new scenes have their own ids (`ffp.` + the original's), because OSF keeps only the first scene with an id. A patch that would lose any field of the original is refused. The Scene Builder now refuses scenes that use role templates or clip settings, which it would have dropped on writing.
+
+### Fixes from the review before release (2.5.82)
+
+Found by reading every panel and checked in Blender before changing anything.
+
+- **Cues stay with an animation you rename by hand.** Renaming an animation in the Action Editor used to drop its cue markers at the next redraw.
+- **An animation is not lost when another replaces it.** Bringing in a pack clip, Copy From File and the Start, Loop, End buttons now keep the animation they switch away from, even one keyed by hand outside any set.
+- **The Target stays the actor you picked.** Deleting, adding or renaming another object could silently make a different actor the Target (Blender keeps a list choice by its place in the list). Import Model now also makes the new model the Target, as the VCO import did.
+- **Zip Pack leaves your notes out.** The tool's own `<pack>.sceneforge.json` holds the paths of your .blend files; it and kept last exports no longer go in the zip. The pack's `.morphfollow.json` still does.
+- **Clip objects use OSF's key.** A clip written with settings (an offset on one stage) is written as `{"file": ...}`, which is what OSF reads. The panel wrote `path`. Packs written before are still read.
+- **A pack clip brought onto a body that has IK** gets its handle keys at once, so the view shows the clip.
+- **Poses and sequences named in other alphabets** each get their own file (every such name shared one file before). Names in plain letters keep their files.
+- **Copies of a pack's clip are your own.** A size set or saved sequence made from a brought-in clip exports like any other animation.
+- **Locked and read-only files give a message, not an error box:** Write Scene to Pack, Export OSF Clip, deleting a pose or sequence.
+- **One odd scene no longer stops a whole folder of packs from being read.** Pick Pack takes only a `.osf.json` file.
+- **Save/Export Set no longer needs a folder on the author's machine.** With no Source Folder set, the set's .blend is kept beside the open file.
+- Smaller: the + beside Number says what it did; an Id left ending in a dot is refused with the reason; Open Source no longer touches the next file you open if its own file fails to open.
 
 ### Bring a pack's animation into Blender (2.5.80)
 

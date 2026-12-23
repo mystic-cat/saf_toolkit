@@ -602,7 +602,7 @@ def graph_problems(scene):
                 problems.append(f"{where}: cues on a stage inside a part are refused by OSF; they go on the part")
             if not clips:
                 problems.append(f"{where} has no clips")
-            elif any(not (c if isinstance(c, str) else c.get("path", "") if isinstance(c, dict) else "") for c in clips):
+            elif any(not clip_path(c) for c in clips):
                 problems.append(f"{where} has an empty clip")
             elif n_roles and len(clips) != n_roles:
                 problems.append(f"{where} has {len(clips)} clip(s) but the scene has {n_roles} role(s)")
@@ -707,7 +707,7 @@ def check_scene(scene):
         clips = st.get("clips") or []
         if not clips:
             problems.append(f"stage {i + 1} has no clips")
-        elif any(not (c if isinstance(c, str) else c.get("path", "") if isinstance(c, dict) else "") for c in clips):
+        elif any(not clip_path(c) for c in clips):
             problems.append(f"stage {i + 1} has an empty clip")
         if n_roles and len(clips) != n_roles:
             problems.append(f"stage {i + 1} has {len(clips)} clip(s) but the scene has {n_roles} role(s)")
@@ -891,6 +891,17 @@ def data_root(pack_path):
         if parts[i].lower() == "osf":
             return "/".join(parts[:i]) or "/"
     return os.path.dirname(os.path.abspath(pack_path))
+
+
+def clip_path(clip):
+    """The clip's path, whether the pack gives it as text or as an object. 2.5.82 (review): OSF reads
+    an object's "file" (its docs/SCENE_SCHEMA.md and ContentRegistry.cpp); the panel read and wrote
+    "path", which OSF does not know. "path" is still read, for packs this tool wrote before."""
+    if isinstance(clip, str):
+        return clip
+    if isinstance(clip, dict):
+        return str(clip.get("file") or clip.get("path") or "")
+    return ""
 
 
 def clip_ref(pack_path, clip_file):

@@ -188,7 +188,8 @@ def _look_of(context, plan, item, name):
             a.handle_left, a.handle_right = b.handle_left, b.handle_right
         new.update()
     for key in act.keys():
-        out[key] = act[key]
+        if not key.startswith("ssf_pack_"):   # 2.5.82 (review): a copy is his own, not the pack's clip
+            out[key] = act[key]
     return out
 
 
@@ -505,9 +506,13 @@ class SSF_OT_SequenceDelete(bpy.types.Operator):
     def execute(self, _context):
         if not self.path.endswith(SUFFIX) or not os.path.isfile(self.path):
             return {'CANCELLED'}
-        for p in (self.path, blend_of(self.path)):
-            if os.path.isfile(p):
-                os.remove(p)
+        try:
+            for p in (self.path, blend_of(self.path)):
+                if os.path.isfile(p):
+                    os.remove(p)
+        except OSError as err:   # 2.5.82 (review)
+            self.report({'ERROR'}, f"Not deleted: {os.path.basename(self.path)} is in use or read-only ({err.strerror or err})")
+            return {'CANCELLED'}
         self.report({'INFO'}, f"Deleted {os.path.basename(self.path)}")
         return {'FINISHED'}
 

@@ -27,6 +27,7 @@ GAME_OSF = r"C:\Program Files (x86)\Steam\steamapps\common\Starfield\Data\OSF"
 RECENT_KEY = "recent_packs"
 RECENT_MAX = 8
 FFA = r"D:\Dev\Starfield\mods\fertility-framework-animations\OSF\FFA"
+SOURCES = r"D:\Dev\Starfield\work\animation\Animations\FFA"   # the author's; used only where it exists
 
 
 def first_run(env=None):
@@ -37,6 +38,7 @@ def first_run(env=None):
         "pack": FFA,
         "clips": os.path.join(FFA, "clips"),
         "packs": GAME_OSF,
+        "sources": SOURCES,
         "poses": os.path.join(home, "Documents", "My Games", "Starfield", "PoseCapture") if home else "",
     }
     return {k: v for k, v in wanted.items() if v and os.path.isdir(v)}

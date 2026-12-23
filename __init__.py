@@ -1,9 +1,9 @@
 bl_info = {
     "name": "Stellar Scene Forge",
     "author": "Mystic_Cat",
-    "version": (2, 5, 81),
+    "version": (2, 5, 82),
     "blender": (3, 6, 0),
-    "location": "View3D > Sidebar > Scene Forge",
+    "location": "View3D > Sidebar > SF Model, SF Cues, SF Scene, SF Export",
     "description": "Author Starfield animations for OSF Animation: race rigs and VCO bodies, OSF-ready glTF clips.",
     "category": "Animation",
 }
@@ -270,8 +270,13 @@ def register():
         name="Target Actor",
         description="The actor the tools work on: New Animation, IK, poses, cues and the export "
                     "(the same Target on every tab and window)",
-        items=utils.get_scene_root_objects
+        items=utils.get_scene_root_objects,
+        update=utils.target_picked
     )
+    # 2.5.82 (review): the Target by object, so it stays the same actor when others come and go
+    bpy.types.Scene.ssf_target_ref = bpy.props.PointerProperty(type=bpy.types.Object, options={'HIDDEN'})
+    if utils.hold_target not in bpy.app.handlers.depsgraph_update_post:
+        bpy.app.handlers.depsgraph_update_post.append(utils.hold_target)
     bpy.types.Scene.ssf_custom_export_path = bpy.props.StringProperty(
         name="Export Path",
         description="Leave blank to export next to the .blend file, or pick a folder (the folder button opens where clips were last exported)",
@@ -394,6 +399,8 @@ def _fill_folder_prefs():
 def unregister():
     if _on_load in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.remove(_on_load)
+    if utils.hold_target in bpy.app.handlers.depsgraph_update_post:
+        bpy.app.handlers.depsgraph_update_post.remove(utils.hold_target)
     bpy.types.VIEW3D_HT_tool_header.remove(ui.draw_top_bar)
 
     for cls in reversed(classes):

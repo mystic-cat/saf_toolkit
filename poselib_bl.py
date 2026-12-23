@@ -203,7 +203,11 @@ class SSF_OT_PoseDelete(bpy.types.Operator):
     def execute(self, _context):
         if not self.path.endswith(poselib.SUFFIX) or not os.path.isfile(self.path):
             return {'CANCELLED'}
-        os.remove(self.path)
+        try:
+            os.remove(self.path)
+        except OSError as err:   # 2.5.82 (review)
+            self.report({'ERROR'}, f"Not deleted: {os.path.basename(self.path)} is in use or read-only ({err.strerror or err})")
+            return {'CANCELLED'}
         self.report({'INFO'}, f"Deleted {os.path.basename(self.path)}")
         return {'FINISHED'}
 

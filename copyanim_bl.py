@@ -160,6 +160,8 @@ def copy_set(context, path, found, rig, replace=False):
     act = bpy.data.actions[first]
     if rig.animation_data is None:
         rig.animation_data_create()
+    if rig.animation_data.action is not None and rig.animation_data.action != act:
+        rig.animation_data.action.use_fake_user = True   # 2.5.82 (review): what it replaces is kept
     rig.animation_data.action = act
     a, b = int(round(act.frame_range[0])), int(round(act.frame_range[1]))
     scene.frame_start, scene.frame_end = a, b

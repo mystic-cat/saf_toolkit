@@ -180,6 +180,9 @@ def show_action(context, rig, action):
         pbone.matrix_basis = Matrix.Identity(4)
     if rig.animation_data is None:
         rig.animation_data_create()
+    old = rig.animation_data.action
+    if old is not None and old != action:
+        old.use_fake_user = True     # 2.5.82 (review): the animation it replaces is not lost on save
     rig.animation_data.action = action
 
 
@@ -514,6 +517,9 @@ def bring(context, scene, part, finder, picks=None):
             if row["settings"]:
                 action[PACK_SETTINGS] = json.dumps(row["settings"])
             show_action(context, rig, action)
+            from . import ikrig
+            if ikrig.has_controls(rig) and not ikrig.has_handle_keys(action):
+                ikrig.key_action(context, rig, action)   # 2.5.82 (review): the handles show the clip, not rest
         except ImportStop as err:
             lines.append(f"{who}: not brought in, {err}")
             continue

@@ -350,11 +350,7 @@ def fill_sexes(sd):
 
 
 def clip_text(clip):
-    if isinstance(clip, str):
-        return clip
-    if isinstance(clip, dict):
-        return clip.get("path", "")
-    return ""
+    return scenepack.clip_path(clip)
 
 
 def fill_stage(item, stage, n_roles):
@@ -490,8 +486,8 @@ def gather(context):
         old_clips = (scenepack.part_clips(sraw) if three and "stages" in sraw else sraw.get("clips")) or []
         for n, c in enumerate(clips):
             if n < len(old_clips) and isinstance(old_clips[n], dict):
-                kept = dict(old_clips[n])
-                kept["path"] = c
+                kept = {k: v for k, v in old_clips[n].items() if k != "path"}
+                kept = {"file": c, **{k: v for k, v in kept.items() if k != "file"}}   # 2.5.82: OSF's key
                 clips[n] = kept
         cues, fallback = cue_choice(scene, st, notes)
         if fallback:
@@ -504,6 +500,8 @@ def gather(context):
                 sraw = {}
             stages.append(scenepack.build_stage(sraw, clips, cues, item_timing(st)))
     tags = [t.name for t in sd.tags if t.on]
+    if sd.scene_id.strip().endswith("."):    # 2.5.82 (review): New Pack starts the Id as "<pack>."
+        problems.append(f"the Id ends in a dot: finish it after the dot (for example {sd.scene_id.strip()}hug)")
     if three:
         if len(parts) != 3:
             return {"id": sd.scene_id.strip(), "nodes": []}, notes, problems
@@ -692,13 +690,13 @@ class SSF_OT_SceneLoad(bpy.types.Operator):
 
 def editable(scene):
     """False for a scene the panel would lose something of when writing it back (2.5.73): roles taken from
-    the file's templates or cast, or clips given with settings but no "path"."""
+    the file's templates or cast, or clips given with settings but no file."""
     roles = scene.get("roles") or []
     if any(not isinstance(r, dict) or "id" in r for r in roles):
         return False
     stages = list(scene.get("stages") or []) + [s for n in scene.get("nodes") or [] for s in n.get("stages") or []]
     lists = [(s.get("clips") or []) if isinstance(s, dict) else s for s in stages]
-    return all(len(clips) <= len(roles) and all(isinstance(c, str) or "path" in c for c in clips) for clips in lists)
+    return all(len(clips) <= len(roles) and all(isinstance(c, str) or bool(scenepack.clip_path(c)) for c in clips) for clips in lists)
 
 
 def load_chest_ticks(sd, pack, scene_id):
@@ -1318,6 +1316,11 @@ class SSF_OT_SceneWrite(bpy.types.Operator):
         except scenepack.PackError as err:
             show_text([f"NOT WRITTEN: {err}"])
             self.report({'ERROR'}, f"Not written: {err}")
+            return {'CANCELLED'}
+        except OSError as err:   # 2.5.82 (review): a locked or read-only pack file or folder
+            why = f"{path} could not be written ({err.strerror or err}). Close whatever has it open, and check the file and its folder are not read-only"
+            show_text([f"NOT WRITTEN: {why}"])
+            self.report({'ERROR'}, f"Not written: {why}")
             return {'CANCELLED'}
         sd.raw = json.dumps(out)
         sd.loaded_from = path
