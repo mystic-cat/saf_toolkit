@@ -15,6 +15,7 @@ Per family, on its first model: Export OSF Clip writes what the view shows, no I
 import importlib.util
 import math
 import os
+import re
 import sys
 import tempfile
 import traceback
@@ -30,6 +31,10 @@ FAMILIES = ["BipedA", "Critter", "FloaterA", "FlyerA", "HexapodA", "HopperA", "L
 # Legs (arms and wings not counted) every model of the family must get.
 LEGS = {"BipedA": 2, "Critter": 8, "FlyerA": 0, "HexapodA": 6, "HopperA": 6, "MantidA": 4, "OctopedeA": 8,
         "QuadrupedA": 4, "QuadrupedB": 4, "QuadrupedC": 4, "Terrormorph": 6}
+# A skinned side chain of two bones or more must have a handle, but for these (2.5.79): toes and fingers,
+# twist bones, jaws and mouth parts, and the body's own line.
+BY_HAND = re.compile(r"(?i)twist|finger|index|middle|pinky|thumb|toe|knuckle|claw|foot$|mandible|pedipalp|jaw|tongue|throat"
+                     r"|clavicle|c_thorax|fin_lookat|back_lookat|c_head|c_neck|c_spine|c_hips|c_chest|feather")
 results = []
 
 
@@ -114,6 +119,34 @@ def main():
                 p.keyframe_insert("rotation_quaternion", frame=f)
         return top, rig
 
+    def without_handle(rig):
+        """The skinned chains of two bones or more no handle moves (read off the rig and its skin)."""
+        bones, driven = rig.data.bones, set(ik.chain_bones(rig))
+        held = set()
+        for o in bpy.data.objects:
+            if o.type == 'MESH':
+                names = {g.index: g.name for g in o.vertex_groups}
+                held |= {names[g.group] for v in o.data.vertices for g in v.groups if g.weight > 0.3}
+
+        def line(b):
+            kids = [line(c) for c in b.children if c.name not in driven and not ik.is_control(c.name)
+                    and not BY_HAND.search(c.name) and (c.head_local - b.head_local).length > 1e-3]
+            return [b.name] + max(kids, key=len, default=[])
+        out = []
+        for b in bones:
+            if b.name in driven or ik.is_control(b.name) or BY_HAND.search(b.name):
+                continue
+            l = line(b)
+            if len(l) > 1 and held & set(l):
+                out.append(l)
+        return out
+
+    def bare(rig):
+        """Handles on a part with no skin at all: nothing to see when it bends."""
+        held = {o.vertex_groups[g.group].name for o in bpy.data.objects if o.type == 'MESH'
+                for v in o.data.vertices for g in v.groups if g.weight > 0.01}
+        return [l[4] for l in ik.limbs_of(rig) if ik.is_extra(l) and not held & {*l[2], l[1]}]
+
     bad = {}
 
     def note(what, name, ok, detail):
@@ -144,6 +177,9 @@ def main():
                 note("Add IK runs", name, r == {'FINISHED'} and ik.has_controls(rig), r)
                 w = over(rig, want)
                 note("adding moves nothing on the keyed frames", name, w[0] < 0.0005 and w[1] < 0.05, r3(w))
+                left = without_handle(rig)
+                note("every tail, wing, fin, antenna and strand has a handle", name, not left, left[:4])
+                note("no handle on a part without skin", name, not bare(rig), bare(rig))
                 scene.frame_set(20)
                 pb = rig.pose.bones
                 loose = 0.0005
@@ -176,6 +212,32 @@ def main():
                     reach = max(((ik.end_now(rig, l) - pb[ik.target_name(l)].head).length for l in whole), default=0)
                     note("a foot handle moved: its foot goes with it", name, reach < 0.002 and miss > 1e-4,
                          (round(reach * 1000, 3), round(miss * 1000, 3)))
+                    for l in [l for l in ik.limbs_of(rig) if ik.is_extra(l)]:   # a tail, wing, antenna ...
+                        h, root = pb[ik.target_name(l)], pb[l[2][0]].head.copy()
+                        still = {n: pb[n].matrix.copy() for n in game(rig) if n not in l[2] and n != l[1]
+                                 and not {p.name for p in pb[n].parent_recursive} & set(l[2])}
+                        keep, size = h.matrix_basis.copy(), ik._limb_length(rig, l)
+                        for way in range(3):     # in towards its root by a quarter, and to both sides
+                            h.matrix_basis = keep
+                            ctx.view_layer.update()
+                            at = h.matrix.copy()
+                            line = h.head - root
+                            off = line.orthogonal().normalized() * size * 0.3
+                            at.translation = root + line * 0.75 + (Vector(), off, -off)[way]
+                            h.matrix = at
+                            ctx.view_layer.update()
+                            gone = (ik.end_now(rig, l) - h.head).length
+                            # one long stiff bone on a short one (Brightcage's abdomen) cannot fold back:
+                            # what the bones cannot bridge is allowed, no more
+                            parts = [pb[ik.chain_name(l, i)].bone.length for i in range(len(l[2]))]
+                            gone -= max(0.0, 2 * max(parts) - sum(parts) - (h.head - root).length)
+                            note("a tail, wing or antenna handle moved: its tip goes with it", name,
+                                 gone < max(0.002, 0.01 * size), (l[4], way, round(gone * 1000, 1), round(size, 2)))
+                            other = max((max(abs(pb[n].matrix[r][c] - m[r][c]) for r in range(3) for c in range(4))
+                                         for n, m in still.items()), default=0)
+                            note("... and nothing else moves", name, other < 1e-4, (l[4], other))
+                        h.matrix_basis = keep
+                        ctx.view_layer.update()
                 else:
                     segs = body.find(rig)
                     note("the body curve is on, with a handle per part", name, body.is_body(rig)
@@ -248,6 +310,32 @@ def main():
                 mode_object()
                 w = over(rig, want)
                 note("Add again moves nothing", name, w[0] < loose and w[1] < 0.05, r3(w))
+                if index == 0 and ik.extra_lines(rig):    # a file whose IK was made before 2.5.79
+                    bpy.ops.scene_forge.ik_remove()
+                    mode_object()
+                    parts, ik.EXTRA_PARTS = ik.EXTRA_PARTS, ()
+                    try:
+                        bpy.ops.scene_forge.ik_add()
+                        mode_object()
+                    finally:
+                        ik.EXTRA_PARTS = parts
+                    w = over(rig, want)
+                    legged = ik.rig_set(rig) is not None
+                    gone = ik.missing_limbs(rig) if legged else body.missing(rig)
+                    new = ik.extra_limbs(rig) if legged else gone
+                    note("IK from before: still right, and the new parts are named as missing", name,
+                         w[0] < loose and w[1] < 0.05 and len(gone) == len(new) and (gone or not legged), (r3(w), gone))
+                    if legged:
+                        r = bpy.ops.scene_forge.ik_add()
+                        mode_object()
+                        w = over(rig, want)
+                        note("... Add puts them on and moves nothing", name, r == {'FINISHED'}
+                             and not ik.missing_limbs(rig) and w[0] < loose and w[1] < 0.05, r3(w))
+                    else:
+                        bpy.ops.scene_forge.ik_remove()
+                        mode_object()
+                        w = over(rig, want)
+                        note("... Remove keeps the look", name, w[0] < loose and w[1] < 0.05, r3(w))
             except Exception as err:
                 note("no error", name, False, repr(err)[:300])
                 traceback.print_exc()

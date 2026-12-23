@@ -181,18 +181,32 @@ def _find_family(armature, family):
         segs.append(seg)
     segs.append(_segment("Tail", _bendable(_stem_line(bones[back]))))
     on_body = {n for s in segs for n in s["bones"]}
+    names = set()
     for b in bones:   # wings and fins: a curve each, starting on the body bone they hang from
         if ikrig.is_control(b.name) or not b.name.startswith(("L_", "R_")) or b.parent is None:
             continue
         if b.parent.name.startswith(b.name[:2]) or b.parent.name not in on_body:
             continue
         line = _stem_line(b)
-        if len(_groups(line)) >= MIN_JOINTS:
-            seg = _segment(b.name.rstrip("0123456789"), line, anchor=b.parent.name)
-            seg["parent"] = anchor_name(seg)      # its handles go with the body
-            seg["side"] = True
-            segs.append(seg)
+        if len(_groups(line)) >= 2:      # 2.5.79: a fin of two bones too
+            segs.append(_side(b.name.rstrip("0123456789"), line, b.parent.name))
+            names.update(n.name for n in line)
+    # tail fins, antennae and loose strands (2.5.79)
+    for side, word, _plain, line in ikrig.extra_lines(armature):
+        parent = bones[line[0]].parent
+        if parent is None or names & set(line) or on_body & set(line) or parent.name not in on_body | names:
+            continue
+        line = [bones[n] for n in line]
+        segs.append(_side(word if side == "C" else f"{side}_{word}", line, parent.name))
+        names.update(n.name for n in line)
     return segs
+
+
+def _side(key, line, anchor):
+    seg = _segment(key, line, anchor=anchor)
+    seg["parent"] = anchor_name(seg)      # its handles go with the body
+    seg["side"] = True
+    return seg
 
 
 def is_stiff(seg):
@@ -200,8 +214,16 @@ def is_stiff(seg):
     return len(seg["groups"]) < 2
 
 
-def find(armature):
-    """The body's segments: Head (front half), Tail (back half), then the tail tips if any.
+def missing(armature):
+    """With the IK on: the parts (fins of two bones, tail fins, strands: 2.5.79) it was made without."""
+    if not is_body(armature):
+        return []
+    return [s["key"] for s in find(armature, every=True) if end_name(s) not in armature.data.bones]
+
+
+def find(armature, every=False):
+    """The body's segments: Head (front half), Tail (back half), then the tail tips if any. With the
+    IK on, those it was made with (every: all this version would give it).
     Raises ikrig.IkProblem with a plain message when the rig is not such a creature."""
     if armature is None or armature.type != 'ARMATURE':
         raise ikrig.IkProblem("Pick an actor with a rig as the Target first.")
@@ -211,7 +233,10 @@ def find(armature):
                 "the game's creatures with legs, the body curve on its creatures without.")
     family = _family(armature)
     if family:
-        return _find_family(armature, family)
+        segs = _find_family(armature, family)
+        if every or not is_body(armature):
+            return segs
+        return [s for s in segs if end_name(s) in bones]
     if len(roots) != 2 or not all(r.name.startswith("C_") for r in roots):
         raise ikrig.IkProblem(not_body)
     lines = [_line(r, "C_") for r in roots]

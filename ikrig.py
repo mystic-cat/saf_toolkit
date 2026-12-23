@@ -16,6 +16,7 @@ copy of the action, mutes the constraints, and drops the control bones from the 
 clip (clipfix.drop_nodes).
 """
 import math
+import re
 
 import bpy
 from mathutils import Matrix, Vector
@@ -173,6 +174,24 @@ FACE_FINGERS = {
          f"{'left' if side == 'L' else 'right'} face finger {f}", f"{FACE_PREFIX}{f}", f"{FACE_PREFIX}{f}Bend")
         for side in ("R", "L") for f in "ABCD")),
 }
+# Tails, small wings, fins, antennae, tentacles and loose strands (2.5.79). Not in the tables: which of
+# them a model has, and how many bones, differs from model to model, so they are found by the game's own
+# bone names. (bones of one line, first bone's name to (side, handle word, plain name)).
+_SIDES = {"l": "L", "r": "R"}
+EXTRA_PARTS = (
+    (re.compile(r"c_(tail|tailbase|abdomen)\d*$"), lambda m, n: ("C", "Tail", "tail")),
+    (re.compile(r"c_(top|bot)tail\d*$"), lambda m, n: ("C", m[1].capitalize() + "TailFin",
+                                                      {"top": "upper", "bot": "lower"}[m[1]] + " tail fin")),
+    (re.compile(r"c_backfin([a-z])\d*$"), lambda m, n: ("C", "BackFin" + m[1].upper(), "back fin " + m[1].upper())),
+    (re.compile(r"([lr])_tail\d*$"), lambda m, n: (_SIDES[m[1]], "SideTail", "{} tail tip")),
+    (re.compile(r"([lr])_wing([a-z]?)\d*$"), lambda m, n: (_SIDES[m[1]], "Wing" + m[2].upper(), "{} wing")),
+    (re.compile(r"([lr])_antennae?\d*$"), lambda m, n: (_SIDES[m[1]], "Antenna", "{} antenna")),
+    (re.compile(r"lookat_antenna([lr])_\d+$"), lambda m, n: (_SIDES[m[1]], "Antenna", "{} antenna")),
+    (re.compile(r"([lr])_chintacle\d*$"), lambda m, n: (_SIDES[m[1]], "ChinTentacle", "{} chin tentacle")),
+    (re.compile(r"([lr])_ear\d*$"), lambda m, n: (_SIDES[m[1]], "Ear", "{} ear")),
+    (re.compile(r"cloth_bone_(\w*\d)$"), lambda m, n: ("C", "Strand" + n[len("cloth_bone_"):].replace("_", ""),
+                                                      "strand " + n[len("cloth_bone_"):].replace("_", " "))),
+)
 # kind, plain name, limbs, the hips bone (G on it moves the body over the planted feet), the
 # handles that ride on the body (VCO's hands on the hips; a creature's arms and wings on the bone
 # they hang from), the other body bone to pick with the hips.
@@ -284,6 +303,67 @@ def has_controls(armature):
         is_control(b.name) for b in armature.data.bones)
 
 
+def _stem(name):
+    return name.rstrip("0123456789").lower()
+
+
+def extra_lines(armature):
+    """[(side, handle word, plain name, [bone names, first to last])] of every tail, small wing, fin,
+    antenna, tentacle and strand of two bones or more, a part that hangs on another after it."""
+    out = []
+    for first in armature.data.bones:
+        if is_control(first.name):
+            continue
+        found = next(((rx, make) for rx, make in EXTRA_PARTS if rx.match(first.name.lower())), None)
+        if found is None:
+            continue
+        rx, make = found
+        one_line = "tailbase" in rx.pattern      # C_TailBase, C_Tail, C_Tail2; C_Tail, C_Abdomen, ...
+
+        def goes_on(a, b):
+            return bool(rx.match(a.name.lower()) and rx.match(b.name.lower())) and (
+                one_line or _stem(a.name) == _stem(b.name))
+        def after(b):   # not a bone on the same joint: no length to bend
+            return next((c for c in b.children if not is_control(c.name) and goes_on(b, c)
+                         and (c.head_local - b.head_local).length >= 1e-4), None)
+        if first.parent is not None and after(first.parent) == first:
+            continue    # inside a line; a strand's side branch starts its own
+        line = [first]
+        while after(line[-1]) is not None:
+            line.append(after(line[-1]))
+        if len(line) < 2:
+            continue
+        side, word, plain = make(rx.match(first.name.lower()), first.name)
+        out.append((len(first.parent_recursive), side, word, plain.format(_LR.get(side, "")), [b.name for b in line]))
+    out.sort(key=lambda x: (x[0], x[2], x[1]))
+    named, seen = [], {}
+    for _depth, side, word, plain, line in out:   # a second pair of antennae: Antenna2
+        n = seen[side, word] = seen.get((side, word), 0) + 1
+        named.append((side, word, plain, line) if n == 1 else (side, f"{word}{n}", f"{plain} {n}", line))
+    return named
+
+
+def extra_limbs(armature):
+    """The tail, small wings, antennae, ... of a creature with legs or wings as limbs. Four bones or
+    more: the last one sits on the end and turns with the handle; fewer: all of them bend and the handle
+    sits on the skin's tip. The eighth item marks them."""
+    entry = rig_set(armature)
+    if entry is None or entry[0] == "human":
+        return ()
+    taken = {b for l in (*entry[2], *MORE_LIMBS.get(entry[0], ()), *NECKS.get(entry[0], ())) for b in (*l[2], l[1])}
+    return tuple((side, names[-1], tuple(names if len(names) < 4 else names[:-1]), 0, plain, word, word + "Bend", "extra")
+                 for side, word, plain, names in extra_lines(armature) if not taken & set(names))
+
+
+def is_extra(limb):
+    """A tail, small wing, fin, antenna, tentacle or strand (2.5.79)."""
+    return len(limb) > 7
+
+
+def is_neck(limb):
+    return limb[0] == "C" and not is_extra(limb)
+
+
 def _has(names, limb):
     return limb[1] in names and all(b in names for b in limb[2])
 
@@ -315,8 +395,8 @@ def is_face(limb):
 
 
 def is_leg(limb):
-    """A leg or arm (not the neck and head, not a face finger)."""
-    return limb[0] != "C" and not is_face(limb)
+    """A leg or arm (not the neck and head, not a face finger, not a tail or the like)."""
+    return limb[0] != "C" and not is_face(limb) and not is_extra(limb)
 
 
 def face_fingers(armature):
@@ -342,8 +422,22 @@ def wanted_limbs(armature):
         return [l for l in LIMBS if _has(names, l)]
     face = face_fingers(armature)
     more = MORE_LIMBS.get(entry[0], ())
-    return (list(entry[2]) + [l for l in more if _has(names, l)] + [l for l in NECKS.get(entry[0], ()) if _has(names, l)]
-            + (list(face[2]) if face else []))
+    necks = NECKS.get(entry[0], ())
+    return _parents_first(armature, list(entry[2]) + [l for l in (*more, *necks) if _has(names, l)]
+                          + (list(face[2]) if face else []) + list(extra_limbs(armature)))
+
+
+def _parents_first(armature, limbs):
+    """The limbs in order, one that hangs on another's bones after it (a mantid's back belly arms
+    hang on its tail), so each is fitted on a parent already in place."""
+    owner = {b: l for l in limbs for b in (*l[2], l[1])}
+    over = {l: {owner[p.name] for p in armature.data.bones[l[2][0]].parent_recursive if p.name in owner} - {l}
+            for l in limbs}
+    out = []
+    while len(out) < len(limbs):
+        ready = [l for l in limbs if l not in out and over[l] <= set(out)]
+        out += ready or [l for l in limbs if l not in out]
+    return out
 
 
 def limbs_of(armature):
@@ -548,6 +642,8 @@ def _bend_side(armature, limb, rest_dirs):
         ra, rc = b[root].head_local, end_rest(armature, limb)
         rest_off = _perp(_inner([b[n].head_local for n in limb[2]]) - ra, rc - ra)
         default = _perp(turn @ rest_off, line)
+        if is_extra(limb) and default.length < 1e-4:   # a dead straight tail: it bends up or down
+            default = _perp(turn @ rest_dirs["up"], line)
     else:
         default = _perp(turn @ rest_dirs["forward"] * limb[3], line)
     if default.length < 1e-6:
@@ -558,10 +654,39 @@ def _bend_side(armature, limb, rest_dirs):
     return default, True
 
 
+# How far (of its length) the helper chain of a straight tail or antenna bows out at rest: Blender's IK
+# cannot start to bend a dead straight chain. The game bones keep their own places (the riders).
+BOW = 0.05
+
+
+def _joints(armature, limb, end):
+    """The helper chain's joints at rest: the game bones' heads and the limb's end, a straight extra's
+    inner ones moved a little to one side."""
+    pts = [armature.data.bones[n].head_local.copy() for n in limb[2]] + [end]
+    line = end - pts[0]
+    if not is_extra(limb) or len(pts) < 3 or line.length < 1e-6:
+        return pts
+    offs = [_perp(p - pts[0], line) for p in pts[1:-1]]
+    most = max(offs, key=lambda v: v.length)
+    if most.length >= BOW * line.length:
+        return pts
+    side = most
+    if side.length < 0.002 * line.length:
+        side = _perp(armature.matrix_world.to_3x3().inverted() @ Vector((0.0, 0.0, 1.0)), line)
+        if side.length < 0.1:
+            side = line.orthogonal()
+    side = side.normalized()
+    for i, p in enumerate(pts[1:-1], 1):
+        t = min(1.0, max(0.0, (p - pts[0]).dot(line) / line.length_squared))
+        pts[i] = p + side * BOW * line.length * math.sin(math.pi * t)
+    return pts
+
+
 def _make_bones(context, armature, limbs):
     """Edit mode: per limb a target on the tip's rest, a pole, the helper chain and its riders."""
     ends = {l: end_rest(armature, l) for l in limbs}
     sizes = {l: _limb_length(armature, l) for l in limbs}
+    joints = {l: _joints(armature, l, ends[l]) for l in limbs}
     view = context.view_layer
     keep_active = view.objects.active
     keep_mode = armature.mode
@@ -608,8 +733,8 @@ def _make_bones(context, armature, limbs):
             if is_face(limb):
                 t.length = max(0.03, size * 0.2)
                 t.parent = eb[FINGERS_JAW if limb in on_jaw else FINGERS]  # all seven move with Face Fingers
-            elif limb[0] == "C":
-                t.parent = games[0].parent  # the head rides with the chest
+            elif limb[0] == "C" or is_extra(limb):
+                t.parent = games[0].parent  # the head rides with the chest, a tail with the hips
             elif limb[5] in ride:
                 # the hands ride with the body; the feet stay on the floor
                 t.parent = eb[hips] if entry is None or entry[0] == "human" else games[0].parent
@@ -618,8 +743,7 @@ def _make_bones(context, armature, limbs):
             chain = []
             for i, game in enumerate(games):
                 c = eb.new(chain_name(limb, i))
-                c.head = game.head.copy()
-                c.tail = games[i + 1].head.copy() if i + 1 < len(games) else ends[limb]
+                c.head, c.tail = joints[limb][i], joints[limb][i + 1]
                 c.parent = chain[-1] if chain else games[0].parent
                 c.use_connect = bool(chain)
                 chain.append(c)
@@ -650,7 +774,8 @@ def _make_bones(context, armature, limbs):
             pbone.bone_group = group
             pbone.rotation_mode = 'QUATERNION'
             pbone.bone.show_wire = True
-        if is_face(limb) or one_bone(limb):   # the bend handles stay out of the face; one bone has no knee
+        # the bend handles stay out of the face; one bone has no knee; a short antenna or strand has little to shape
+        if is_face(limb) or one_bone(limb) or (is_extra(limb) and len(limb[2]) < 3 and "Wing" not in limb[5]):
             armature.data.bones[pole_name(limb)].hide = True
     if any(is_face(l) for l in limbs):
         pb = armature.pose.bones
@@ -940,7 +1065,12 @@ def _fit_riders(context, armature, limbs, want, key_frame=None):
     IK bends the helper chain in a plane; a hand-keyed or captured limb need not bend so).
     Keyed on key_frame if given."""
     pb = armature.pose.bones
+    moved = set()
     for limb in limbs:
+        if any(p.name in moved for p in pb[limb[2][0]].parent_recursive):
+            _update(context)    # it hangs on a limb fitted just now (a tail tip on the tail)
+            moved.clear()
+        moved.update((*limb[2], limb[1]))
         for i in range(len(limb[2])):
             rider = pb[rider_name(limb, i)]
             chain = pb[chain_name(limb, i)]
