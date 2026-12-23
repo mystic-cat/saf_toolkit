@@ -176,6 +176,12 @@ class SSF_PT_Export(bpy.types.Panel):
         sets_bl.draw_naming(layout, context)
 
         body = look.section(layout, "Export", 'EXPORT')
+        from . import packimport_bl
+        kept = packimport_bl.pack_clip_of(scene.objects.get(scene.ssf_export_target))
+        if kept is not None:
+            look.note(body, context, f"'{kept.name}' is a pack's own clip ({kept[packimport_bl.PACK_CLIP]}). "
+                                     "It is not exported again: the Scene Builder lists the original.", 'INFO')
+            look.button(body, "scene_forge.pack_clip_release", icon='UNLINKED')
         sets_bl.draw_buttons(body, context)
         playset.draw_play(layout, context)
 

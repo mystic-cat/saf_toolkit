@@ -590,8 +590,21 @@ def clip_lengths(path, clip_lists):
                 with open(scenepack.clip_file(path, ref), encoding="utf-8") as fh:
                     out[ref] = contact.time_range(json.load(fh))[1]
             except (OSError, ValueError):
-                out[ref] = None
+                out[ref] = other_pack_seconds(path, ref)
     return out
+
+
+def other_pack_file(path, ref):
+    """A clip of another pack (2.5.80): the file it was brought in from, else the one in the game's
+    Data folder; "" when it is not on this machine. Such clips may be .glb and gzipped."""
+    from . import packbrowse, packimport_bl
+    return packimport_bl.file_of(ref) or packbrowse.ClipFinder(game_data_folder(bpy.context)).find(path, ref)
+
+
+def other_pack_seconds(path, ref):
+    from . import packbrowse
+    file = other_pack_file(path, ref)
+    return packbrowse.clip_seconds(file) if file else None
 
 
 def problem_summary(problems):
@@ -1014,6 +1027,13 @@ def role_clip_list(sd, role_index):
 def clip_enum_items(self, context):
     sd = context.scene.ssf_scene
     items = [(c.ref, text, tip) for c, text, tip in role_clip_list(sd, self.role)]
+    from . import packimport_bl
+    have = {i[0] for i in items}
+    for ref, pack, secs, _file in packimport_bl.pack_clips_here():   # 2.5.80
+        if ref not in have:
+            name = ref.rsplit("/", 1)[-1]
+            items.append((ref, f"{name}  \u00b7 {secs:.2f} s  \u00b7 from {pack or 'another pack'}",
+                          f"{ref}: the pack's own clip, brought into this file; the scene lists the original"))
     if not items:
         role = sd.roles[self.role] if 0 <= self.role < len(sd.roles) else None
         what = f"no {race_name(role)} clips" if role and race_name(role) else "no clips"

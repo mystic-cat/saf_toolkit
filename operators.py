@@ -46,34 +46,47 @@ class SSF_OT_ImportModel(bpy.types.Operator):
         if filename.startswith(utils.VCO_MODEL_PREFIX):
             return import_vco(self, context, filename[len(utils.VCO_MODEL_PREFIX):])
 
-        target_dir = os.path.join(utils.get_templates_dir(), race)
-        if subfolder and subfolder != "NONE" and os.path.isdir(os.path.join(target_dir, subfolder)):
-            target_dir = os.path.join(target_dir, subfolder)
-
-        filepath = os.path.join(target_dir, filename)
-        if not os.path.exists(filepath):
-            self.report({'ERROR'}, f"Could not find {filepath}")
+        tops = import_template(context, race, subfolder, filename)
+        if tops is None:
+            self.report({'ERROR'}, f"Could not find {template_path(race, subfolder, filename)}")
             return {'CANCELLED'}
-
-        bpy.ops.import_scene.gltf(
-            filepath=filepath,
-            guess_original_bind_pose=False,
-            bone_heuristic='BLENDER'
-        )
-
-        tops = []
-        for obj in context.selected_objects:
-            if obj.parent is None:
-                obj[utils.RACE_KEY] = f"{race}Race"
-                obj[utils.MODEL_KEY] = os.path.splitext(os.path.basename(filename))[0]
-                tops.append(obj)
-            if obj.type == 'ARMATURE':
-                obj.data.display_type = 'OCTAHEDRAL'
-                obj.show_in_front = True
-        names = [utils.name_actor(top) or top.name for top in tops]
-
-        self.report({'INFO'}, f"Imported {filename} as {', '.join(names)}.")
+        self.report({'INFO'}, f"Imported {filename} as {', '.join(t.name for t in tops)}.")
         return {'FINISHED'}
+
+
+def template_path(race, subfolder, filename):
+    target_dir = os.path.join(utils.get_templates_dir(), race)
+    if subfolder and subfolder != "NONE" and os.path.isdir(os.path.join(target_dir, subfolder)):
+        target_dir = os.path.join(target_dir, subfolder)
+    return os.path.join(target_dir, filename)
+
+
+def import_template(context, race, subfolder, filename):
+    """Import a race template (skeleton and display mesh), stamped and named. Returns its top
+    objects, or None when the file is not there. Shared by Import Selected Model and the Pack Browser."""
+    filepath = template_path(race, subfolder, filename)
+    if not os.path.exists(filepath):
+        return None
+    if context.active_object and context.active_object.mode != 'OBJECT':
+        bpy.ops.object.mode_set(mode='OBJECT')
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(
+        filepath=filepath,
+        guess_original_bind_pose=False,
+        bone_heuristic='BLENDER'
+    )
+    tops = []
+    for obj in [o for o in bpy.data.objects if o not in before]:
+        if obj.parent is None:
+            obj[utils.RACE_KEY] = f"{race}Race"
+            obj[utils.MODEL_KEY] = os.path.splitext(os.path.basename(filename))[0]
+            tops.append(obj)
+        if obj.type == 'ARMATURE':
+            obj.data.display_type = 'OCTAHEDRAL'
+            obj.show_in_front = True
+    for top in tops:
+        utils.name_actor(top)
+    return tops
 
 
 class SSF_OT_ImportVcoBody(bpy.types.Operator):
@@ -356,6 +369,13 @@ def write_clip(context, top_root, export_dir, stem):
         raise ClipNotReady(f"{top_root.name} is not evenly scaled; use Set Size.")
     export_path = os.path.join(export_dir, f"{stem}.gltf")
     armature = utils.find_armature_in_hierarchy(top_root)
+    from . import packimport_bl
+    if packimport_bl.is_pack_clip(_action_of(armature)):
+        # 2.5.80: a clip brought in from a pack is listed by scenes as the pack's own file
+        act = _action_of(armature)
+        raise ClipNotReady(f"{top_root.name}'s animation '{act.name}' is the pack's own clip "
+                           f"({act[packimport_bl.PACK_CLIP]}): not written again, scenes list the original. "
+                           "To change it and export your own, use Make It My Own Animation (SF Export)")
     trimmed = ikrig.trim_helpers(_action_of(armature))   # 2.5.72: the clip is as long as the keys he sees
     from . import track_bl
     if track_bl.sync(context.scene):   # 2.5.47: links on only in their own animation

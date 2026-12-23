@@ -986,8 +986,11 @@ def draw_stages(layout, context, scene, patched, original):
         if patched:
             op = look.button(box, "scene_forge.patch_cue", "Add Cue...", 'ADD')
             op.part, op.cue = i, -1
+        line = look.buttons(box)
+        if p.clips:
+            line.operator("scene_forge.pack_import", icon='IMPORT').part = i
         if p.timing:
-            look.button(box, "scene_forge.basket_add", icon='FORWARD').part = i
+            line.operator("scene_forge.basket_add", icon='FORWARD').part = i
 
 
 def draw_original(layout, context, row, scene):

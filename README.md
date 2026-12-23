@@ -672,6 +672,20 @@ To check clips already on disk (a pack folder, or single files): `python tools/c
 
 The new scenes have their own ids (`ffp.` + the original's), because OSF keeps only the first scene with an id. A patch that would lose any field of the original is refused. The Scene Builder now refuses scenes that use role templates or clip settings, which it would have dropped on writing.
 
+### Bring a pack's animation into Blender (2.5.80)
+
+Every stage in the Pack Browser has **Bring into Blender**. It puts a body with its rig in the open file for each role of the stage, with that role's animation from the pack on it, so you can pose a new actor against it. The pack is only read.
+
+1. Pick a scene, then click **Bring into Blender** on the stage you want. For each role choose the body: a new VCO body, the bundled SFF body, a creature model that has the clip's bones, a body already in the file, or leave the role out.
+2. The animation is named after the clip file and starts on frame 1. A file with no animation yet takes the clip's frame rate (24 for our own clips), so the keys sit on whole frames. A new body stands where the pack's offset for that role or clip puts it.
+3. Bring in another stage of the same scene and it goes onto the same actors, as one more animation each. A stage brought in twice makes nothing new.
+4. Import your own actor on SF Model, make its animation with **New Animation** and export it as usual.
+5. In the Scene Builder, the clip dropdown of a role lists the pack clips brought into this file, by the path the pack lists them. Your scene names the original file: nothing is copied, and the original pack must be installed for the scene to play.
+
+**Export never writes a pack's own clip again.** SF Export says so when the Target carries one, and Save/Export Set reports it and writes the other actors. To change such an animation and export it under your own Set name, click **Make It My Own Animation** first.
+
+What is not carried: clips that are game animations (`.af`) or not installed as loose files are left out with the reason. Bones the chosen body does not have are named in the report and skipped. A role's pack settings (body parts it equips, bones it keeps) stay in the original pack and are not copied into a scene you build in your own pack.
+
 ## Folder structure
 
 * `templates/`: base `.gltf` models, organised `Race/Variant/model.gltf` (e.g. `templates/Human/Female/SFF Body.gltf`).
