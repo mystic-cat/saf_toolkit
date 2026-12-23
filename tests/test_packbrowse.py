@@ -318,6 +318,60 @@ class ReviewTests(Base):
                 self.assertEqual(json.loads(zf.read(n))["scenes"][0]["id"], "ffp." + s.id)
         self.assertEqual(pb.pack_all(home)[1], packs)                   # its own zip is not taken in
 
+    def test_new_scene_from_stages(self):
+        folder = os.path.join(self.tmp, "mix", "OSF")
+        os.makedirs(folder)
+
+        def stage(n, *tags):
+            return {"name": n, "clips": [n + "1.glb", {"file": n + "2.glb", "preserveBones": ["b"]}], "loops": 0, "tags": list(tags)}
+        doc = {"schema": 1, "pack": "Mix", "stripActors": True, "roles": {"m": {"gender": "male", "equip": "A.esm|0x1"}, "f": {}, "x": {}},
+               "scenes": [{"id": "a", "tags": ["floor", "one"], "roles": ["m", "f"], "stages": [stage("a0", "mf"), stage("a1", "mf")]},
+                          {"id": "b", "tags": ["floor", "two"], "roles": ["m", "x"], "stages": [stage("b0", "mf"), stage("b1", "mm")]},
+                          {"id": "c", "tags": ["floor"], "roles": ["m", "f", "m"], "stages": [stage("c0")]},
+                          {"id": "d", "roles": ["m", "f"], "anchor": {"base": "S.esm|0x1"}, "stages": [stage("d0", "mf")]}]}
+        path = os.path.join(folder, "mix.osf.json")
+
+        def read():
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump(doc, fh)
+            return {s.id: s for f in pb.scan(folder) for s in f.scenes}
+        scenes = read()
+        recipe = {"id": pb.new_id("Mix", "My Scene"), "name": "My Scene", "stages": [["b", 0], ["a", 1], ["b", 0]]}
+        new = pb.compose(recipe, scenes)
+        self.assertEqual([p.stage["name"] for p in new.parts], ["b0", "a1", "b0"])
+        self.assertEqual((new.id, new.tags), ("new.mix.my-scene", ["floor"]))
+        for bad in (["b", 1], ["c", 0], ["d", 0], ["a", 9], ["gone", 0]):
+            with self.assertRaises(pb.PatchError):
+                pb.compose({**recipe, "stages": [["a", 0], bad]}, scenes)
+        with self.assertRaises(pb.PatchError):
+            pb.compose({**recipe, "stages": []}, scenes)
+        p, _ = pb.make_patch(new, "mate", loops=1)
+        pb.add_cue(p, 2, "sif.seed", "FRACTION", 0.8)
+        home = os.path.join(self.tmp, "mixout")
+        ps = pb.PatchSet(home, "Mix")
+        ps.made[recipe["id"]] = recipe
+        ps.put(new, p)
+        a, _ = pb.make_patch(scenes["a"], "mate")
+        ps.put(scenes["a"], a)
+        ps.save()
+        again = pb.PatchSet(home, "Mix")
+        self.assertEqual(again.made, {recipe["id"]: recipe})
+        self.assertFalse(again.stale(pb.compose(again.made[recipe["id"]], scenes)))
+        self.assertEqual(pb.lost(new, again.get(new.id)), [])
+        with zipfile.ZipFile(ps.zip) as zf:
+            docs = [json.loads(zf.read(n)) for n in zf.namelist() if n.endswith(".osf.json")]
+        self.assertEqual(len(docs), 1)
+        got = next(s for s in docs[0]["scenes"] if s["id"] == "ffp.new.mix.my-scene")
+        self.assertEqual((docs[0]["stripActors"], docs[0]["roles"]), (True, doc["roles"]))
+        self.assertEqual([s["clips"] for s in got["stages"]], [stage(n)["clips"] for n in ("b0", "a1", "b0")])
+        # a stage on screen leads back to the pack, also after one was left out
+        pb.drop_stage(a, 0)
+        self.assertEqual(pb.stage_origin(scenes["a"], a.view().parts[0]), ["a", 1])
+        self.assertEqual(pb.stage_origin(new, p.view().parts[1]), ["a", 1])
+        # the author changes a stage it uses
+        doc["scenes"][0]["stages"][1]["clips"][0] = "other.glb"
+        self.assertTrue(again.stale(pb.compose(recipe, read())))
+
     def test_seconds(self):
         self.assertEqual(pb.fraction_of(14.5, 18.0), 0.8056)
         self.assertEqual(pb.fraction_of(18.0, 18.0), 0.9999)

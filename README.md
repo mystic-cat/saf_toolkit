@@ -606,6 +606,8 @@ To check clips already on disk (a pack folder, or single files): `python tools/c
 
 **Reviewing a pack scene by scene (2.5.75).** Set **Show** to **Not reviewed** and pick the first scene. Check the actors, add tags and cues (the first change makes the FF version), then click **Done, Next Scene**, or **Skip** to leave it out. The marks are kept with the patch, so you can stop and go on later. Each stage shows its length, and a cue can be placed in **Seconds**. **Usual Cue** puts the cue you use most on the last stage of every ticked scene that does not have it yet.
 
+**New Scene from stages (2.5.76).** **Add to New Scene** on any stage collects it in the **New Scene** section. Put the stages in order, give a name and click **Make New Scene**: it joins the list and the patch like any other scene, with its own tags, cues and stage plays. Stages must come from the same pack file, with the same number of actors, the same cast and the same furniture; anything else is refused with the reason. The clips stay in the original pack.
+
 **Pack All Patches** writes the patches of every pack into one `All FF patches.zip`. Install it in place of the single zips. Each original pack is still needed.
 
 The new scenes have their own ids (`ffp.` + the original's), because OSF keeps only the first scene with an id. A patch that would lose any field of the original is refused. The Scene Builder now refuses scenes that use role templates or clip settings, which it would have dropped on writing.

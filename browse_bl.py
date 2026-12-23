@@ -113,7 +113,14 @@ def fill_rows(br, context, keep=""):
         ps, br.problem = None, str(err)
     v = vocab.get()
     seen = set()
-    for s in scenes_of(br.pack):
+    mine = []
+    for recipe in ps.made.values() if ps is not None else []:
+        try:
+            mine.append(pb.compose(recipe, _read["scenes"]))
+            _read["scenes"][recipe["id"].lower()] = mine[-1]
+        except pb.PatchError as err:
+            br.problem = str(err)
+    for s in mine + scenes_of(br.pack):
         if s.id.lower() in seen:        # OSF keeps the first of two scenes with one id
             continue
         seen.add(s.id.lower())
@@ -139,6 +146,7 @@ def sync(br):
 
 
 def on_pack(self, context):
+    self.basket.clear()
     fill_rows(self, context)
 
 
@@ -194,6 +202,7 @@ def read_folder(br, context):
     _read.update(folder=folder, files=files, scenes=scenes, packs=sorted(counts.items(), key=lambda e: e[0].lower()),
                  finder=pb.ClipFinder(scene_bl.game_data_folder(context)), missing={}, set=None, seconds={}, draft=None)
     names = [p for p, _n in _read["packs"]]
+    br.basket.clear()
     br.pack = br.pack if br.pack in names else names[0] if names else 'NONE'
     fill_rows(br, context)
     return files, scenes
@@ -201,6 +210,13 @@ def read_folder(br, context):
 
 class SSF_BrowseRole(bpy.types.PropertyGroup):
     name: bpy.props.StringProperty()
+
+
+class SSF_BrowseStage(bpy.types.PropertyGroup):
+    """A stage picked for a new scene."""
+    scene_id: bpy.props.StringProperty()
+    stage: bpy.props.IntProperty()
+    label: bpy.props.StringProperty()
 
 
 class SSF_BrowseRow(bpy.types.PropertyGroup):
@@ -247,6 +263,8 @@ class SSF_BrowseData(bpy.types.PropertyGroup):
         ('KEEP', "As the pack has it", "A stage that holds waits for the player's Advance key"),
         ('COUNT', "Plays a number of times", "Then the scene moves on by itself")])
     times: bpy.props.IntProperty(name="Times", default=5, min=1, max=999)
+    basket: bpy.props.CollectionProperty(type=SSF_BrowseStage)
+    new_name: bpy.props.StringProperty(name="Name", description="The new scene's name; its id is made from it")
     usual_beat: bpy.props.EnumProperty(name="Cue", description="The cue you put on most scenes", items=cues_bl.beat_items)
     usual_other: bpy.props.StringProperty(name="Cue Id", description="Any id, e.g. mymod.flash")
     usual_value: bpy.props.StringProperty(name="Value", description="For cues that take one; blank for none")
@@ -572,8 +590,106 @@ def show_file(path):
         subprocess.Popen(["explorer.exe", "/select,", os.path.normpath(path)])
 
 
+def basket_recipe(br, name=""):
+    return {"id": pb.new_id(br.pack, name), "name": name, "stages": [[b.scene_id, b.stage] for b in br.basket]}
+
+
+class SSF_OT_BasketAdd(bpy.types.Operator):
+    """Add this stage to the new scene you are putting together (the same stage may be used twice)"""
+    bl_idname = "scene_forge.basket_add"
+    bl_label = "Add to New Scene"
+    part: bpy.props.IntProperty(options={'HIDDEN'})
+
+    def execute(self, context):
+        br = data(context)
+        _row, scene = active(br)
+        p = work_patch(br)
+        parts = p.view().parts if p is not None else scene.parts if scene is not None else []
+        origin = pb.stage_origin(scene, parts[self.part]) if self.part < len(parts) else None
+        if origin is None:
+            self.report({'WARNING'}, "This stage cannot be used on its own")
+            return {'CANCELLED'}
+        recipe = basket_recipe(br, "New scene")
+        recipe["stages"].append(origin)
+        try:
+            pb.compose(recipe, _read["scenes"])
+        except pb.PatchError as err:
+            self.report({'WARNING'}, f"Not added: {err}")
+            return {'CANCELLED'}
+        b = br.basket.add()
+        b.scene_id, b.stage = origin
+        source = _read["scenes"][origin[0].lower()]
+        b.label = f"{source.name}, {source.parts[origin[1]].label}"
+        self.report({'INFO'}, f"{len(br.basket)} stage(s) in the new scene")
+        return {'FINISHED'}
+
+
+class SSF_OT_BasketEdit(bpy.types.Operator):
+    bl_idname = "scene_forge.basket_edit"
+    bl_label = "Change Stages"
+    index: bpy.props.IntProperty(options={'HIDDEN'})
+    do: bpy.props.StringProperty(options={'HIDDEN'})
+
+    @classmethod
+    def description(cls, _context, properties):
+        return {"UP": "Play this stage earlier", "DOWN": "Play this stage later", "REMOVE": "Take this stage out",
+                "CLEAR": "Take every stage out"}.get(properties.do, "")
+
+    def execute(self, context):
+        basket, i = data(context).basket, self.index
+        if self.do == "CLEAR":
+            basket.clear()
+        elif not 0 <= i < len(basket):
+            return {'CANCELLED'}
+        elif self.do == "REMOVE":
+            basket.remove(i)
+        else:
+            to = i + (1 if self.do == "DOWN" else -1)
+            if not 0 <= to < len(basket):
+                return {'CANCELLED'}
+            basket.move(i, to)
+        return {'FINISHED'}
+
+
+class SSF_OT_BasketMake(bpy.types.Operator):
+    """Make a new scene of these stages, in this order, in the patch: with the word, race and stages set in Make FF Versions. The original pack is not changed"""
+    bl_idname = "scene_forge.basket_make"
+    bl_label = "Make New Scene"
+
+    def execute(self, context):
+        br = data(context)
+        name = br.new_name.strip()
+        recipe = basket_recipe(br, name)
+        key = recipe["id"].lower()
+        ps = None
+        try:
+            if not name:
+                raise pb.PatchError("give the new scene a name first")
+            ps = patch_set(br, context)
+            if key in ps.made or ps.get(key) is not None:
+                raise pb.PatchError(f"there is a new scene called {name} already")
+            scene = pb.compose(recipe, _read["scenes"])
+            patch, _notes = make(br, scene)
+            ps.made[key] = recipe
+            ps.put(scene, patch)
+            ps.save()
+        except (pb.PatchError, OSError) as err:
+            if ps is not None and ps.made.get(key) is recipe:
+                ps.made.pop(key)
+                ps.remove(key)
+            self.report({'WARNING'}, str(err)[:1].upper() + str(err)[1:])
+            return {'CANCELLED'}
+        br.basket.clear()
+        br.new_name, br.search = "", ""
+        if br.show not in ('ALL', 'PATCHED'):
+            br.show = 'ALL'
+        fill_rows(br, context, key)
+        self.report({'INFO'}, f"{name} is in the patch; its tags and cues are beside the list")
+        return {'FINISHED'}
+
+
 class SSF_OT_PatchRemove(bpy.types.Operator):
-    """Take this scene out of the patch (the original pack is not touched)"""
+    """Take this scene out of the patch (the original pack is not touched). A new scene made here is gone for good"""
     bl_idname = "scene_forge.patch_remove"
     bl_label = "Take Out of Patch"
 
@@ -588,9 +704,12 @@ class SSF_OT_PatchRemove(bpy.types.Operator):
             return {'CANCELLED'}
         ps = known_set(br)
         ps.remove(scene.id)
+        recipe = ps.made.pop(scene.id.lower(), None)
         try:
             ps.save()
         except (pb.PatchError, OSError) as err:
+            if recipe is not None:
+                ps.made[scene.id.lower()] = recipe
             ps.patches[scene.id.lower()] = old
             self.report({'ERROR'}, str(err))
             return {'CANCELLED'}
@@ -867,6 +986,8 @@ def draw_stages(layout, context, scene, patched, original):
         if patched:
             op = look.button(box, "scene_forge.patch_cue", "Add Cue...", 'ADD')
             op.part, op.cue = i, -1
+        if p.timing:
+            look.button(box, "scene_forge.basket_add", icon='FORWARD').part = i
 
 
 def draw_original(layout, context, row, scene):
@@ -876,6 +997,9 @@ def draw_original(layout, context, row, scene):
     for why in row.why.split("\n") if row.why else []:
         look.note(body, context, why[:1].upper() + why[1:], 'DOT')
     look.note(body, context, f"{scene.name}, in {scene.file.rel}")
+    made = getattr(scene, "made", None)
+    if made:
+        look.note(body, context, "Made here from: " + ", ".join(f"{s} stage {i + 1}" for s, i in made["stages"]))
     look.note(body, context, "Actors: " + ", ".join(
         (r["name"] or str(i + 1)) + {"ANY": "", "FEMALE": " (female)", "MALE": " (male)"}[pb.sex_of(r)]
         for i, r in enumerate(scene.roles)))
@@ -986,6 +1110,19 @@ class SSF_PT_PackBrowser(bpy.types.Panel):
         look.button(body, "scene_forge.patch_make", f"Make FF Version of {ticked} Scenes" if ticked > 1 else
                     "Make FF Version", 'ADD', main=True)
 
+        if len(br.basket):
+            body = look.section(left, f"New Scene ({len(br.basket)} stages)", 'SEQUENCE')
+            for i, b in enumerate(br.basket):
+                line = body.row(align=True)
+                line.label(text=f"{i + 1}. {b.label}")
+                for do, icon in (("UP", 'TRIA_UP'), ("DOWN", 'TRIA_DOWN'), ("REMOVE", 'X')):
+                    op = line.operator("scene_forge.basket_edit", text="", icon=icon, emboss=False)
+                    op.index, op.do = i, do
+            look.fields(body).prop(br, "new_name")
+            line = look.buttons(body, main=True)
+            line.operator("scene_forge.basket_make", icon='ADD')
+            line.operator("scene_forge.basket_edit", text="Clear", icon='X').do = "CLEAR"
+
         body = look.section(left, "Usual Cue", 'MARKER')
         col = look.fields(body)
         col.prop(br, "usual_beat")
@@ -1026,11 +1163,12 @@ class SSF_PT_PackBrowser(bpy.types.Panel):
             draw_stages(body, context, scene, False, scene)
 
 
-classes = (SSF_BrowseRole, SSF_BrowseRow, SSF_BrowseData, SSF_UL_BrowseScenes, SSF_OT_OpenPackBrowser,
+classes = (SSF_BrowseRole, SSF_BrowseStage, SSF_BrowseRow, SSF_BrowseData, SSF_UL_BrowseScenes, SSF_OT_OpenPackBrowser,
            SSF_OT_BrowseFolder, SSF_OT_BrowseRead, SSF_OT_BrowseTick, SSF_OT_PatchMake, SSF_OT_PatchRemove,
            SSF_OT_PatchRole, SSF_OT_PatchTag, SSF_OT_PatchTagAdd, SSF_OT_PatchCue, SSF_OT_PatchCueRemove,
            SSF_OT_PatchLoops, SSF_OT_PatchStageDrop, SSF_OT_PatchShow, SSF_OT_PatchUsual,
-           SSF_OT_BrowseNext, SSF_OT_PatchPackAll, SSF_PT_PackBrowser)
+           SSF_OT_BrowseNext, SSF_OT_PatchPackAll, SSF_OT_BasketAdd, SSF_OT_BasketEdit, SSF_OT_BasketMake,
+           SSF_PT_PackBrowser)
 
 
 def register_props():

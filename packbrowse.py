@@ -723,6 +723,65 @@ def check_patch(patch, vocab_, missing=()):
 
 
 # ---------------------------------------------------------------------------------------------
+# A new scene out of a pack's stages (2.5.76)
+# ---------------------------------------------------------------------------------------------
+
+def new_id(pack, name):
+    return f"new.{slug(pack)}.{slug(name)}"
+
+
+def stage_origin(scene, part):
+    """[scene id, stage number from 0] in the pack for a stage on screen, None when it cannot be reused.
+    A patch may have left stages out, so it is found by what it holds."""
+    if not part.timing or scene.file.kind != "envelope":
+        return None
+    want = _plain_stage(part.stage, True)
+    for i, st in enumerate(scene.raw["stages"]):
+        if _plain_stage(st, True) == want:
+            made = getattr(scene, "made", None)
+            return list(made["stages"][i]) if made else [scene.id, i]
+    return None
+
+
+def compose(recipe, scenes):
+    """A Scene put together from stages of other scenes. It stands in for the original of its patch, so
+    checking, marking as changed and Start Over work as for any scene.
+    recipe: {"id", "name", "stages": [[scene id, stage number]]}; scenes: {id, lower case: Scene}."""
+    picked = []
+    for sid, i in recipe["stages"]:
+        s = scenes.get(sid.lower())
+        if s is None or i >= len(s.parts):
+            raise PatchError(f"{recipe['name']}: stage {i + 1} of {sid} is not in the pack any more")
+        if s.file.kind != "envelope" or not s.parts[i].timing:
+            raise PatchError(f"{sid} sets its stages by routes; they cannot be used on their own")
+        picked.append((s, i))
+    if not picked:
+        raise PatchError("add a stage first")
+    base = picked[0][0]
+    sexes = guess_sexes(base)
+
+    def rest(s):
+        return {k: v for k, v in s.raw.items() if k not in ("id", "name", "tags", "roles", "stages", "unlisted")}
+    for s, i in picked:
+        if s.file.path != base.file.path:
+            raise PatchError(f"{s.id} is in another file than {base.id}, made for other furniture or settings")
+        if len(s.roles) != len(sexes):
+            raise PatchError(f"{s.id} has {len(s.roles)} actors, {base.id} has {len(sexes)}")
+        if any(a != b and "ANY" not in (a, b) for a, b in zip(guess_sexes(s), sexes)) \
+                or not stage_fits(s.parts[i], sexes):
+            raise PatchError(f"stage {i + 1} of {s.id} is for another cast than {base.id}")
+        if rest(s) != rest(base):
+            raise PatchError(f"{s.id} has other scene settings than {base.id}")
+    raw = {"id": recipe["id"], "name": recipe["name"]}
+    raw.update({k: copy.deepcopy(v) for k, v in base.raw.items() if k not in ("id", "name", "unlisted")})
+    raw["tags"] = [t for t in base.raw.get("tags") or [] if all(t in (s.raw.get("tags") or []) for s, _i in picked)]
+    raw["stages"] = [copy.deepcopy(s.raw["stages"][i]) for s, i in picked]
+    out = Scene(base.file, raw)
+    out.made = recipe
+    return out
+
+
+# ---------------------------------------------------------------------------------------------
 # Nothing lost: compare a patch with its original
 # ---------------------------------------------------------------------------------------------
 
@@ -809,6 +868,7 @@ class PatchSet:
         self.zip = self.folder + ".zip"
         self.patches = {}        # original scene id, lower case -> Patch
         self.reviewed = set()    # original scene ids, lower case, he has gone through
+        self.made = {}           # id, lower case -> recipe of a scene put together here (compose)
         self._files = []         # relative paths this patch wrote last time
         self._load()
 
@@ -821,6 +881,9 @@ class PatchSet:
                 data = json.load(fh)
             self._files = [f for f in data["files"] if self._mine(f)]
             self.reviewed = {str(s).lower() for s in data.get("reviewed", [])}
+            for r in data.get("made", []):
+                self.made[r["id"].lower()] = {"id": r["id"], "name": r["name"],
+                                              "stages": [[str(s), int(i)] for s, i in r["stages"]]}
             for new_id, e in data["scenes"].items():
                 with open(os.path.join(self.folder, e["file"]), encoding="utf-8") as fh:
                     doc = json.load(fh)
@@ -897,7 +960,8 @@ class PatchSet:
         for rel, text in list(texts.items()) + [(extra, self.note_text())]:
             _write(os.path.join(self.folder, rel), text)
         _write(side, json.dumps({"sceneForgePatch": 1, "pack": self.pack, "files": sorted(texts),
-                                 "reviewed": sorted(self.reviewed), "scenes": listed},
+                                 "reviewed": sorted(self.reviewed), "made": list(self.made.values()),
+                                 "scenes": listed},
                                 indent=1, ensure_ascii=False))
         for rel in self._files:
             if rel not in texts and os.path.isfile(os.path.join(self.folder, rel)):

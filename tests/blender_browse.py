@@ -234,6 +234,33 @@ def main():
           for p in bb.known_set(br).patches.values()) and len(bb.known_set(br).patches) == 4)
     ops.patch_usual()
     check("never twice", all(p.view().cue_ids().count("my.usual") == 1 for p in bb.known_set(br).patches.values()))
+    # a new scene from picked stages (2.5.76)
+    br.index = 0
+    ops.basket_add(part=1)
+    ops.basket_add(part=0)
+    br.index = [r.name for r in br.rows].index("t.ready")
+    check("a scene without its settings: refused", refused(lambda: ops.basket_add(part=0)) and len(br.basket) == 2)
+    ops.basket_edit(index=1, do="UP")
+    br.index = [r.name for r in br.rows].index("t.trio")
+    check("a stage with another cast: refused", refused(lambda: ops.basket_add(part=0)) and len(br.basket) == 2)
+    check("the new scene's stages draw", "New Scene (2 stages)" in str(draw(bb.SSF_PT_PackBrowser)))
+    check("no name: refused", refused(ops.basket_make))
+    br.new_name = "My Mix"
+    ops.basket_make()
+    row = br.rows[br.index]
+    check("the new scene is in the list and the patch", row.name == "new.test-pack.my-mix" and row.state == "PATCHED"
+          and not br.basket and len(patch().raw["stages"]) == 2, row.name)
+    ops.patch_cue(part=1, beat='OTHER', other="my.flash", place='SECONDS', seconds=5)
+    ops.browse_read()
+    br.index = [r.name for r in br.rows].index("new.test-pack.my-mix")
+    check("kept, with its cue", patch().raw["stages"][1]["cue"] == [{"at": 0.5, "id": "my.flash"}]
+          and "Made here from: t.floor stage 1, t.floor stage 2" in str(draw(bb.SSF_PT_PackBrowser)))
+    ops.patch_make(again=True)
+    check("Start Over works on it", len(patch().raw["stages"]) == 2 and not patch().view().cue_ids())
+    with zipfile.ZipFile(bb.known_set(br).zip) as zf:
+        check("it is in the zip", "ffp.new.test-pack.my-mix" in "".join(zf.read(n).decode() for n in zf.namelist()))
+    ops.patch_remove()
+    check("taken out, it is gone", not bb.known_set(br).made and "new.test-pack.my-mix" not in [r.name for r in br.rows])
     ops.patch_pack_all()
     with zipfile.ZipFile(os.path.join(bb.home(br), pb.ALL_ZIP)) as zf:
         got = [json.loads(zf.read(n)) for n in zf.namelist() if n.endswith(".osf.json")]
@@ -266,6 +293,13 @@ def main():
         t = time.time()
         ops.patch_cue(part=0, beat='OTHER', other="my.flash", place='FRACTION', fraction=0.5)
         print(f"INFO one edit {time.time() - t:.2f} s")
+        floor = [r.name for r in br.rows]
+        for sid in ("ge.floor.bottomup", "ge.floor.standing", "ge.floor.grandma"):
+            br.index = floor.index(sid)
+            ops.basket_add(part=0)
+        br.new_name = "Floor mix"
+        ops.basket_make()
+        check("a new scene from three real ones", len(bb.shown_patch(br).raw["stages"]) == 3, bb.shown_patch(br).id)
         for i in range(0, n, 40):
             br.index = i
             draw(bb.SSF_PT_PackBrowser)
