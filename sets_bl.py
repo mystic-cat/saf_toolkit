@@ -26,7 +26,8 @@ def default_sources():
     Documents for a file never saved. (It was a folder on the author's own machine.)"""
     if bpy.data.filepath:
         return os.path.dirname(bpy.data.filepath)
-    return os.path.join(os.path.expanduser("~"), "Documents")
+    from . import places
+    return places.documents()
 
 
 _pending = {}          # Open Source: what to pick once the file is open

@@ -15,8 +15,9 @@ _setup = {"rows": None}     # what Check Setup found last; not kept in the .blen
 
 def packs_home():
     """The folder New Pack starts with: Documents, else the user's own folder."""
+    from . import places
     home = os.path.expanduser("~")
-    docs = os.path.join(home, "Documents")
+    docs = places.documents()        # 2.5.83: where Windows has it (OneDrive may have moved it)
     return docs if os.path.isdir(docs) else home
 
 

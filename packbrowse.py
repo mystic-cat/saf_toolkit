@@ -30,6 +30,7 @@ import struct
 import zipfile
 import zlib
 
+from . import places
 from . import scenepack
 from . import vocab
 
@@ -308,7 +309,7 @@ class ClipFinder:
     """Whether a clip is on this machine: beside its pack, or in the game's Data folder. Loose files only."""
 
     def __init__(self, game_data=""):
-        self.game = [g for g in ((game_data,) if game_data else GAME_DATA) if os.path.isdir(g)]
+        self.game = [g for g in ((game_data,) if game_data else places.game_data_folders(GAME_DATA)) if os.path.isdir(g)]
         self._dirs = {}
 
     def _names(self, folder):
@@ -856,7 +857,7 @@ def slug(text):
 
 def default_home():
     base = os.environ.get("SSF_PATCHES_FOLDER")
-    return base or os.path.join(os.path.expanduser("~"), "Documents", "Scene Forge Patches")
+    return base or os.path.join(places.documents(), "Scene Forge Patches")
 
 
 def _stem(rel):

@@ -12,6 +12,11 @@ import os
 import re
 
 try:
+    from . import places
+except ImportError:      # loaded on its own (tests)
+    import places
+
+try:
     from . import ba2
 except ImportError:  # loaded on its own by the unit tests
     import ba2
@@ -57,7 +62,7 @@ def candidate_folders():
     if appdata:
         staging = os.path.join(appdata, "Vortex", "starfield", "mods")
         out += sorted(glob.glob(os.path.join(staging, "Vitruvian Character Overhaul*")), reverse=True)
-    out.extend(GAME_DATA_CANDIDATES)
+    out.extend(places.game_data_folders(GAME_DATA_CANDIDATES))   # 2.5.83: any Steam drive, Game Pass
     return out
 
 
@@ -89,10 +94,12 @@ def find_game_data(preferred=""):
         if is_game_data(preferred):
             return preferred
         raise VcoError(f"No '{GAME_ARCHIVE_GLOB}' archives in {preferred}")
-    for folder in GAME_DATA_CANDIDATES:
+    for folder in places.game_data_folders(GAME_DATA_CANDIDATES):
         if is_game_data(folder):
             return folder
-    raise VcoError("The game's Data folder was not found. Set it in the add-on preferences.")
+    raise VcoError("The game's Data folder was not found in any Steam library or Game Pass install. Set Game Data "
+                   "Folder in the add-on preferences (Edit > Preferences > Add-ons > Stellar Scene Forge). With Mod "
+                   "Organizer 2, point it at the real game folder's Data, not MO2's own.")
 
 
 def game_archives(data_folder):

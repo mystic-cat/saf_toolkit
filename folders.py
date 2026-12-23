@@ -13,6 +13,11 @@ Pure Python apart from _prefs() (bpy imported only there), so it is unit tested 
 import json
 import os
 
+try:
+    from . import places
+except ImportError:      # loaded on its own (tests)
+    import places
+
 KINDS = {
     "pack": ("Pack files (.osf.json)", "pack_folder"),
     "clips": ("Clip export", "clips_folder"),
@@ -30,6 +35,14 @@ FFA = r"D:\Dev\Starfield\mods\fertility-framework-animations\OSF\FFA"
 SOURCES = r"D:\Dev\Starfield\work\animation\Animations\FFA"   # the author's; used only where it exists
 
 
+def game_osf():
+    """2.5.83 (review): the game's OSF folder on whatever drive the game is (Steam library, Game Pass)."""
+    for g in places.game_data_folders():
+        if os.path.isdir(os.path.join(g, "OSF")):
+            return os.path.join(g, "OSF")
+    return ""
+
+
 def first_run(env=None):
     """{kind: folder} for this machine's first run, only folders that exist."""
     env = os.environ if env is None else env
@@ -37,7 +50,7 @@ def first_run(env=None):
     wanted = {
         "pack": FFA,
         "clips": os.path.join(FFA, "clips"),
-        "packs": GAME_OSF,
+        "packs": GAME_OSF if os.path.isdir(GAME_OSF) or env is not os.environ else game_osf(),
         "sources": SOURCES,
         "poses": os.path.join(home, "Documents", "My Games", "Starfield", "PoseCapture") if home else "",
     }

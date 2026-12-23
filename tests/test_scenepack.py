@@ -218,7 +218,7 @@ class WriteTests(unittest.TestCase):
         mate["name"] = "changed"
         with self.assertRaises(sp.PackError) as err:
             sp.write_scene(target, mate, game_data=game, now=self.now)
-        self.assertIn("game folder", str(err.exception))
+        self.assertIn("game or mod manager folder", str(err.exception))
         self.assertTrue(sp.is_game_folder(r"C:\Program Files (x86)\Steam\steamapps\common\Starfield\Data\OSF\x.osf.json"))
         self.assertFalse(sp.is_game_folder(PACK))
 

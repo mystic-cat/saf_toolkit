@@ -6,6 +6,7 @@ Run:
 import importlib.util
 import os
 import sys
+import tempfile
 import traceback
 
 import bpy
@@ -128,8 +129,24 @@ def main():
     scene.ssf_export_target = top.name
     check("picking another Target is kept", scene.ssf_target_ref == top)
 
+    # Export leaves the mode and the selection as they were.
+    out_dir = tempfile.mkdtemp(prefix="ssf_review_out_")
+    rig.animation_data.action = first
+    for o in bpy.context.view_layer.objects:
+        o.select_set(o is rig)
+    bpy.context.view_layer.objects.active = rig
+    bpy.ops.object.mode_set(mode='POSE')
+    try:
+        path, _note = sf.operators.write_clip(bpy.context, top, out_dir, "review_1_loop_f")
+        check("the clip is written", os.path.isfile(path), path)
+    except Exception as err:   # noqa: BLE001
+        check("the clip is written", False, repr(err))
+    check("Pose mode on the rig is back after the export",
+          bpy.context.view_layer.objects.active == rig and rig.mode == 'POSE' and rig.select_get(),
+          (bpy.context.view_layer.objects.active.name, rig.mode))
+    bpy.ops.object.mode_set(mode='OBJECT')
+
     # Pick Pack takes only a pack file.
-    import tempfile
     tmp = tempfile.mkdtemp(prefix="ssf_review_")
     side = os.path.join(tmp, "mine.sceneforge.json")
     open(side, "w").write("{}")

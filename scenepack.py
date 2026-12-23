@@ -807,6 +807,12 @@ def is_game_folder(path, game_data=""):
     return False
 
 
+def is_manager_folder(path):
+    """2.5.83 (review): a mod manager's own folder. What is written there can be lost at its next deploy."""
+    p = os.path.abspath(path).replace("\\", "/").lower() + "/"
+    return "/vortex/" in p
+
+
 def replace_scene_text(text, scene):
     """The new pack text with this scene replaced (by id) or added at the end.
 
@@ -857,8 +863,9 @@ def write_scene(path, scene, game_data="", now=None):
     """Write one scene into the pack file. Returns a report dict:
     {"action", "path", "backup", "scene_text"}. Raises PackError, writing nothing, when the
     file does not parse, sits in the game folder, or the result would touch anything else."""
-    if is_game_folder(path, game_data):
-        raise PackError("that pack file is in the game folder; write the repo's pack file instead")
+    if is_game_folder(path, game_data) or is_manager_folder(path):
+        raise PackError("that pack file is in the game or mod manager folder; pick the pack in your own work folder "
+                        "instead (New Pack makes one), then install it from there")
     problems = check_scene(scene)
     if problems:
         raise PackError("; ".join(problems))

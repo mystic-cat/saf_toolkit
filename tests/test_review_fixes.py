@@ -51,3 +51,45 @@ class ReviewFixes(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Places(unittest.TestCase):
+    places = importlib.import_module("sf_review_pkg.places")
+
+    def test_steam_library_file_is_read(self):
+        text = '"libraryfolders"\n{\n\t"0"\n\t{\n\t\t"path"\t\t"C:\\\\Program Files (x86)\\\\Steam"\n\t}\n\t"1"\n\t{\n\t\t"path"\t\t"E:\\\\Games\\\\SteamLibrary"\n\t}\n}\n'
+        self.assertEqual(self.places.library_paths(text), ["C:\\Program Files (x86)\\Steam", "E:\\Games\\SteamLibrary"])
+
+    def test_a_library_on_another_drive_is_found(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            steam, lib = os.path.join(tmp, "Steam"), os.path.join(tmp, "Other Drive", "SteamLibrary")
+            os.makedirs(os.path.join(steam, "steamapps"))
+            os.makedirs(os.path.join(lib, "steamapps", "common", "Starfield", "Data"))
+            with open(os.path.join(steam, "steamapps", "libraryfolders.vdf"), "w", encoding="utf-8") as fh:
+                fh.write('"libraryfolders"\n{\n\t"1"\n\t{\n\t\t"path"\t\t"%s"\n\t}\n}\n' % lib.replace("\\", "\\\\"))
+            libs = self.places.steam_libraries([steam])
+            self.assertIn(os.path.normpath(lib), libs)
+
+    def test_the_old_fixed_places_stay_first(self):
+        got = self.places.game_data_folders(("X:\\first", "Y:\\second"))
+        self.assertEqual(got[:2], ["X:\\first", "Y:\\second"])
+
+    def test_documents_follows_a_faked_home(self):
+        old = os.environ.get("USERPROFILE")
+        with tempfile.TemporaryDirectory() as tmp:
+            os.environ["USERPROFILE"] = tmp
+            try:
+                self.assertEqual(self.places.documents(), os.path.join(tmp, "Documents"))
+            finally:
+                os.environ["USERPROFILE"] = old
+
+    def test_a_pack_is_not_written_into_a_mod_manager_folder(self):
+        sp = importlib.import_module("sf_review_pkg.scenepack")
+        self.assertTrue(sp.is_manager_folder(r"C:\Users\x\AppData\Roaming\Vortex\starfield\mods\Mine\OSF\mine.osf.json"))
+        self.assertFalse(sp.is_manager_folder(r"D:\work\Mine\OSF\mine.osf.json"))
+
+    def test_a_clip_object_is_read_by_file_or_path(self):
+        sp = importlib.import_module("sf_review_pkg.scenepack")
+        self.assertEqual(sp.clip_path({"file": "a.glb", "offset": {"y": 1}}), "a.glb")
+        self.assertEqual(sp.clip_path({"path": "b.glb"}), "b.glb")
+        self.assertEqual(sp.clip_path("c.glb"), "c.glb")

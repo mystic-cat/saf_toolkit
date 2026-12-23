@@ -369,9 +369,44 @@ class SSF_OT_ExportClip(bpy.types.Operator):
         return {'FINISHED'}
 
 
+class view_kept:
+    """2.5.83 (review): the export works in Object mode with only the actor selected; afterwards the
+    mode, the active object and the selection are as he had them (Pose mode on his rig, his bones)."""
+
+    def __init__(self, context):
+        self.context = context
+
+    def __enter__(self):
+        c = self.context
+        self.active = c.view_layer.objects.active
+        self.mode = self.active.mode if self.active is not None else 'OBJECT'
+        self.selected = [o for o in c.view_layer.objects if o.select_get()]
+        return self
+
+    def __exit__(self, *_exc):
+        c = self.context
+        try:
+            if c.view_layer.objects.active is not None and c.view_layer.objects.active.mode != 'OBJECT':
+                bpy.ops.object.mode_set(mode='OBJECT')
+            for o in c.view_layer.objects:
+                o.select_set(o in self.selected)
+            if self.active is not None and self.active.name in c.view_layer.objects:
+                c.view_layer.objects.active = self.active
+                if self.mode != 'OBJECT' and not self.active.hide_get():
+                    bpy.ops.object.mode_set(mode=self.mode)
+        except (RuntimeError, ReferenceError, TypeError):
+            pass        # the clip is written; a view that cannot be put back is not worth an error
+        return False
+
+
 def write_clip(context, top_root, export_dir, stem):
     """Write the actor's current action as <export_dir>/<stem>.gltf, OSF-ready.
     Returns (path, note for the message); raises ClipNotReady."""
+    with view_kept(context):
+        return _write_clip(context, top_root, export_dir, stem)
+
+
+def _write_clip(context, top_root, export_dir, stem):
     if utils.actor_size(top_root) is None:
         raise ClipNotReady(f"{top_root.name} is not evenly scaled; use Set Size.")
     export_path = os.path.join(export_dir, f"{stem}.gltf")

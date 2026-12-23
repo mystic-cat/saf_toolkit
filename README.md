@@ -13,7 +13,7 @@ A Blender 3.6 add-on for authoring Starfield animations for **OSF Animation**. I
 * **Bring In a Model:** spawn base race models and skeletons from the bundled templates (race, variant, model). Rigs display as octahedral bones in front of the mesh.
 * **VCO bodies:** pose and animate on the VCO (Vitruvian Character Overhaul) female, male or erect male body with the game's head attached, read from **your own VCO install and game files** (see *VCO bodies* below).
 * **OSF Clip Export:** one click exports the selected actor's animation as an embedded `.gltf` clip ready for OSF Animation:
-  * Blender's `.001` name suffixes are stripped from the actor's bones, objects and actions for the export only, and the top node is named `Root`. The names are put back afterwards (the export leaves Blender in Object mode with the actor selected), so several actors can share one `.blend`.
+  * Blender's `.001` name suffixes are stripped from the actor's bones, objects and actions for the export only, and the top node is named `Root`. Your scene is put back as it was afterwards (names, mode and selection), so several actors can share one `.blend`.
   * The export root carries no rotation (OSF keeps a root's rotation, which would tip the actor over).
   * The body animation is the first animation in the file (OSF plays only the first one). If the actor has other actions, the export message says so.
   * Only the actor's own action is written; other actors' actions that Blender would add are left out.
@@ -671,6 +671,13 @@ To check clips already on disk (a pack folder, or single files): `python tools/c
 **Pack All Patches** writes the patches of every pack into one `All FF patches.zip`. Install it in place of the single zips. Each original pack is still needed.
 
 The new scenes have their own ids (`ffp.` + the original's), because OSF keeps only the first scene with an id. A patch that would lose any field of the original is refused. The Scene Builder now refuses scenes that use role templates or clip settings, which it would have dropped on writing.
+
+### Finding your folders on any PC (2.5.83)
+
+- **The game is found wherever it is installed:** every Steam library (read from Steam's own list) and a Game Pass install on any drive, not only `C:\Program Files (x86)\Steam`. If it is still not found, set **Game Data Folder** in the add-on preferences. Mod Organizer 2 users point it at the real game folder's `Data`.
+- **Documents is the folder Windows uses,** also when OneDrive has moved it (new packs, patches).
+- **A pack is never written into a mod manager's folder,** as it never was into the game's: Write Scene to Pack now refuses Vortex's folders as New Pack and Zip Pack did.
+- **Export leaves your mode and selection as they were** (Pose mode on your rig, your selected objects).
 
 ### Fixes from the review before release (2.5.82)
 

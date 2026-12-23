@@ -403,7 +403,7 @@ def write_for_scene(context, pack_path, scene_dict, chest_parts=(), young_parts=
     problem or ''). Nothing is written when nothing changes."""
     path = morphfollow.file_for(pack_path)
     if scenepack.is_game_folder(path, game_data):
-        return [], "the Morph Follow file would be in the game folder; write the repo's pack instead"
+        return [], "the Morph Follow file would be in the game folder; write the pack in your own work folder instead"
     rig = her_rig(context)
     entry, clips, notes = morphfollow.follows(scene_dict, arms(rig), chest_parts)
     link, y_entry, unkeyed = None, {}, []

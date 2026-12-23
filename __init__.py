@@ -1,7 +1,7 @@
 bl_info = {
     "name": "Stellar Scene Forge",
     "author": "Mystic_Cat",
-    "version": (2, 5, 82),
+    "version": (2, 5, 83),
     "blender": (3, 6, 0),
     "location": "View3D > Sidebar > SF Model, SF Cues, SF Scene, SF Export",
     "description": "Author Starfield animations for OSF Animation: race rigs and VCO bodies, OSF-ready glTF clips.",
@@ -17,7 +17,7 @@ from bpy.app.handlers import persistent
 # Load (or, after a reinstall in the same Blender session, reload) every part in
 # dependency order. Without the reload Blender keeps the previous version's parts in
 # memory and a reinstall fails until Blender is restarted.
-_PARTS = ("look", "folders", "clipfix", "contact", "markers", "rigswitch", "ba2", "rigbuild", "gamepose", "packclip", "takeloop", "vco", "utils", "cues", "clipsets", "vocab", "cues_bl", "scenepack", "clipcat", "scene_bl", "packbrowse", "browse_bl", "vco_import", "starter", "starter_bl", "ikrig", "bodyrig", "ik_bl", "sets_bl", "sizesets_bl", "playset", "gamepose_bl", "packimport_bl", "poselib", "poselib_bl", "sequence_bl", "track_bl", "props_bl", "copyanim_bl", "operators", "ui")
+_PARTS = ("places", "look", "folders", "clipfix", "contact", "markers", "rigswitch", "ba2", "rigbuild", "gamepose", "packclip", "takeloop", "vco", "utils", "cues", "clipsets", "vocab", "cues_bl", "scenepack", "clipcat", "scene_bl", "packbrowse", "browse_bl", "vco_import", "starter", "starter_bl", "ikrig", "bodyrig", "ik_bl", "sets_bl", "sizesets_bl", "playset", "gamepose_bl", "packimport_bl", "poselib", "poselib_bl", "sequence_bl", "track_bl", "props_bl", "copyanim_bl", "operators", "ui")
 for _part in _PARTS:
     _full = f"{__name__}.{_part}"
     if _full in sys.modules:
