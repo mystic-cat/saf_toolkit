@@ -100,6 +100,29 @@ class Places(unittest.TestCase):
         # what went wrong before: the name read back as another set
         self.assertNotEqual(cs.parse(cs.compose("week_end", 1, "loop", "f")).set, "week_end")
 
+    def test_an_unreadable_notes_file_is_kept_as_bad(self):
+        cs = importlib.import_module("sf_review_pkg.clipsets")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "mine.sceneforge.json")
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write('{"sources": {"a.gltf": "C:/work/a.blend"')      # cut short
+            self.assertTrue(cs.unreadable(path))
+            cs.save_json(path, {"sources": {}})
+            self.assertTrue(os.path.isfile(path + ".bad"))
+            self.assertIn("C:/work/a.blend", open(path + ".bad", encoding="utf-8").read())
+            self.assertEqual(cs.load_json(path), {"sources": {}})
+            cs.save_json(path, {"sources": {"b": "c"}})                    # a good file is just replaced
+            self.assertFalse(cs.unreadable(path))
+            self.assertIn("C:/work/a.blend", open(path + ".bad", encoding="utf-8").read())
+
+    def test_a_cache_file_is_written_whole(self):
+        ba2 = importlib.import_module("sf_review_pkg.ba2")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "x.nif")
+            ba2.write_whole(path, b"abc")
+            self.assertEqual(open(path, "rb").read(), b"abc")
+            self.assertEqual(os.listdir(tmp), ["x.nif"])
+
     def test_a_clip_object_is_read_by_file_or_path(self):
         sp = importlib.import_module("sf_review_pkg.scenepack")
         self.assertEqual(sp.clip_path({"file": "a.glb", "offset": {"y": 1}}), "a.glb")

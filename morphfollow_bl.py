@@ -55,8 +55,7 @@ def morph_files(context):
             except Exception:
                 continue
             os.makedirs(out_dir, exist_ok=True)
-            with open(dest, "wb") as fh:
-                fh.write(data)
+            ba2.write_whole(dest, data)
         out.append((name, dest))
     if not out:
         raise MorphProblem("VCO's body morph files were not found in its archives")

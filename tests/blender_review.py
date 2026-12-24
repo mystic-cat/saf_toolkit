@@ -218,6 +218,60 @@ def main():
           and all(x in block.as_string() for x in long_lines), len(msg))
     check("Switch Rig works on the Target", sf.operators.SSF_OT_SwitchRigToVco.subject(bpy.context) == top)
 
+    # 2.5.85: the question boxes. Blender without a window never runs an operator's invoke, so the
+    # boxes cannot be clicked here; what each box decides on is checked instead.
+    scene.ssf_export_target = top.name
+    rig.animation_data.action = first
+    scene.ssf_custom_export_path = out_dir
+    scene.ssf_clip_naming = 'OWN'
+    scene.ssf_export_filename = "someone_elses_1_loop_f"
+    planned = sf.operators.SSF_OT_ExportClip.planned_paths(None, bpy.context)
+    check("Export OSF Clip would ask about a clip this file did not write",
+          planned == [foreign] and sf.utils.not_ours(planned) == [foreign], planned)
+    scene.ssf_export_filename = "review_1_loop_f"
+    planned = sf.operators.SSF_OT_ExportClip.planned_paths(None, bpy.context)
+    check("Export OSF Clip would not ask about a clip this file wrote",
+          planned == [path] and sf.utils.not_ours(planned) == [], planned)
+    scene.ssf_clip_naming = 'SET'
+    named = sf.clipsets.parse(first.name)
+    scene.ssf_set_name = named.set
+    scene.ssf_set_number = named.number
+    planned = sf.sets_bl.SSF_OT_SaveExportSet.planned_paths(None, bpy.context)
+    check("Save/Export Set knows the clips it would write",
+          [os.path.basename(x) for x in planned] == [f"{named.set}_{named.number}_loop_f.gltf"], (first.name, planned))
+    open(planned[0], "w").write("{}") if planned else None
+    check("Save/Export Set would ask about one this file did not write", sf.utils.not_ours(planned) == planned and planned)
+
+    # 2.5.85: a VCO import that fails halfway takes out what it made.
+    vi = sf.vco_import
+    real = vi._import_vco_body
+
+    def half(*_a, **_k):
+        bpy.context.scene.collection.objects.link(bpy.data.objects.new("HalfMade", None))
+        raise RuntimeError("bridge stopped")
+    vi._import_vco_body = half
+    count = len(bpy.data.objects)
+    try:
+        vi.import_vco_body(bpy.context, "VCO_FEMALE")
+        said = ""
+    except vi.ImportProblem as err:
+        said = str(err)
+    finally:
+        vi._import_vco_body = real
+    check("a VCO import that fails halfway leaves nothing behind",
+          "bridge stopped" in said and len(bpy.data.objects) == count and "HalfMade" not in bpy.data.objects, said)
+
+    # 2.5.85: a hidden rig is named instead of a clip written without it.
+    rig.hide_set(True)
+    try:
+        sf.operators.write_clip(bpy.context, top, out_dir, "hidden_1_loop_f")
+        said = ""
+    except sf.operators.ClipNotReady as err:
+        said = str(err)
+    check("a hidden rig is refused with its name", "hidden" in said and rig.name in said
+          and not os.path.isfile(os.path.join(out_dir, "hidden_1_loop_f.gltf")), said)
+    rig.hide_set(False)
+
     # Pick Pack takes only a pack file.
     tmp = tempfile.mkdtemp(prefix="ssf_review_")
     side = os.path.join(tmp, "mine.sceneforge.json")

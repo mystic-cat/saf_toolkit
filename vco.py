@@ -154,8 +154,8 @@ def unpack(folder, body_key, cache_root, game_data=""):
                 loose = os.path.join(folder, *ba2.norm(name).split("/"))
                 if os.path.isfile(loose):
                     os.makedirs(os.path.dirname(out), exist_ok=True)
-                    with open(loose, "rb") as src, open(out, "wb") as dst:
-                        dst.write(src.read())
+                    with open(loose, "rb") as src:
+                        ba2.write_whole(out, src.read())
                     return out
             elif source is not None and source.find(name) is not None:
                 return source.extract(name, cache_dir)

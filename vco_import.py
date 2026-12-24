@@ -132,7 +132,29 @@ def build_rig(body_key, vco_folder="", cache_root="", game_data=""):
 
 
 def import_vco_body(context, body_key, vco_folder="", cache_root="", game_data=""):
-    """Import the body; returns (top object, armature, meshes, info dict)."""
+    """Import the body; returns (top object, armature, meshes, info dict).
+
+    2.5.85 (review 10): an import that fails halfway left the rig and the meshes read so far in the
+    file, with no stamp. Every object and collection it made is taken out again, and an error from
+    Blender or the Geometry Bridge is given as an ImportProblem (the callers show those)."""
+    objects, collections = set(bpy.data.objects), set(bpy.data.collections)
+    try:
+        return _import_vco_body(context, body_key, vco_folder, cache_root, game_data)
+    except Exception as err:
+        for o in [o for o in bpy.data.objects if o not in objects]:
+            try:
+                bpy.data.objects.remove(o, do_unlink=True)
+            except (ReferenceError, RuntimeError):
+                pass
+        for c in [c for c in bpy.data.collections if c not in collections]:
+            if not c.objects and not c.children:
+                bpy.data.collections.remove(c)
+        if isinstance(err, (ImportProblem, vco.VcoError)):
+            raise
+        raise ImportProblem(f"The VCO body could not be imported ({err}); nothing was left in the file")
+
+
+def _import_vco_body(context, body_key, vco_folder="", cache_root="", game_data=""):
     built = build_rig(body_key, vco_folder, cache_root, game_data)
     rig_path, cache_dir, label = built["rig_path"], built["cache_dir"], built["label"]
     version, folder, nif_paths, face_bones = built["version"], built["folder"], built["nif_paths"], built["face_bones"]

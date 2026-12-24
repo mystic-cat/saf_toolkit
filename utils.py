@@ -342,7 +342,10 @@ def find_armature_in_hierarchy(obj):
 
 def prepare_and_select_hierarchy(obj):
     """Select the hierarchy under obj, skipping geometry (MESH)."""
-    obj.select_set(obj.type != 'MESH')
+    try:
+        obj.select_set(obj.type != 'MESH')
+    except RuntimeError:      # 2.5.85: a child in a collection left out of the view layer
+        pass
     for child in obj.children:
         prepare_and_select_hierarchy(child)
 

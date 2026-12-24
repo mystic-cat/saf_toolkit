@@ -672,6 +672,16 @@ To check clips already on disk (a pack folder, or single files): `python tools/c
 
 The new scenes have their own ids (`ffp.` + the original's), because OSF keeps only the first scene with an id. A patch that would lose any field of the original is refused. The Scene Builder now refuses scenes that use role templates or clip settings, which it would have dropped on writing.
 
+### Rare failures that left something behind (2.5.85)
+
+Five points from the review that only show when something else has already gone wrong.
+
+- **A VCO body that fails to import halfway leaves nothing in your file.** Before, the rig and the meshes read so far stayed, with no stamp.
+- **Export names a hidden rig.** A rig that is hidden, or in a collection switched off for the view layer, is named in the message ("unhide it first") instead of a clip being written without it.
+- **A refused Write Scene to Pack changes nothing.** The role offsets it works out for the write are put back when the write is refused.
+- **A notes file that cannot be read is kept.** `<pack>.sceneforge.json` that is cut short or broken is renamed to `.bad` before a new one is written, instead of being written over.
+- **Cache files are written whole or not at all,** so a copy cut short (Blender closed, the disk full) cannot leave a short file that every later import reuses.
+
 ### Made ready for other people (2.5.84)
 
 Twelve points from the review that change what a panel says or does, each as Nathan ruled on 12-23.

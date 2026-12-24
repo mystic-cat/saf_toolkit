@@ -292,7 +292,27 @@ def load_json(path):
     return data if isinstance(data, dict) else {}
 
 
+def unreadable(path):
+    """True for a file that is there, not empty, and not the JSON object it should be."""
+    try:
+        if os.path.getsize(path) == 0:
+            return False
+        with open(path, "r", encoding="utf-8") as f:
+            return not isinstance(json.load(f), dict)
+    except OSError:
+        return False
+    except ValueError:
+        return True
+
+
 def save_json(path, data):
+    # 2.5.85 (review 24): a notes file that could not be read counted as empty and was written over.
+    # It is kept beside the new one as <name>.bad.
+    if unreadable(path):
+        try:
+            os.replace(path, path + ".bad")
+        except OSError:
+            pass
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2, sort_keys=True)

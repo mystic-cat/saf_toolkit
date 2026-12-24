@@ -917,6 +917,17 @@ def export_actor_gltf(context, top_root, export_path):
     for obj in context.view_layer.objects:
         obj.select_set(False)
 
+    # 2.5.85 (review 21): a hidden rig cannot be selected, so the clip came out without it; one in a
+    # collection left out of the view layer gave a Python error.
+    rig_now = utils.find_armature_in_hierarchy(top_root)
+    for obj in (top_root, rig_now):
+        if obj is None:
+            continue
+        if obj.name not in context.view_layer.objects:
+            return (f"{obj.name} is in a collection that is switched off for this view layer; tick the collection "
+                    "in the Outliner first")
+        if not obj.visible_get():
+            return f"{obj.name} is hidden; unhide it first (the eye in the Outliner, or Alt H in the 3D view)"
     utils.prepare_and_select_hierarchy(top_root)
     for obj in top_root.children_recursive:
         if markers.is_marker(obj) or props_bl.prop_root(obj) is not None:

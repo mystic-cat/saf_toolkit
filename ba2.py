@@ -70,6 +70,15 @@ class Archive:
         return out
 
 
+def write_whole(path, data):
+    """2.5.85 (review 25): a cache file is written under another name and renamed, so a copy cut
+    short (Blender closed, the disk full) never leaves a short file that every later import reuses."""
+    tmp = path + ".part"
+    with open(tmp, "wb") as fh:
+        fh.write(data)
+    os.replace(tmp, path)
+
+
 def norm(name):
     return name.replace("\\", "/").lower().lstrip("/")
 
@@ -97,6 +106,5 @@ class ArchiveSet:
         data = self.read(name)
         out = os.path.join(dest_root, *norm(name).split("/"))
         os.makedirs(os.path.dirname(out), exist_ok=True)
-        with open(out, "wb") as fh:
-            fh.write(data)
+        write_whole(out, data)
         return out

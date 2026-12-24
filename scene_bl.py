@@ -1381,10 +1381,19 @@ class SSF_OT_SceneWrite(bpy.types.Operator):
     def execute(self, context):
         sd = context.scene.ssf_scene
         path = pack_path(sd)
+        # 2.5.85 (review 23): the offsets worked out for the write stayed in the role fields when the
+        # write was then refused.
+        offsets = [(r.use_offset, r.ox, r.oy, r.oz, r.heading) for r in sd.roles]
+
+        def put_back():
+            for r, (use, x, y, z, h) in zip(sd.roles, offsets):
+                r.use_offset, r.ox, r.oy, r.oz, r.heading = use, x, y, z, h
+
         pivot_lines, pivot_problems = fill_pivot_offsets(context, path)
         out, notes, problems = gather(context)
         problems = pivot_problems + problems
         if problems:
+            put_back()
             show_text(["NOT WRITTEN, because:"] + [f"  {p}" for p in problems])
             show_problems(context, problems)
             self.report({'ERROR'}, problem_summary(problems))
@@ -1395,11 +1404,13 @@ class SSF_OT_SceneWrite(bpy.types.Operator):
         try:
             report = scenepack.write_scene(path, out, game_data=game_data_folder(context))
         except scenepack.PackError as err:
+            put_back()
             show_text([f"NOT WRITTEN: {err}"])
             self.report({'ERROR'}, f"Not written: {err}")
             return {'CANCELLED'}
         except OSError as err:   # 2.5.82 (review): a locked or read-only pack file or folder
             why = f"{path} could not be written ({err.strerror or err}). Close whatever has it open, and check the file and its folder are not read-only"
+            put_back()
             show_text([f"NOT WRITTEN: {why}"])
             self.report({'ERROR'}, f"Not written: {why}")
             return {'CANCELLED'}
