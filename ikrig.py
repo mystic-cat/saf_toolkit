@@ -1170,9 +1170,25 @@ class Busy:
             self.wm = None
 
 
-def add_controls(context, armature):
-    with quiet(), skins_off(armature):
-        return _add_controls(context, armature)
+ONLY_THIS = "ssf_ik_only_this"    # on the rig: its handles are keyed only in animations he chose
+_only_this = [False]
+
+
+def add_controls(context, armature, only_this=False):
+    """only_this (2.5.84, review 41): key the handles in the animation shown and in those that have
+    handle keys already, not in every animation of the rig in the file. The others get theirs with
+    Key the Handles in This Animation, when he goes to them."""
+    _only_this[0] = bool(only_this)
+    try:
+        with quiet(), skins_off(armature):
+            report = _add_controls(context, armature)
+    finally:
+        _only_this[0] = False
+    if only_this:
+        armature[ONLY_THIS] = 1
+    elif ONLY_THIS in armature:
+        del armature[ONLY_THIS]
+    return report
 
 
 def _add_controls(context, armature):
@@ -2234,7 +2250,7 @@ def key_missing(context, armature, skip=()):
     """key_action on every animation of the rig that has no handle keys yet.
     Returns [(action name, frames, (move m, turn deg))]."""
     done = []
-    if not has_controls(armature):
+    if not has_controls(armature) or _only_this[0]:
         return done
     for act in own_actions(context, armature):
         if act in skip or has_handle_keys(act) or not keyed_frames(act):

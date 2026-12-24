@@ -139,6 +139,7 @@ def main():
         crig = addon.utils.find_armature_in_hierarchy(creature_top)
         creature_action = crig.animation_data.action.name if crig.animation_data and crig.animation_data.action else None
     bpy.context.view_layer.objects.active = creature_top or old_top
+    bpy.context.scene.ssf_export_target = (creature_top or old_top).name     # 2.5.84: the Target is switched
     print("selected:", (creature_top or old_top).name)
 
     # Refuses to write over the open file.

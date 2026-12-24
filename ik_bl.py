@@ -102,7 +102,7 @@ def _extra_words(limbs):
 
 
 class SSF_OT_IkAdd(bpy.types.Operator):
-    """Let you pose by pulling: grab COM (the hips) and move it down and the knees bend while the feet stay put; grab a foot or hand handle (orange) and the leg or arm follows. On a creature without legs: orange Body, Head and Tail handles bend the body along a curve, and each wing or fin has its own. Nothing moves when you add it; the clip export still writes plain game keys"""
+    """Let you pose by pulling: grab COM (the hips) and move it down and the knees bend while the feet stay put; grab a foot or hand handle (orange) and the leg or arm follows. On a creature without legs: orange Body, Head and Tail handles bend the body along a curve, and each wing or fin has its own. Nothing moves when you add it; the clip export still writes plain game keys. The handles are keyed in every animation of this rig in the file, unless Only this animation is ticked"""
     bl_idname = "scene_forge.ik_add"
     bl_label = "Add IK Legs and Arms"
     bl_options = {'REGISTER', 'UNDO'}
@@ -112,7 +112,7 @@ class SSF_OT_IkAdd(bpy.types.Operator):
         try:
             ikrig.check_rig(armature)
             _to_object_mode(context)
-            report = ikrig.add_controls(context, armature)
+            report = ikrig.add_controls(context, armature, only_this=getattr(context.scene, "ssf_ik_only_this", False))
         except ikrig.IkProblem as err:
             self.report({'WARNING'}, str(err))
             return {'CANCELLED'}
@@ -408,8 +408,9 @@ def upgrade_all(context):
     for obj in list(context.view_layer.objects):
         if obj.type != 'ARMATURE' or not ikrig.has_controls(obj):
             continue
-        unkeyed = [a for a in ikrig.own_actions(context, obj)
-                   if not ikrig.has_handle_keys(a) and ikrig.keyed_frames(a) and a is not ikrig._action(obj)]
+        unkeyed = [] if obj.get(ikrig.ONLY_THIS) else [
+            a for a in ikrig.own_actions(context, obj)
+            if not ikrig.has_handle_keys(a) and ikrig.keyed_frames(a) and a is not ikrig._action(obj)]
         if not (ikrig.old_poles(obj) or ikrig.missing_twists(obj) or unkeyed
                 or not ikrig.has_scale_drivers(obj) or ikrig.size_unready(obj)
                 or ikrig.missing_own_twists(obj)):
@@ -481,6 +482,10 @@ def register_handlers():
         name="Keep the in-between look", default=False,
         description="Remove keys the legs and arms on every frame of each animation (not only its "
                     "keyed frames), so the frames between keys keep the look the handles gave them")
+    bpy.types.Scene.ssf_ik_only_this = bpy.props.BoolProperty(
+        name="Only this animation", default=False,
+        description="Add IK keys the handles only in the animation shown. Off: in every animation of this rig in "
+                    "the file. With it on, use Key the Handles in This Animation when you go to another one")
     if _after_load not in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.append(_after_load)
     bpy.app.timers.register(_upgrade_soon, first_interval=0.5)
@@ -497,6 +502,8 @@ def unregister_handlers():
         del bpy.types.Scene.ssf_shrink_size
     if hasattr(bpy.types.Scene, "ssf_ik_keep_between"):
         del bpy.types.Scene.ssf_ik_keep_between
+    if hasattr(bpy.types.Scene, "ssf_ik_only_this"):
+        del bpy.types.Scene.ssf_ik_only_this
     if _after_load in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.remove(_after_load)
 
@@ -545,6 +552,7 @@ def draw_ik(layout, context):
                 + ([f"To open the mouth, turn the bone {jaw}."] if jaw else []))
         else:
             look.button(layout, "scene_forge.ik_add", "Add IK Body Curve", 'CON_SPLINEIK')
+            look.fields(layout).prop(context.scene, "ssf_ik_only_this")
         return
     legged = ikrig.is_legged_creature(armature)
     if ikrig.has_controls(armature):
@@ -593,6 +601,7 @@ def draw_ik(layout, context):
             look.note(layout, context, note, 'ERROR')
     else:
         look.button(layout, "scene_forge.ik_add", "Add IK Legs and Arms", 'CON_KINEMATIC')
+        look.fields(layout).prop(context.scene, "ssf_ik_only_this")
 
 
 classes = (SSF_OT_IkAdd, SSF_OT_IkRemove, SSF_OT_IkKeyAnimation, SSF_OT_IkKeyAsShown, SSF_OT_IkGrabHips,

@@ -71,6 +71,30 @@ def clean_set(text):
     return "_".join(w.lower() for w in _SPLIT.split(text.strip()) if w)
 
 
+def rule_words(text):
+    """[(word, what the rule reads it as)] for the words of a typed set name that the file name rule
+    takes for itself (2.5.84, review 18: "week_end" read back as the End of set "week")."""
+    out = []
+    for w in (t.lower() for t in _SPLIT.split(text.strip()) if t):
+        if w in PARTS:
+            out.append((w, "a part"))
+        elif w == "vco" or _ACTOR.match(w):
+            out.append((w, "an actor"))
+        elif w.isdigit():
+            out.append((w, "the set's number"))
+    return out
+
+
+def name_problem(text):
+    """Why a typed set name cannot be used, "" when it can."""
+    words = rule_words(text)
+    if not words:
+        return ""
+    w, what = words[0]
+    fix = "the number has its own field" if w.isdigit() else "join it to the word beside it or use another word"
+    return f"'{text.strip()}' cannot be a set name: the naming rule reads '{w}' as {what}; {fix}"
+
+
 def compose(set_key, number, part="", actor="", vco=False):
     """The file stem: seed_drain_1_start_f_vco."""
     bits = [clean_set(set_key), str(int(number))]

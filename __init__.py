@@ -1,7 +1,7 @@
 bl_info = {
     "name": "Stellar Scene Forge",
     "author": "Mystic_Cat",
-    "version": (2, 5, 83),
+    "version": (2, 5, 84),
     "blender": (3, 6, 0),
     "location": "View3D > Sidebar > SF Model, SF Cues, SF Scene, SF Export",
     "description": "Author Starfield animations for OSF Animation: race rigs and VCO bodies, OSF-ready glTF clips.",
@@ -297,13 +297,13 @@ def register():
     )
     bpy.types.Scene.ssf_contact_bone = bpy.props.StringProperty(
         name="Contact Bone",
-        description="The bone whose head is the contact point (e.g. the grub's mouth)",
+        description="The bone whose head is the contact point (e.g. a creature's mouth)",
         default=""
     )
     bpy.types.Scene.ssf_contact_bone2 = bpy.props.StringProperty(
         name="And Bone",
         description="Optional second bone: the contact point is halfway between the two heads "
-                    "(the Xenogrub's mouth: L_Mouth1 and R_Mouth1, the default when both fields are empty)",
+                    "(e.g. the two halves of a mouth; a Xenogrub's L_Mouth1 and R_Mouth1 are filled in when both fields are empty)",
         default=""
     )
     bpy.types.Scene.ssf_contact_hold = bpy.props.EnumProperty(
@@ -346,9 +346,9 @@ def register():
         name="Mouth lands",
         description="Where the creature's contact point (its mouth) is put in the game, at any size",
         items=[('POSED', "Where I posed it",
-                "Keeps the distance you animated: the point lands where it is on the Contact Frame, next to her"),
-               ('ON_POINT', "On her point",
-                "Snaps onto her point: the Partner marker (e.g. L_Nipple_Marker), or her Partner Bone")],
+                "Keeps the distance you animated: the point lands where it is on the Contact Frame, next to the partner"),
+               ('ON_POINT', "On the partner's point",
+                "Snaps onto the partner's point: the Partner marker object, or the Partner Bone")],
         default='POSED')
     bpy.types.Scene.ssf_partner_bone = bpy.props.StringProperty(
         name="Partner Bone",

@@ -239,6 +239,7 @@ def apply_loop(context, top, armature, cap, action, bones, unit, travel, result)
         note = "whole take, not trimmed (Find Loop searches it)"
     action["ssf_loop_found"] = bool(result is not None and result.found)
     action["ssf_loop_text"] = note
+    action[TAKE_PRINT] = str(_print_of(action))     # 2.5.84: a later hand edit shows as a different print
     scene = context.scene
     if result is not None and result.end > result.start:
         scene.ssf_loop_start, scene.ssf_loop_end = result.start, result.end
@@ -273,6 +274,16 @@ def match_scene(scene, action):
     """The scene's frame range set to the action's."""
     scene.frame_start = int(math.floor(action.frame_start))
     scene.frame_end = max(scene.frame_start + 1, int(math.ceil(action.frame_end - 1e-6)))
+
+
+TAKE_PRINT = "ssf_take_print"     # on a take's animation: its keys as the tool last wrote them
+
+
+def take_edited(action):
+    """True when the take's keys were changed by hand since the tool wrote them (unknown, so False, for
+    a take loaded before 2.5.84)."""
+    had = action.get(TAKE_PRINT) if action is not None else None
+    return had is not None and had != str(_print_of(action))
 
 
 def take_action(armature):
@@ -477,12 +488,24 @@ class SSF_OT_RetrimTake(bpy.types.Operator):
         if result is not None and not result.found and not self.find:
             self.report({'WARNING'}, f"Re-trim: {result.reason}")
             return {'CANCELLED'}
+        kept = ""
+        if take_edited(action):
+            # 2.5.84 (his ruling, review 14): the cut rewrote the take and dropped his hand edits. The
+            # edited animation keeps its name and is kept; the new cut is a new animation.
+            edited = action
+            action = edited.copy()
+            action.name = edited.name + "_cut"
+            edited.use_fake_user = True
+            armature["ssf_take_action"] = action.name
+            if armature.animation_data is not None and armature.animation_data.action == edited:
+                armature.animation_data.action = action
+            kept = f". '{edited.name}' has your hand edits and is kept as it is; the new cut is '{action.name}'"
         note = apply_loop(context, top, armature, cap, action, bones, action["ssf_take_unit"],
                           bool(action["ssf_take_travel"]), result)
         if armature.animation_data is not None and armature.animation_data.action == action:
             match_scene(context.scene, action)
             context.scene.frame_set(context.scene.frame_current)
-        self.report({'INFO'}, f"Take '{action.name}': " + (note or "whole take, untrimmed"))
+        self.report({'INFO'}, f"Take '{action.name}': " + (note or "whole take, untrimmed") + kept)
         return {'FINISHED'}
 
 
@@ -542,6 +565,9 @@ def draw_take_loop(layout, context):
     op.find, op.whole = True, False
     op = row.operator("scene_forge.retrim_take", text="Whole", icon='LOOP_BACK')
     op.find, op.whole = False, True
+    if take_edited(action):
+        look.note(box, context, "Edited by hand since it was loaded: these three make a new animation and keep "
+                                "this one", 'INFO', grey=False)
     look.fields(box).prop(scene, "ssf_loop_join_limit")
 
 
@@ -829,8 +855,11 @@ class SSF_OT_NewAnimation(bpy.types.Operator):
             return ([(name, self.frames)], "") if name else (
                 [], "Give the animation a name (letters, digits, _ or -).")
         key = _set_key(self.set_name)
-        if not key:
+        if not key and not self.set_name.strip():
             return [], "Type a Set name: what the animation is, like xenogrub_mate."
+        problem = clipsets.name_problem(self.set_name)     # 2.5.84: said, never shortened silently
+        if problem:
+            return [], problem[0].upper() + problem[1:] + "."
         number = self.number or free_number(scene, key)
         stem = clipsets.action_stem
         if self.kind == 'SET':
@@ -887,7 +916,7 @@ class SSF_OT_NewAnimation(bpy.types.Operator):
         if top is None or armature is None:
             problem = "Pick an actor with a rig as the Target first."
         if problem:
-            box.label(text=problem, icon='ERROR')
+            look.note(box, context, problem, 'ERROR')
             return
         for label, names in self._rows(context, top, made):
             box.label(text=label, icon='ARMATURE_DATA')
@@ -943,6 +972,8 @@ class SSF_OT_NewAnimation(bpy.types.Operator):
         from . import sequence_bl
         key = _set_key(self.set_name)
         try:
+            if clipsets.name_problem(self.set_name):
+                raise sequence_bl.SequenceProblem(clipsets.name_problem(self.set_name))
             if self.saved in ("", 'NONE'):
                 raise sequence_bl.SequenceProblem("No saved sequence picked: save one with Save Sequence first.")
             notes = sequence_bl.use(context, self.saved, key, self.number or free_number(context.scene, key),

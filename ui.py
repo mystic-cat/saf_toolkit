@@ -172,6 +172,10 @@ class SSF_PT_Export(bpy.types.Panel):
         row = look.fields(body).row(align=True)
         row.prop(scene, "ssf_custom_export_path", text="Export Path")
         row.operator("scene_forge.pick_path", text="", icon='FILEBROWSER').kind = 'clips'
+        if not scene.ssf_custom_export_path.strip():      # 2.5.84: never a folder he cannot see
+            where = utils.export_dir_shown(scene)
+            look.note(body, context, f"Blank: clips go to {where}" if where else
+                      "Blank: save this file first, or set an Export Path", 'INFO', grey=False)
         look.button(body, "scene_forge.open_export_folder", "Open Folder", 'FILE_FOLDER')
         sets_bl.draw_naming(layout, context)
 

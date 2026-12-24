@@ -548,6 +548,28 @@ class SSF_OT_ShowPart(bpy.types.Operator):
         return {'FINISHED'}
 
 
+SET_LAST, SET_REFUSED = "ssf_set_last", "ssf_set_refused"
+_set_guard = [False]
+
+
+def set_name_typed(self, _context):
+    """2.5.84 (his ruling): a Set name holding a word of the naming rule is refused, with the reason
+    under the field; the name it had stays."""
+    if _set_guard[0]:
+        return
+    problem = clipsets.name_problem(self.ssf_set_name)
+    if not problem:
+        self[SET_LAST] = self.ssf_set_name
+        self[SET_REFUSED] = ""
+        return
+    _set_guard[0] = True
+    try:
+        self.ssf_set_name = self.get(SET_LAST, "")
+    finally:
+        _set_guard[0] = False
+    self[SET_REFUSED] = problem
+
+
 def draw_set(col, scene):
     """Set and Number, the same fields on SF Model and SF Export (2.5.71): what is typed or taken
     from the animation on one tab shows on the other."""
@@ -557,6 +579,8 @@ def draw_set(col, scene):
     row = col.row(align=True)
     row.prop(scene, "ssf_set_number", text="Number")
     row.operator("scene_forge.next_set_number", text="", icon='ADD')
+    if scene.get(SET_REFUSED):
+        look.note(col, bpy.context, scene[SET_REFUSED], 'ERROR')
 
 
 def other_set_shown(scene):
@@ -617,11 +641,20 @@ def draw_parts(layout, context):
         op.part = part
 
 
-class SSF_OT_SaveExportSet(bpy.types.Operator):
+class SSF_OT_SaveExportSet(utils.OverwriteAsk, bpy.types.Operator):
     """Write every animation of the set in this file, for every actor (Start, Loop and End, named by the set rule), then save this file as the set's source (or, with 'Save a copy', a copy in the source folder)"""
     bl_idname = "scene_forge.save_export_set"
     bl_label = "Save/Export Set"
     bl_options = {'REGISTER'}
+
+    def planned_paths(self, context):
+        scene = context.scene
+        key, number, _part = current_set(scene)
+        folder, problem = utils.resolve_export_dir(scene)
+        if not key or problem:
+            return []
+        return [os.path.join(folder, clipsets.compose(key, number, part, actor, vco) + ".gltf")
+                for _top, _rig, _action, part, actor, vco in set_actions(scene, key, number)[0]]
 
     def execute(self, context):
         from . import operators
@@ -1046,7 +1079,7 @@ def register_props():
                ('OWN', "Own file name", "Type the clip's file name yourself")],
         default='SET')
     S.ssf_set_name = bpy.props.StringProperty(
-        name="Set", default="",
+        name="Set", default="", update=set_name_typed,
         description="The set's name, e.g. seed_drain. Blank: taken from the Target's animation name (seed_drain_1_start)")
     S.ssf_set_number = bpy.props.IntProperty(name="Number", default=1, min=1, max=999,
                                              description="The set's number (seed_drain_1, seed_drain_2, ...)")

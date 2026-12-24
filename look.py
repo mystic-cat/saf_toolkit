@@ -95,6 +95,18 @@ def section(layout, title, icon='NONE', fold="", closed=False):
     return body
 
 
+def extras(layout, title, fold, closed=True):
+    """A small folding line inside a section (2.5.84: options only one mod uses, out of a stranger's way).
+    Returns the body, or None while it is folded."""
+    open_ = is_open(bpy.context.scene, fold, closed)
+    row = layout.row()
+    row.alignment = 'LEFT'
+    op = row.operator("scene_forge.fold", text=title, emboss=False,
+                      icon='DISCLOSURE_TRI_DOWN' if open_ else 'DISCLOSURE_TRI_RIGHT')
+    op.key, op.closed = fold, closed
+    return margins(layout, 0.8) if open_ else None
+
+
 def group(layout, title, icon='NONE'):
     """A smaller heading inside a section, with space above it."""
     layout.separator(factor=0.8)

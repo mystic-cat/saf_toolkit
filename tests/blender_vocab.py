@@ -56,6 +56,9 @@ def main():
     ops.scene_new()
     ops.role_add()
     ops.role_add()
+    # 2.5.84: a new role is Human; picking a creature race gives it FF's name for one
+    sd.roles[1].race_pick = 'XENOGRUB'
+    sd.roles[2].race_pick = 'XENOGRUB'
     check("roles are named human, xeno, xeno2", [r.name for r in sd.roles] == ["human", "xeno", "xeno2"],
           [r.name for r in sd.roles])
     ops.role_remove(index=2)

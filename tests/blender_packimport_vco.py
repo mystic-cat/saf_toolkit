@@ -195,6 +195,26 @@ def main():
     sf.ikrig.remove_controls(bpy.context, rig)
     check("the skin is still on after Remove IK", all(m.show_viewport for m in shown))
 
+    # 2.5.84: Only this animation. A second animation of the rig gets no handle keys.
+    shown_act = rig.animation_data.action
+    second = bpy.data.actions.new("only_this_2_loop_f")
+    for i in range(3):
+        fc = second.fcurves.new('pose.bones["L_Thigh"].rotation_quaternion', index=i + 1)
+        fc.keyframe_points.insert(1, 0.0)
+        fc.keyframe_points.insert(20, 0.1)
+    second.use_fake_user = True
+    listed = second in sf.ikrig.own_actions(bpy.context, rig)
+    sf.ikrig.add_controls(bpy.context, rig, only_this=True)
+    check("Only this animation: the other animation gets no handle keys",
+          listed and not sf.ikrig.has_handle_keys(second) and sf.ikrig.has_handle_keys(shown_act)
+          and rig.get(sf.ikrig.ONLY_THIS) == 1, (listed, sf.ikrig.has_handle_keys(second)))
+    sf.ikrig.remove_controls(bpy.context, rig)
+    sf.ikrig.add_controls(bpy.context, rig)
+    check("without it, every animation of the rig is keyed",
+          sf.ikrig.has_handle_keys(second) and sf.ikrig.ONLY_THIS not in rig, sf.ikrig.has_handle_keys(second))
+    sf.ikrig.remove_controls(bpy.context, rig)
+    bpy.data.actions.remove(second)
+
     if PICTURES:
         os.makedirs(PICTURES, exist_ok=True)
         try:

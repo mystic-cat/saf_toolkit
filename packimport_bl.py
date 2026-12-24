@@ -628,12 +628,11 @@ class SSF_OT_PackImport(bpy.types.Operator):
             return {'CANCELLED'}
         picks = {item.index: item.choice for item in self.roles if not item.problem}
         lines, touched = bring(context, scene, part, finder, picks)
-        for line in lines:
-            print("Scene Forge:", line)
+        msg = utils.long_report(lines, "Bring Into Blender")
         if not touched:
-            self.report({'WARNING'}, "; ".join(lines)[:400] or "Nothing to bring in")
+            self.report({'WARNING'}, msg or "Nothing to bring in")
             return {'CANCELLED'}
-        self.report({'INFO'}, "; ".join(lines)[:400])
+        self.report({'INFO'}, msg)
         return {'FINISHED'}
 
 

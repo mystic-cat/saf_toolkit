@@ -186,10 +186,13 @@ _race_items = []
 def get_scene_root_objects(self, context):
     items = []
     for obj in context.scene.objects:
-        if obj.parent is None and not obj.get("ssf_track_pivot") and "ssf_prop" not in obj:
+        # 2.5.84 (his ruling): only actors, an object that is a rig or has one under it; a Cube, the
+        # Light and the Camera were in the list.
+        if obj.parent is None and not obj.get("ssf_track_pivot") and "ssf_prop" not in obj \
+                and find_armature_in_hierarchy(obj) is not None:
             items.append((obj.name, actor_label(obj), f"Work on {obj.name}: New Animation, IK, poses, cues, export"))
     if not items:
-        items.append(("NONE", "No Roots Found", "There are no objects in the scene"))
+        items.append(("NONE", "No actor yet", "No object with a rig in the scene: import a model first"))
     _target_items[:] = items
     return items
 
@@ -363,6 +366,95 @@ def resolve_export_dir(scene):
     if not bpy.data.filepath:
         return "", "Save your .blend file first, or set an Export Path."
     return os.path.dirname(bpy.data.filepath), ""
+
+
+EXPORTED_KEY = "ssf_exported_to"     # on an animation: JSON list of the clip files written from it
+EXPORTED_MOST = 8
+
+
+def note_written(action, path):
+    """Remember on the animation that this clip file was written from it (2.5.84)."""
+    if action is None:
+        return
+    import json
+    try:
+        had = [p for p in json.loads(action.get(EXPORTED_KEY, "[]")) if isinstance(p, str)]
+    except ValueError:
+        had = []
+    same = os.path.normcase(os.path.abspath(path))
+    had = [p for p in had if os.path.normcase(os.path.abspath(p)) != same]
+    action[EXPORTED_KEY] = json.dumps(([path] + had)[:EXPORTED_MOST])
+
+
+def made_here(path):
+    """True when an animation of this file wrote that clip file before."""
+    import json
+    same = os.path.normcase(os.path.abspath(path))
+    for a in bpy.data.actions:
+        try:
+            had = json.loads(a.get(EXPORTED_KEY, "[]"))
+        except (ValueError, TypeError):
+            continue
+        if any(isinstance(p, str) and os.path.normcase(os.path.abspath(p)) == same for p in had):
+            return True
+    return False
+
+
+def not_ours(paths):
+    """The clip files among these that exist and were not written from this file (2.5.84, review 37:
+    a blank Export Path used the last project's folder and overwrote a clip there without asking)."""
+    return [p for p in paths if os.path.isfile(p) and not made_here(p)]
+
+
+class OverwriteAsk:
+    """For an operator that writes clips: clicked in a panel, it asks before replacing a clip that this
+    file did not write. Run from a script (execute) it writes as before. The operator gives
+    planned_paths(context)."""
+
+    def invoke(self, context, _event):
+        if not not_ours(self.planned_paths(context)):
+            return self.execute(context)
+        return context.window_manager.invoke_props_dialog(self, width=520)
+
+    def draw(self, context):
+        from . import look
+        paths = not_ours(self.planned_paths(context))
+        if not paths:
+            return
+        names = ", ".join(os.path.basename(p) for p in paths[:4]) + (f" and {len(paths) - 4} more" if len(paths) > 4 else "")
+        look.note(self.layout, context, f"Already in {os.path.dirname(paths[0])}, and not written from this file: "
+                                        f"{names}.", 'ERROR')
+        look.note(self.layout, context, "OK replaces " + ("it" if len(paths) == 1 else "them") + ". To keep "
+                  + ("it" if len(paths) == 1 else "them") + ", cancel and change the Export Path, the Set or the Number.")
+
+
+REPORT_TEXT = "Scene Forge report"
+REPORT_MOST = 400       # Blender's status line shows about this much
+
+
+def long_report(lines, title=""):
+    """The message for self.report, whole when it fits (2.5.84, review 44: the rest was cut and only
+    printed to the system console). A longer one is written to the text block REPORT_TEXT, one line
+    per point, and the message ends by naming it."""
+    lines = [l for l in lines if l]
+    text = "; ".join(lines)
+    for line in lines:
+        print("Scene Forge:", line)
+    if len(text) <= REPORT_MOST:
+        return text
+    block = bpy.data.texts.get(REPORT_TEXT) or bpy.data.texts.new(REPORT_TEXT)
+    block.clear()
+    block.write("\n".join(([title, ""] if title else []) + lines) + "\n")
+    tail = f" ... the whole report is in the text '{REPORT_TEXT}' (Text Editor)"
+    return text[:REPORT_MOST - len(tail)].rstrip(" ;") + tail
+
+
+def export_dir_shown(scene):
+    """The folder an export would write to, for a panel (changes nothing)."""
+    custom = scene.ssf_custom_export_path.strip()
+    if custom:
+        return bpy.path.abspath(custom)
+    return folders.last_used("clips") or (os.path.dirname(bpy.data.filepath) if bpy.data.filepath else "")
 
 
 def actor_size(top):

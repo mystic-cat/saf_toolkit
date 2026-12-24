@@ -36,8 +36,6 @@ COLLECTION = "SSF Props"
 
 # key: (label, archive path, role, default OSF id, default source form)
 PRESETS = {
-    "PUMP": ("Breast pump (oxygen rescue mask)", "meshes/setdressing/oxygenrescuemask/oxygenrescuemask01.nif",
-             'ATTACH', "pump", "Starfield.esm|0x0000A4D3"),
     "CHAIR_WOOD": ("Chair: wooden (reference)", "meshes/furniture/chairs/generic/ak_chair_wood_01.nif",
                    'REFERENCE', "chair", ""),
     "CHAIR_OFFICE": ("Chair: office (reference)", "meshes/furniture/chairs/modern/chairofficemod01.nif",
@@ -51,6 +49,9 @@ PRESETS = {
     "BED_SHIP": ("Bed: ship (reference)", "meshes/setdressing/shipfurniture/beds/shipbed01.nif", 'REFERENCE', "bed", ""),
     "BED_LUXURY": ("Bed: luxury (reference)", "meshes/furniture/beds/ak_bed_luxury_01.nif", 'REFERENCE', "bed", ""),
     "BED_FUTON": ("Bed: futon (reference)", "meshes/furniture/beds/futonbed01.nif", 'REFERENCE', "bed", ""),
+    # 2.5.84 (his ruling): his own mod's prop is last; a stranger meets a chair first.
+    "PUMP": ("Oxygen rescue mask (Fertility Framework's breast pump)", "meshes/setdressing/oxygenrescuemask/oxygenrescuemask01.nif",
+             'ATTACH', "pump", "Starfield.esm|0x0000A4D3"),
 }
 
 

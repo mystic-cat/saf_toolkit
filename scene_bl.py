@@ -4,6 +4,7 @@
 
 import json
 import os
+import re
 
 import bpy
 
@@ -31,10 +32,9 @@ _scene_items_cache = {"key": None, "items": [('NONE', "(load a pack)", "")]}
 
 
 def pack_path(sd):
-    path = bpy.path.abspath(sd.pack_path).strip() if sd.pack_path.strip() else ""
-    if not path and os.path.isfile(DEFAULT_PACK):
-        path = DEFAULT_PACK
-    return path
+    """The pack file picked, "" when none is. 2.5.84 (his ruling): a blank field no longer means the
+    author's own pack; that pack is still offered in the recent list where it exists."""
+    return bpy.path.abspath(sd.pack_path).strip() if sd.pack_path.strip() else ""
 
 
 def scene_items(self, _context):
@@ -59,9 +59,28 @@ class SSF_TagItem(bpy.types.PropertyGroup):
     on: bpy.props.BoolProperty(default=False)
 
 
+AUTO_ROLE = re.compile(r"^(human|xeno)\d*$")
+_filling = [False]     # True while a scene is read from a pack: role names are the pack's then
+
+
+def race_picked(self, context):
+    """2.5.84: a role still carrying the name Add Role gave it follows its race (human, xeno), the
+    names FF's scenes use. A name typed by hand, or read from a pack, is never touched."""
+    if _filling[0] or not AUTO_ROLE.match(self.name.strip().lower()):
+        return
+    sd = getattr(getattr(context, "scene", None), "ssf_scene", None)
+    if sd is None:
+        return
+    base = "human" if self.race_pick == 'HUMAN' else "xeno"
+    if self.name.strip().lower().rstrip("0123456789") == base:
+        return
+    used = {r.name.strip().lower() for r in sd.roles if r != self}
+    self.name = next(n for n in [base] + [f"{base}{i}" for i in range(2, 99)] if n not in used)
+
+
 class SSF_RoleItem(bpy.types.PropertyGroup):
     name: bpy.props.StringProperty(name="Role", default="")
-    race_pick: bpy.props.EnumProperty(name="Race", items=RACE_ITEMS, default='HUMAN')
+    race_pick: bpy.props.EnumProperty(name="Race", items=RACE_ITEMS, default='HUMAN', update=race_picked)
     race: bpy.props.StringProperty(name="Race Form", description="Plugin.esm|0x00000000; several separated by commas",
                                    default="")
     sex: bpy.props.EnumProperty(name="Sex", description="Who can be put in this role", items=SEX_ITEMS, default='ANY')
@@ -135,7 +154,7 @@ class SSF_StageItem(bpy.types.PropertyGroup):
     follow_chest: bpy.props.BoolProperty(
         name="Hands follow chest", default=False,
         description="In this part her hands follow her chest when her body morphs (a bigger chest moves them out): "
-                    "Write Scene to Pack lists the part's clip in ffa.morphfollow.json, and FF bends her arms in game")
+                    "Write Scene to Pack lists the part's clip in ffa.morphfollow.json, and Fertility Framework bends her arms in game")
     follow_young: bpy.props.BoolProperty(
         name="Young follows chest", default=False,
         description="In this part the young nursing on her (the rig her nipple's Bone Track link follows) moves "
@@ -287,7 +306,7 @@ class SSF_SceneData(bpy.types.PropertyGroup):
     pack_path: bpy.props.StringProperty(
         name="Pack File", default="",
         update=folders.path_updater("pack", "pack_path"),
-        description="The pack's .osf.json in the repo (never the game folder). Blank = the FFA pack in the repo")
+        description="The pack's .osf.json in your work folder (never the game folder). New Pack makes one")
     scene_pick: bpy.props.EnumProperty(name="Scene", items=scene_items)
     scene_id: bpy.props.StringProperty(name="Id", default="")
     scene_name: bpy.props.StringProperty(name="Name", default="")
@@ -301,6 +320,7 @@ class SSF_SceneData(bpy.types.PropertyGroup):
         description="List every race's clips in the clip lists, not only the role's race")
     raw: bpy.props.StringProperty(default="")
     loaded_from: bpy.props.StringProperty(default="")
+    clean_sig: bpy.props.StringProperty(default="")     # 2.5.84: panel_sig when last loaded, made new or written
     # New Pack (starter_bl.py)
     new_pack_name: bpy.props.StringProperty(name="Name", description="What people see, e.g. Hug Pack", default="")
     new_pack_in: bpy.props.StringProperty(name="Keep In", description="The folder you work in (blank: Documents). "
@@ -330,7 +350,11 @@ def fill_role(item, role):
     race = (role.get("filters") or {}).get("race")
     text = scenepack.race_text(race)
     pick = next((k for k, ref in RACE_REFS.items() if ref.lower() == text.lower()), None)
-    item.race_pick = pick or 'CUSTOM'
+    _filling[0] = True
+    try:
+        item.race_pick = pick or 'CUSTOM'
+    finally:
+        _filling[0] = False
     item.race = text if pick is None else ""
     item.sex = scenepack.role_sex(role)
     off = role.get("offset")
@@ -399,6 +423,62 @@ def new_scene(sd):
     role.name = "human"
     stage = sd.stages.add()
     stage.clips.add()
+    mark_clean(sd)
+
+
+# What the panel holds that is not the scene itself: pickers, the pack, New Pack's fields.
+SIG_SKIP = {"rna_type", "name", "pack_path", "scene_pick", "extra_tag", "show_all_clips", "loaded_from", "clean_sig",
+            "clip_body"}
+
+
+def _sig_of(group, top=False):
+    out = {}
+    for p in group.bl_rna.properties:
+        k = p.identifier
+        if (k in SIG_SKIP and not (k == "name" and not top)) or (top and k.startswith(("tag_", "new_pack"))):
+            continue
+        if p.type == 'POINTER':
+            continue
+        v = getattr(group, k)
+        if p.type == 'COLLECTION':
+            out[k] = [_sig_of(i) for i in v]
+        elif isinstance(v, float):
+            out[k] = round(v, 5)
+        elif isinstance(v, (str, int, bool)):
+            out[k] = v
+    return out
+
+
+def panel_sig(sd):
+    """A fingerprint of the scene in the panel (2.5.84, review 39)."""
+    import hashlib
+    return hashlib.md5(json.dumps(_sig_of(sd, True), sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def mark_clean(sd):
+    sd.clean_sig = panel_sig(sd)
+
+
+def unwritten(sd):
+    """True when the panel's scene was changed since it was loaded, made new or written. A file from
+    before 2.5.84 has no fingerprint yet: not asked about."""
+    return bool(sd.clean_sig) and sd.clean_sig != panel_sig(sd)
+
+
+class UnwrittenAsk:
+    """Load Scene and New Scene replaced unwritten edits without a word (review 39): clicked in the
+    panel they ask first; run from a script they do as before."""
+
+    def invoke(self, context, _event):
+        if not unwritten(context.scene.ssf_scene):
+            return self.execute(context)
+        return context.window_manager.invoke_props_dialog(self, width=460)
+
+    def draw(self, context):
+        sd = context.scene.ssf_scene
+        look.note(self.layout, context, f"{sd.scene_id.strip() or 'The scene in the panel'} has changes that are not "
+                                        "written to the pack.", 'ERROR')
+        look.note(self.layout, context, "OK drops them. To keep them, cancel and use Write Scene to Pack first.")
 
 
 def role_race(item):
@@ -654,7 +734,7 @@ def show_text(lines):
 # Operators
 # ---------------------------------------------------------------------------------------------
 
-class SSF_OT_SceneLoad(bpy.types.Operator):
+class SSF_OT_SceneLoad(UnwrittenAsk, bpy.types.Operator):
     """Read the picked scene from the pack file into the panel"""
     bl_idname = "scene_forge.scene_load"
     bl_label = "Load Scene"
@@ -684,6 +764,7 @@ class SSF_OT_SceneLoad(bpy.types.Operator):
         load_chest_ticks(sd, path, found.get("id", ""))
         folders.add_recent_pack(path)
         pack_clips(sd)   # reads each clip's race and length once, so the panel can show them
+        mark_clean(sd)
         self.report({'INFO'}, f"Loaded {found['id']} from {os.path.basename(path)}")
         return {'FINISHED'}
 
@@ -713,7 +794,7 @@ def load_chest_ticks(sd, pack, scene_id):
         st.follow_young = sd.shape == 'THREE' and i < 3 and NODE_IDS[i] in young
 
 
-class SSF_OT_SceneNew(bpy.types.Operator):
+class SSF_OT_SceneNew(UnwrittenAsk, bpy.types.Operator):
     """Start a new scene in the panel (one human role, one stage)"""
     bl_idname = "scene_forge.scene_new"
     bl_label = "New Scene"
@@ -891,8 +972,9 @@ def draw_tags(layout, context, sd):
         look.flow(body, context, [(t.name, t) for t in off], chip)
 
 
-def new_role_name(sd, human):
-    """human, xeno, then human2, xeno2 ...: the names FF's scenes use (role1 was one SIF tags never matched)."""
+def new_role_name(sd, human=True):
+    """human, human2 ...: a new role is Human (2.5.84); picking another race renames it xeno, xeno2 ...
+    (race_picked), the names FF's scenes use (role1 was one SIF tags never matched)."""
     base, used = "human" if human else "xeno", {r.name.strip().lower() for r in sd.roles}
     return next(n for n in [base] + [f"{base}{i}" for i in range(2, 99)] if n not in used)
 
@@ -905,11 +987,10 @@ class SSF_OT_RoleAdd(bpy.types.Operator):
 
     def execute(self, context):
         sd = context.scene.ssf_scene
-        human = not len(sd.roles)
-        name = new_role_name(sd, human)
+        name = new_role_name(sd)
         role = sd.roles.add()
         role.name = name
-        role.race_pick = 'HUMAN' if human else 'XENOGRUB'
+        role.race_pick = 'HUMAN'     # 2.5.84 (his ruling): a new role is Human; pick the race after
         for st in sd.stages:
             while len(st.clips) < len(sd.roles):
                 st.clips.add()
@@ -1324,6 +1405,7 @@ class SSF_OT_SceneWrite(bpy.types.Operator):
             return {'CANCELLED'}
         sd.raw = json.dumps(out)
         sd.loaded_from = path
+        mark_clean(sd)
         head = {"replaced": f"Replaced {out['id']} in {path}",
                 "added": f"Added {out['id']} at the end of {path}",
                 "unchanged": f"{out['id']} is already exactly this in {path}; nothing written"}[report["action"]]
@@ -1464,8 +1546,7 @@ class SSF_PT_SceneData(bpy.types.Panel):
         row.operator("scene_forge.pack_recent", text="", icon='DOWNARROW_HLT')
         row.operator("scene_forge.pick_path", text="", icon='FILEBROWSER').kind = 'pack'
         if not sd.pack_path.strip():
-            look.note(box, context, "Blank = the FFA pack in the repo" if pack_path(sd)
-                      else "No pack picked. Make one with New Pack, or pick a .osf.json file", 'INFO')
+            look.note(box, context, "No pack yet: make one with New Pack, or pick a .osf.json file", 'INFO')
         look.fields(box).prop(sd, "scene_pick", text="Scene")
         row = look.buttons(box)
         row.operator("scene_forge.scene_load", text="Load Scene", icon='IMPORT')
@@ -1522,8 +1603,14 @@ def draw_stages(layout, context, wide):
         if not three:
             draw_timing(sb, st)
         else:
-            sb.prop(st, "follow_chest")
-            sb.prop(st, "follow_young")
+            # 2.5.84 (his ruling): only Fertility Framework reads these, so they fold away; a part that
+            # has one ticked says so on the closed line.
+            on = [w for w, t in (("hands", st.follow_chest), ("young", st.follow_young)) if t]
+            fx = look.extras(sb, "Fertility Framework extras" + (f" ({', '.join(on)} follow chest)" if on else ""),
+                             "ffextras")
+            if fx is not None:
+                fx.prop(st, "follow_chest")
+                fx.prop(st, "follow_young")
         look.fields(sb).prop(st, "cue_source")
         notes = []
         lane, fallback = cue_choice(scene, st, notes)

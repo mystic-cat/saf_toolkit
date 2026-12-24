@@ -88,6 +88,18 @@ class Places(unittest.TestCase):
         self.assertTrue(sp.is_manager_folder(r"C:\Users\x\AppData\Roaming\Vortex\starfield\mods\Mine\OSF\mine.osf.json"))
         self.assertFalse(sp.is_manager_folder(r"D:\work\Mine\OSF\mine.osf.json"))
 
+    def test_a_set_name_holding_a_rule_word_is_refused(self):
+        cs = importlib.import_module("sf_review_pkg.clipsets")
+        self.assertEqual(cs.rule_words("week_end"), [("end", "a part")])
+        self.assertEqual(cs.rule_words("x_ray"), [("x", "an actor")])
+        self.assertEqual(cs.rule_words("hug 2"), [("2", "the set's number")])
+        self.assertEqual(cs.rule_words("seed_drain"), [])
+        self.assertEqual(cs.rule_words("heatleech_carry_newborn"), [])      # a size set's stage word is fine
+        self.assertIn("'end' as a part", cs.name_problem("week_end"))
+        self.assertEqual(cs.name_problem("weekend"), "")
+        # what went wrong before: the name read back as another set
+        self.assertNotEqual(cs.parse(cs.compose("week_end", 1, "loop", "f")).set, "week_end")
+
     def test_a_clip_object_is_read_by_file_or_path(self):
         sp = importlib.import_module("sf_review_pkg.scenepack")
         self.assertEqual(sp.clip_path({"file": "a.glb", "offset": {"y": 1}}), "a.glb")

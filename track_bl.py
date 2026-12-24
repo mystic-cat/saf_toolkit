@@ -461,22 +461,22 @@ def register_props():
         description="The rig whose bone will track the point")
     S.ssf_track_bone = bpy.props.StringProperty(
         name="Bone", default="",
-        description="The bone that tracks (e.g. the grub's head handle SSF_IK_Head, or her hand handle SSF_IK_L_Hand)")
+        description="The bone that tracks (e.g. a creature's head handle SSF_IK_Head, or a hand handle SSF_IK_L_Hand)")
     S.ssf_track_target = bpy.props.PointerProperty(
         name="Point", type=bpy.types.Object,
-        description="What it tracks: a marker on her skin (L_Nipple_Marker), or another rig (then pick its bone)")
+        description="What it tracks: a marker object on another actor's skin, or another rig (then pick its bone)")
     S.ssf_track_target_bone = bpy.props.StringProperty(
         name="Point Bone", default="", description="The bone of that rig whose head is the point")
     S.ssf_track_target_bone2 = bpy.props.StringProperty(
         name="And Point Bone", default="",
-        description="With Move only: a second bone; the point is halfway between the two (the grub's L_Mouth1 and R_Mouth1)")
+        description="With Move only: a second bone; the point is halfway between the two (e.g. the two halves of a mouth)")
     S.ssf_track_mode = bpy.props.EnumProperty(name="How", items=MODES, default='FOLLOW')
     S.ssf_track_hand_rig = bpy.props.PointerProperty(
-        name="Her Rig", type=bpy.types.Object, poll=_armature_poll,
+        name="Holder", type=bpy.types.Object, poll=_armature_poll,
         description="The rig whose hands hold the other actor")
     S.ssf_track_hold_rig = bpy.props.PointerProperty(
-        name="Holds", type=bpy.types.Object, poll=_armature_poll,
-        description="The rig her hands hold (the grub); empty: the nearest bone of any other actor")
+        name="Held Actor", type=bpy.types.Object, poll=_armature_poll,
+        description="The rig the holder's hands hold; empty: the nearest bone of any other actor")
 
 
 def register_handlers():
@@ -542,7 +542,7 @@ class SSF_OT_TrackUnlink(bpy.types.Operator):
 
 
 class SSF_OT_AttachHand(bpy.types.Operator):
-    """Attach her hand to the bone of the other actor nearest it now (the grub she holds): it keeps its pose here and follows that bone from now on, the arm by IK. Nothing is keyed; untick it to let go, X to remove"""
+    """Attach the holder's hand to the bone of the other actor nearest it now (the one being held): it keeps its pose here and follows that bone from now on, the arm by IK. Nothing is keyed; untick it to let go, X to remove"""
     bl_idname = "scene_forge.attach_hand"
     bl_label = "Attach Hand"
     bl_options = {'REGISTER', 'UNDO'}
@@ -554,7 +554,7 @@ class SSF_OT_AttachHand(bpy.types.Operator):
         rig = s.ssf_track_hand_rig
         bone = hand_bone(rig, self.side)
         if bone is None:
-            self.report({'WARNING'}, "Pick her rig (a human rig with arms) in Hands On.")
+            self.report({'WARNING'}, "Pick the Holder (a human rig with arms) in Hands On.")
             return {'CANCELLED'}
         point_rig = s.ssf_track_hold_rig
         found = nearest_point(context, rig, bone, point_rig)
@@ -563,7 +563,7 @@ class SSF_OT_AttachHand(bpy.types.Operator):
             return {'CANCELLED'}
         con = link(context, rig, bone, found[0], found[1], 'FOLLOW')
         side = "left" if self.side == 'L' else "right"
-        self.report({'INFO'}, f"Her {side} hand ({bone}) now follows {describe(con)}; nothing was keyed.")
+        self.report({'INFO'}, f"The {side} hand ({bone}) now follows {describe(con)}; nothing was keyed.")
         return {'FINISHED'}
 
 
@@ -571,14 +571,14 @@ def draw_hands(hb, context):
     """Hands On, in its section of Attach."""
     s = context.scene
     col = look.fields(hb)
-    col.prop(s, "ssf_track_hand_rig", text="Her rig")
-    col.prop(s, "ssf_track_hold_rig", text="Holds")
+    col.prop(s, "ssf_track_hand_rig", text="Holder")
+    col.prop(s, "ssf_track_hold_rig", text="Held actor")
     rig = s.ssf_track_hand_rig
     for side, label in (('L', "Left Hand"), ('R', "Right Hand")):
         bone = hand_bone(rig, side)
         row = look.buttons(hb)
         if bone is None:
-            row.label(text=f"{label}: pick her rig")
+            row.label(text=f"{label}: pick the Holder")
             continue
         con = link_of(rig, bone)
         op = row.operator("scene_forge.attach_hand", text=("Re-attach " if con else "Attach ") + label, icon='LINKED')

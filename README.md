@@ -672,6 +672,22 @@ To check clips already on disk (a pack folder, or single files): `python tools/c
 
 The new scenes have their own ids (`ffp.` + the original's), because OSF keeps only the first scene with an id. A patch that would lose any field of the original is refused. The Scene Builder now refuses scenes that use role templates or clip settings, which it would have dropped on writing.
 
+### Made ready for other people (2.5.84)
+
+Twelve points from the review that change what a panel says or does, each as Nathan ruled on 12-23.
+
+- **Fertility Framework's own options are out of the way.** The Pack Browser says at the top what it is for and who FF is; "FF Word" is **Used For**, "Can't play yet" is **FF can't play yet**. In a Start, Loop, End scene the two follow-chest ticks sit under a folded **Fertility Framework extras** line, which names the ones that are ticked while it is closed. Hands On reads **Holder** and **Held actor**. The prop list starts with a chair; FF's breast pump is last.
+- **No pack and no creature by default.** A blank Pack File means no pack (your last pack is still filled in when a file opens, and the arrow beside the field lists recent ones). Add Role makes a Human named `human`, `human2`; picking a creature race renames a role that still has that name to `xeno`, `xeno2`. A name you typed, or one read from a pack, is never changed.
+- **A Set name that the naming rule would misread is refused**, with the reason under the field: `week_end` (the rule reads `end` as a part), `x_ray` (`x` is an actor), `hug_2` (the number has its own field). New Animation says the same instead of shortening the name silently.
+- **The Target list holds only actors**: an object that is a rig or has one under it. The Cube, the Light and the Camera are gone from it.
+- **Export never writes somewhere you cannot see.** With Export Path blank, the folder the clips go to is shown under the field. Export OSF Clip and Save/Export Set ask before replacing a clip that this file did not write (asked once for clips written before 2.5.84).
+- **Load Scene and New Scene ask** when the scene in the panel has changes not yet written to the pack.
+- **Switch Rig to VCO works on the Target**, says why when it is greyed out (hover it), and asks you to save first, since the way back from a failed switch is File > Revert.
+- **Re-trim, Find Loop and Whole keep your hand edits.** A take you changed by hand since it was loaded keeps its name and its keys; the new cut is a new animation named `<take>_cut`.
+- **Add IK has an Only this animation tick box.** Off (as before), the handles are keyed in every animation of the rig in the file. On, only in the one shown; use Key the Handles in This Animation when you go to another.
+- **A long report is not cut short.** When it does not fit the status line, the whole of it is in the text **Scene Forge report** (Text Editor), one point per line.
+- **The Cues tab says where the other cues are**: "2 cues are on Xenogrub: make it the Target to see them".
+
 ### Finding your folders on any PC (2.5.83)
 
 - **The game is found wherever it is installed:** every Steam library (read from Steam's own list) and a Game Pass install on any drive, not only `C:\Program Files (x86)\Steam`. If it is still not found, set **Game Data Folder** in the add-on preferences. Mod Organizer 2 users point it at the real game folder's `Data`.

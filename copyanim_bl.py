@@ -282,9 +282,8 @@ class SSF_OT_CopyAnimationPick(bpy.types.Operator):
             self.report({'WARNING'}, problem)
             return {'CANCELLED'}
         _found.update({"path": "", "sets": [], "items": []})
-        for line in lines:
-            print("Scene Forge:", line)
-        self.report({'INFO'}, "; ".join(l for l in lines if not l.startswith("NOTE"))[:400])
+        notes = [l for l in lines if l.startswith("NOTE")]
+        self.report({'INFO'}, utils.long_report([l for l in lines if not l.startswith("NOTE")] + notes, "Copy From File"))
         return {'FINISHED'}
 
 

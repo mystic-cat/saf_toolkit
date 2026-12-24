@@ -98,6 +98,10 @@ def main():
         bpy.data.objects.remove(o, do_unlink=True)
     top = bpy.data.objects.new("Actor", None)
     scene.collection.objects.link(top)
+    # 2.5.84: the Target list holds only actors, so this one gets a rig under it
+    rig = bpy.data.objects.new("Actor Rig", bpy.data.armatures.new("Actor Rig"))
+    scene.collection.objects.link(rig)
+    rig.parent = top
     scene.ssf_export_target = top.name
     bad, drawn = [], True
     for k in keys:

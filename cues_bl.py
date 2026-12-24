@@ -235,6 +235,9 @@ class SSF_PT_Cues(bpy.types.Panel):
         v = vocab.get()
         body = look.section(layout, "Cues For", 'OUTLINER_OB_ARMATURE')
         utils.draw_target(look.fields(body), context)
+        for label, n in cues_elsewhere(scene):
+            look.note(body, context, f"{n} cue{'s are' if n != 1 else ' is'} on {label}: make it the Target to see "
+                                     f"{'them' if n != 1 else 'it'}", 'INFO', grey=False)
 
         box = look.section(layout, f"Add a Cue on Frame {scene.frame_current}", 'ADD')
         if v.problem:
@@ -337,6 +340,22 @@ def _kept(action):
         return [(str(n), int(f)) for n, f in json.loads(action.get(KEPT_KEY, "[]"))]
     except (ValueError, TypeError):
         return []
+
+
+def cues_elsewhere(scene):
+    """[(actor label, cue count)] for the other actors whose animation on screen holds cues (2.5.84,
+    review 45: the cues are the Target's animation's, so they looked lost when the Target changed)."""
+    out = []
+    target = scene.objects.get(getattr(scene, "ssf_export_target", "") or "")
+    for obj in scene.objects:
+        if obj.parent is not None or obj is target:
+            continue
+        rig = utils.find_armature_in_hierarchy(obj)
+        act = rig.animation_data.action if rig is not None and rig.animation_data else None
+        n = len(_kept(act)) if act is not None else 0
+        if n:
+            out.append((utils.actor_label(obj), n))
+    return out
 
 
 def _loop_of(action):

@@ -18,7 +18,7 @@ from . import scenepack
 from . import vocab
 
 STATE_LOOK = {pb.READY: ("Ready", 'CHECKMARK'), pb.NEEDS: ("Needs a patch", 'TOOL_SETTINGS'),
-              pb.BLOCKED: ("Can't play yet", 'CANCEL'), "PATCHED": ("Patched", 'PACKAGE'),
+              pb.BLOCKED: ("FF can't play yet", 'CANCEL'), "PATCHED": ("Patched", 'PACKAGE'),
               "STALE": ("Original changed", 'ERROR')}
 SEX_ITEMS = [('ANY', "Any", "Either sex"), ('FEMALE', "Female", "Only a woman or a female creature"),
              ('MALE', "Male", "Only a man or a male creature")]
@@ -243,9 +243,9 @@ class SSF_BrowseData(bpy.types.PropertyGroup):
     search: bpy.props.StringProperty(name="Find", options={'TEXTEDIT_UPDATE'},
                                      description="Words in a scene's id, name, tags or furniture; all must be there")
     show: bpy.props.EnumProperty(name="Show", items=[
-        ('ALL', "All", "Every scene"), ('READY', "Ready", "FF and SIF can use these as they are"),
+        ('ALL', "All", "Every scene"), ('READY', "Ready", "Fertility Framework (FF) and SIF can use these as they are"),
         ('NEEDS', "Needs a patch", "These work once they have an FF version"),
-        ('BLOCKED', "Can't play yet", "Something else is in the way; pick a scene to see what"),
+        ('BLOCKED', "FF can't play yet", "Something a patch cannot fix is in the way; pick a scene to see what"),
         ('TODO', "Not reviewed", "Scenes you have not marked Done or skipped"),
         ('PATCHED', "Patched", "Scenes in your patch")])
     rows: bpy.props.CollectionProperty(type=SSF_BrowseRow)
@@ -255,7 +255,7 @@ class SSF_BrowseData(bpy.types.PropertyGroup):
     patch_home: bpy.props.StringProperty(
         name="Patches In", subtype='DIR_PATH', update=on_home,
         description="Where patches are kept (blank: Documents\\Scene Forge Patches). Not the game or mod manager folder")
-    word: bpy.props.EnumProperty(name="FF Word", description="What FF uses the scenes for", items=scene_bl.tag_word_items)
+    word: bpy.props.EnumProperty(name="Used For", description="What Fertility Framework (FF) uses the scenes for: the word SIF finds them by", items=scene_bl.tag_word_items)
     race: bpy.props.EnumProperty(name="Race if Unset", description="For every role the pack gives no race; one role can be changed afterwards",
                                  items=[i for i in scene_bl.RACE_ITEMS if i[0] != 'CUSTOM']
                                  + [('KEEP', "As the pack has it", "Set no race", 'NONE', 3)], default='HUMAN')
@@ -1073,6 +1073,9 @@ class SSF_PT_PackBrowser(bpy.types.Panel):
     def draw(self, context):
         br = data(context)
         left, right = look.columns(self.layout, context)
+        look.note(left, context, "For scenes used by the mod Fertility Framework (FF): see which scenes of an installed "
+                                 "pack FF and its scene finder SIF can use, and make an FF version (a patch) of the "
+                                 "ones they cannot. A pack played through OSF alone needs none of this.")
         body = look.section(left, "Installed Packs", 'FILE_FOLDER')
         line = look.fields(body).row(align=True)
         line.prop(br, "folder")
@@ -1095,7 +1098,7 @@ class SSF_PT_PackBrowser(bpy.types.Panel):
         body.template_list("SSF_UL_BrowseScenes", "", br, "rows", br, "index", rows=10)
         count = {k: sum(1 for r in br.rows if r.own == k) for k in (pb.READY, pb.NEEDS, pb.BLOCKED)}
         in_patch = sum(1 for r in br.rows if r.state in ("PATCHED", "STALE"))
-        look.note(body, context, f"Ready {count[pb.READY]}, needs a patch {count[pb.NEEDS]}, can't play yet "
+        look.note(body, context, f"Ready {count[pb.READY]}, needs a patch {count[pb.NEEDS]}, FF can't play yet "
                                  f"{count[pb.BLOCKED]}; {in_patch} in your patch, "
                                  f"{sum(1 for r in br.rows if r.done)} reviewed")
         line = look.buttons(body)

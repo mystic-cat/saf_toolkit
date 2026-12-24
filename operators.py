@@ -204,7 +204,7 @@ class SSF_OT_PickPath(bpy.types.Operator):
 
 
 class SSF_OT_SwitchRigToVco(bpy.types.Operator):
-    """Put a VCO body in place of the selected SFF Body actor, carry its animation over, and save the result as a new .blend (the file you have open is not overwritten)"""
+    """Put a VCO body in place of the Target (an SFF Body actor), carry its animation over, and save the result as a new .blend (the file you have open is not overwritten). Save this file first"""
     bl_idname = "scene_forge.switch_rig_to_vco"
     bl_label = "Switch Rig to VCO"
     bl_options = {'REGISTER'}
@@ -219,12 +219,28 @@ class SSF_OT_SwitchRigToVco(bpy.types.Operator):
                ('VCO_M_ERECT', "VCO Male (erect)", "For a male actor (same skeleton as VCO Male)")],
         default='VCO_F')
 
+    @staticmethod
+    def subject(context):
+        """The actor to switch: the Target (2.5.84, review 38; it was whatever was selected)."""
+        scene = context.scene
+        top = scene.objects.get(getattr(scene, "ssf_export_target", "") or "")
+        if top is None or utils.find_armature_in_hierarchy(top) is None:
+            return None
+        return top
+
     @classmethod
     def poll(cls, context):
-        obj = context.active_object
-        return obj is not None and utils.find_armature_in_hierarchy(top_of(obj)) is not None
+        if cls.subject(context) is None:
+            cls.poll_message_set("Pick the actor to switch as the Target first (an actor with a rig)")
+            return False
+        return True
 
     def invoke(self, context, event):
+        if bpy.data.is_dirty or not bpy.data.filepath:
+            # Review 11: a switch that fails halfway is undone with File > Revert, which loses unsaved work.
+            self.report({'ERROR'}, "Save this file first (Ctrl S), then Switch Rig. The switch changes a lot, and "
+                                   "the way back if it fails is File > Revert, which would lose unsaved work")
+            return {'CANCELLED'}
         if bpy.data.filepath:
             stem = os.path.splitext(os.path.basename(bpy.data.filepath))[0]
             self.filepath = os.path.join(os.path.dirname(bpy.data.filepath), stem + "_VCO.blend")
@@ -245,20 +261,23 @@ class SSF_OT_SwitchRigToVco(bpy.types.Operator):
             self.report({'ERROR'}, "Pick a different name or folder: this would overwrite the file you have open.")
             return {'CANCELLED'}
         folders.remember("blend", path)
-        old_top = top_of(context.active_object)
+        old_top = self.subject(context)
+        if old_top is None:
+            self.report({'ERROR'}, "Pick the actor to switch as the Target first (an actor with a rig).")
+            return {'CANCELLED'}
         old_rig = utils.find_armature_in_hierarchy(old_top)
         if "ssf_body" in old_top:
             self.report({'ERROR'}, f"{old_top.name} is already a VCO body.")
             return {'CANCELLED'}
         picked_note = ""
         if not rigswitch.is_human_rig(old_rig):
-            # The creature was selected: switch the one human actor in the scene, or ask.
+            # The Target is a creature: switch the one human actor in the scene, or ask.
             humans = rigswitch.human_actors(context.scene, utils.find_armature_in_hierarchy)
             if len(humans) != 1:
-                self.report({'ERROR'}, f"{old_top.name} is not a human actor. Select the human actor to switch"
+                self.report({'ERROR'}, f"{old_top.name} is not a human actor. Make the human actor the Target"
                             + (f" (found {len(humans)})." if humans else "; none found in this scene."))
                 return {'CANCELLED'}
-            picked_note = f" (you had {old_top.name} selected, a creature; switched the human actor {humans[0].name})"
+            picked_note = f" (the Target was {old_top.name}, a creature; switched the human actor {humans[0].name})"
             old_top = humans[0]
             old_rig = utils.find_armature_in_hierarchy(old_top)
         stop = ik_bl.blocked(old_rig, "switch the rig")
@@ -284,7 +303,7 @@ class SSF_OT_SwitchRigToVco(bpy.types.Operator):
         try:
             summary = rigswitch.switch(context, old_top, old_rig, new_top, new_rig, actions)
         except Exception as err:  # the file on disk is untouched; say how to get back
-            self.report({'ERROR'}, f"Switch failed, nothing saved ({err}). Use File > Revert to undo it in Blender.")
+            self.report({'ERROR'}, f"Switch failed, nothing saved ({err}). Use File > Revert to put this file back as it was saved.")
             return {'CANCELLED'}
         bpy.ops.wm.save_as_mainfile(filepath=path, check_existing=False)
         m = summary["check"]
@@ -323,11 +342,20 @@ class SSF_OT_SetActorSize(bpy.types.Operator):
         return {'FINISHED'}
 
 
-class SSF_OT_ExportClip(bpy.types.Operator):
+class SSF_OT_ExportClip(utils.OverwriteAsk, bpy.types.Operator):
     """Clean the target actor's names, export its animation as a glTF clip, and make the clip ready for OSF"""
     bl_idname = "scene_forge.export_clip"
     bl_label = "Export OSF Clip"
     bl_options = {'REGISTER', 'UNDO'}
+
+    def planned_paths(self, context):
+        scene = context.scene
+        top = scene.objects.get(scene.ssf_export_target or "")
+        folder, problem = utils.resolve_export_dir(scene)
+        if top is None or problem:
+            return []
+        stem, problem = sets_bl.export_stem(context, top)
+        return [] if problem else [os.path.join(folder, f"{stem}.gltf")]
 
     def execute(self, context):
         from . import playset
@@ -411,6 +439,7 @@ def _write_clip(context, top_root, export_dir, stem):
         raise ClipNotReady(f"{top_root.name} is not evenly scaled; use Set Size.")
     export_path = os.path.join(export_dir, f"{stem}.gltf")
     armature = utils.find_armature_in_hierarchy(top_root)
+    own = _action_of(armature)
     from . import packimport_bl
     if packimport_bl.is_pack_clip(_action_of(armature)):
         # 2.5.80: a clip brought in from a pack is listed by scenes as the pack's own file
@@ -461,6 +490,7 @@ def _write_clip(context, top_root, export_dir, stem):
             raise settle_error
     if trimmed:
         note += f" (removed {trimmed} hidden IK helper key(s) past the keys you can see)"
+    utils.note_written(own, export_path)
     return export_path, note + baked.note
 
 

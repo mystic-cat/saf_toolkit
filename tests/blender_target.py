@@ -116,10 +116,9 @@ def main():
     for obj in bpy.data.objects:
         obj.select_set(False)
     ctx.view_layer.objects.active = None
-    scene.ssf_export_target = cube.name
-    model = draw(ui.SSF_PT_Panel, ctx)
-    check("a Target with no rig: the box says so", ("label", "IK: pick a Target with a rig") in model,
-          [e for e in model if e[0] == "label"])
+    # 2.5.84: an object with no rig is not offered as the Target (it was, and the IK box said so).
+    listed = [i[0] for i in addon.utils.get_scene_root_objects(scene, ctx)]
+    check("an object with no rig is not in the Target list", cube.name not in listed and grub.name in listed, listed)
 
 
 try:

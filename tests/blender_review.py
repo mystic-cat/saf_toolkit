@@ -111,23 +111,43 @@ def main():
           "Dev\\Starfield" not in sf.sets_bl.default_sources(), sf.sets_bl.default_sources())
 
     # The Target stays the actor he picked when other objects are deleted or added.
-    scene.ssf_export_target = "Light"
-    bpy.context.view_layer.update()
-    extra = bpy.data.objects.new("Aaa", None)
-    scene.collection.objects.link(extra)
+    # 2.5.84: the Target list holds only actors (an object with a rig).
+    listed = [i[0] for i in sf.utils.get_scene_root_objects(scene, bpy.context)]
+    check("Cube, Light and Camera are not in the Target list", listed == [top.name], listed)
+    # Two more actors: the Target must stay the same actor when one before it in the list goes.
+    more = []
+    for _ in range(2):
+        had = set(bpy.data.objects)
+        bpy.ops.scene_forge.import_model()
+        more.append([o for o in bpy.data.objects if o not in had and o.parent is None][0])
+    listed = [i[0] for i in sf.utils.get_scene_root_objects(scene, bpy.context)]
+    goes, stays = sorted(more, key=lambda o: listed.index(o.name))
+    scene.ssf_export_target = stays.name
+    stays_name = stays.name
+    for o in [goes] + list(goes.children_recursive):
+        bpy.data.objects.remove(o, do_unlink=True)
     bpy.context.view_layer.update()
     sf.utils.hold_target(scene)
-    check("the Target holds when an object is added", scene.ssf_export_target == "Light", scene.ssf_export_target)
-    bpy.data.objects.remove(bpy.data.objects["Cube"], do_unlink=True)
-    bpy.data.objects.remove(extra, do_unlink=True)
-    bpy.context.view_layer.update()
+    check("the Target holds when an actor before it is deleted", scene.ssf_export_target == stays_name, scene.ssf_export_target)
+    stays.name = "Renamed Actor"
     sf.utils.hold_target(scene)
-    check("the Target holds when objects before it are deleted", scene.ssf_export_target == "Light", scene.ssf_export_target)
-    bpy.data.objects["Light"].name = "Lamp"
-    sf.utils.hold_target(scene)
-    check("the Target follows a rename", scene.ssf_export_target == "Lamp", scene.ssf_export_target)
+    check("the Target follows a rename", scene.ssf_export_target == "Renamed Actor", scene.ssf_export_target)
+
+    # 2.5.84: the cues of another actor's animation are named, not lost from sight.
+    other_rig = sf.utils.find_armature_in_hierarchy(stays)
+    other_act = bpy.data.actions.new("hug_1_loop_f2")
+    other_rig.animation_data_create()
+    other_rig.animation_data.action = other_act
+    import json as _json
+    other_act[sf.cues_bl.KEPT_KEY] = _json.dumps([["ssf.cue.x", 12], ["ssf.cue.y", 30]])
     scene.ssf_export_target = top.name
     check("picking another Target is kept", scene.ssf_target_ref == top)
+    got = sf.cues_bl.cues_elsewhere(scene)
+    check("the Cues panel can say where the other cues are", got == [(sf.utils.actor_label(stays), 2)], got)
+    for o in [stays] + list(stays.children_recursive):
+        bpy.data.objects.remove(o, do_unlink=True)
+    bpy.data.actions.remove(other_act)
+    bpy.context.view_layer.update()
 
     # Export leaves the mode and the selection as they were.
     out_dir = tempfile.mkdtemp(prefix="ssf_review_out_")
@@ -141,10 +161,62 @@ def main():
         check("the clip is written", os.path.isfile(path), path)
     except Exception as err:   # noqa: BLE001
         check("the clip is written", False, repr(err))
+    # 2.5.84: a clip this file wrote is known; one it did not write is asked about.
+    foreign = os.path.join(out_dir, "someone_elses_1_loop_f.gltf")
+    open(foreign, "w").write("{}")
+    check("a clip written from this file is known as ours", sf.utils.made_here(path) and sf.utils.not_ours([path]) == [])
+    check("a clip this file did not write is asked about", sf.utils.not_ours([path, foreign]) == [foreign])
     check("Pose mode on the rig is back after the export",
           bpy.context.view_layer.objects.active == rig and rig.mode == 'POSE' and rig.select_get(),
           (bpy.context.view_layer.objects.active.name, rig.mode))
     bpy.ops.object.mode_set(mode='OBJECT')
+
+    # 2.5.84, the rulings on the review list.
+    scene.ssf_set_name = "hug"
+    scene.ssf_set_name = "week_end"
+    check("a Set name holding a rule word is refused and the old name stays",
+          scene.ssf_set_name == "hug" and "'end'" in scene.get("ssf_set_refused", ""), scene.ssf_set_name)
+    scene.ssf_set_name = "weekend"
+    check("a good Set name is taken and the note goes", scene.ssf_set_name == "weekend" and not scene.get("ssf_set_refused"))
+    scene.ssf_set_name = "hug"
+
+    sd = scene.ssf_scene
+    sd.pack_path = ""
+    check("a blank Pack File is no pack", sf.scene_bl.pack_path(sd) == "")
+    bpy.ops.scene_forge.scene_new()
+    bpy.ops.scene_forge.role_add()
+    check("a second role starts as Human, named human2",
+          [(x.name, x.race_pick) for x in sd.roles] == [("human", "HUMAN"), ("human2", "HUMAN")],
+          [(x.name, x.race_pick) for x in sd.roles])
+    sd.roles[1].race_pick = 'XENOGRUB'
+    check("picking a creature race renames it xeno", sd.roles[1].name == "xeno", sd.roles[1].name)
+    sd.roles[1].name = "the_pet"
+    sd.roles[1].race_pick = 'HEATLEECH'
+    check("a role name typed by hand is never touched", sd.roles[1].name == "the_pet", sd.roles[1].name)
+    bpy.ops.scene_forge.scene_new()
+    check("a new scene has nothing unwritten", not sf.scene_bl.unwritten(sd))
+    sd.scene_name = "Changed"
+    check("an edit shows as unwritten", sf.scene_bl.unwritten(sd))
+    sd.scene_name = ""
+    check("putting it back shows as written", not sf.scene_bl.unwritten(sd))
+
+    gp = sf.gamepose_bl
+    check("a take from before 2.5.84 is not called edited", not gp.take_edited(first))
+    first[gp.TAKE_PRINT] = str(gp._print_of(first))
+    check("a take as the tool wrote it is not edited", not gp.take_edited(first))
+    first.fcurves[0].keyframe_points[0].co[1] += 0.25
+    check("a key moved by hand shows the take as edited", gp.take_edited(first))
+    del first[gp.TAKE_PRINT]
+
+    short = sf.utils.long_report(["one", "two"])
+    check("a short report is given whole", short == "one; two", short)
+    long_lines = [f"line {i} " + "x" * 60 for i in range(12)]
+    msg = sf.utils.long_report(long_lines, "Test")
+    block = bpy.data.texts.get(sf.utils.REPORT_TEXT)
+    check("a long report goes to a text block, whole",
+          len(msg) <= 400 and sf.utils.REPORT_TEXT in msg and block is not None
+          and all(x in block.as_string() for x in long_lines), len(msg))
+    check("Switch Rig works on the Target", sf.operators.SSF_OT_SwitchRigToVco.subject(bpy.context) == top)
 
     # Pick Pack takes only a pack file.
     tmp = tempfile.mkdtemp(prefix="ssf_review_")
