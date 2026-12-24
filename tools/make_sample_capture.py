@@ -1,6 +1,6 @@
 """Write made-up PoseCapture files for tests, from the human template's own skeleton.
 
-They are NOT game data: the rest skeleton is read from templates/Human/Female/SFF Body.gltf
+They are NOT game data: the rest skeleton is read from your own SFF Body.gltf (SSF_USER_TEMPLATES/Human/Female)
 (node transforms, turned back into the NIF's Z-up frame), a few bones are bent, and the result
 is written in the plugin's format (format version 1) so the importer can be tested before a
 real capture exists.
@@ -13,7 +13,7 @@ import os
 import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-TEMPLATE = os.path.join(REPO, "templates", "Human", "Female", "SFF Body.gltf")
+TEMPLATE = os.path.join(os.environ.get("SSF_USER_TEMPLATES", ""), "Human", "Female", "SFF Body.gltf")   # your own copy; set SSF_USER_TEMPLATES
 OUT = os.path.join(REPO, "tests", "data")
 
 # The actor stands here in the made-up world, turned 30 degrees, so tests prove it drops out.

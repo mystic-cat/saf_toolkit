@@ -103,7 +103,7 @@ def check_setup(context):
         vco_import.geometry_bridge()
         rows.append((True, vco_import.GB_NAME, "reads the game's own models"))
     except vco_import.ImportProblem as err:
-        rows.append((False, vco_import.GB_NAME, f"{err} Creatures and the SFF Body work without it."))
+        rows.append((False, vco_import.GB_NAME, f"{err} Creatures work without it."))
     prefs = folders._prefs()
     try:
         folder = vco.find_vco(bpy.path.abspath(getattr(prefs, "vco_folder", "") or ""))

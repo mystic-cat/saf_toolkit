@@ -40,6 +40,7 @@ class SSF_PT_Panel(bpy.types.Panel):
                 col.prop(scene, "ssf_selected_subfolder", text="Variant")
             col.prop(scene, "ssf_selected_model", text="Model")
             look.button(body, "scene_forge.import_model", "Import Model", 'IMPORT', main=True)
+            look.button(body, "scene_forge.add_own_model", "Add Your Own Model...", 'FILE_FOLDER')
             look.button(body, "scene_forge.switch_rig_to_vco", "Switch Rig to VCO...", 'ARMATURE_DATA')
         body = look.section(layout, "Bring In a Prop", 'OBJECT_DATA', fold="prop", closed=True)
         if body is not None:

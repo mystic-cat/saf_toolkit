@@ -57,10 +57,99 @@ class SSF_OT_ImportModel(bpy.types.Operator):
 
 
 def template_path(race, subfolder, filename):
-    target_dir = os.path.join(utils.get_templates_dir(), race)
-    if subfolder and subfolder != "NONE" and os.path.isdir(os.path.join(target_dir, subfolder)):
-        target_dir = os.path.join(target_dir, subfolder)
-    return os.path.join(target_dir, filename)
+    return utils.find_template(race, subfolder, filename)
+
+
+def own_model_files(source):
+    """The model file and the data files it names next to it (a .gltf's .bin and pictures)."""
+    import json
+    files = [source]
+    if source.lower().endswith(".gltf"):
+        with open(source, encoding="utf-8") as fh:
+            data = json.load(fh)
+        for entry in list(data.get("buffers", [])) + list(data.get("images", [])):
+            uri = entry.get("uri", "") if isinstance(entry, dict) else ""
+            if not uri or uri.startswith("data:"):
+                continue
+            from urllib.parse import unquote
+            uri = unquote(uri)
+            if os.path.isabs(uri) or ".." in uri.replace("\\", "/").split("/"):
+                raise ValueError(f"{os.path.basename(source)} names a file outside its own folder ({uri})")
+            path = os.path.join(os.path.dirname(source), uri)
+            if not os.path.isfile(path):
+                raise ValueError(f"{os.path.basename(source)} needs {uri}, which is not next to it")
+            files.append(path)
+    return files
+
+
+def add_own_model(source, race, subfolder, root=None):
+    """Copy a model into your own models folder under Race/Variant. Returns the new path."""
+    import shutil
+    if not source.lower().endswith((".gltf", ".glb")):
+        raise ValueError("Pick a .gltf or .glb file")
+    files = own_model_files(source)
+    root = root or utils.get_user_templates_dir()
+    target = os.path.join(root, race, subfolder) if subfolder and subfolder != "NONE" else os.path.join(root, race)
+    name = os.path.basename(source)
+    bundled = os.path.join(utils.get_templates_dir(), race)
+    if subfolder and subfolder != "NONE" and os.path.isdir(os.path.join(bundled, subfolder)):
+        bundled = os.path.join(bundled, subfolder)
+    if os.path.isdir(bundled) and name.lower() in {f.lower() for f in os.listdir(bundled)}:
+        raise ValueError(f"the add-on already has a model named {name} here; rename your file first")
+    os.makedirs(target, exist_ok=True)
+    base = os.path.dirname(source)
+    for path in files:
+        dest = os.path.join(target, os.path.relpath(path, base))
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        if os.path.normcase(os.path.abspath(dest)) != os.path.normcase(os.path.abspath(path)):
+            shutil.copy2(path, dest)
+    return os.path.join(target, os.path.basename(source))
+
+
+class SSF_OT_AddOwnModel(bpy.types.Operator):
+    """Add a model of your own (a .gltf or .glb on the game's skeleton) to the Model list, under the Race and Variant picked above. It is copied to a folder on your machine and stays there when the add-on is updated"""
+    bl_idname = "scene_forge.add_own_model"
+    bl_label = "Add Your Own Model"
+    bl_options = {'REGISTER'}
+
+    filepath: bpy.props.StringProperty(subtype='FILE_PATH')
+    filter_glob: bpy.props.StringProperty(default="*.gltf;*.glb", options={'HIDDEN'})
+
+    def invoke(self, context, _event):
+        if context.scene.ssf_selected_race in ("", "NONE"):
+            self.report({'WARNING'}, "Pick a Race first.")
+            return {'CANCELLED'}
+        context.window_manager.fileselect_add(self)
+        return {'RUNNING_MODAL'}
+
+    def execute(self, context):
+        scene = context.scene
+        race, subfolder = scene.ssf_selected_race, scene.ssf_selected_subfolder
+        if race in ("", "NONE"):
+            self.report({'WARNING'}, "Pick a Race first.")
+            return {'CANCELLED'}
+        if not utils.race_has_subfolders(race):
+            subfolder = ""
+        source = bpy.path.abspath(self.filepath)
+        if not os.path.isfile(source):
+            self.report({'ERROR'}, "Pick a .gltf or .glb file.")
+            return {'CANCELLED'}
+        root = utils.get_user_templates_dir()
+        had = os.path.isfile(os.path.join(root, race, subfolder, os.path.basename(source)) if subfolder
+                             else os.path.join(root, race, os.path.basename(source)))
+        try:
+            path = add_own_model(source, race, subfolder)
+        except (OSError, ValueError) as err:
+            self.report({'ERROR'}, f"Not added: {err}")
+            return {'CANCELLED'}
+        try:
+            scene.ssf_selected_model = os.path.basename(path)
+        except TypeError:
+            pass
+        where = f"{race}, {subfolder}" if subfolder else race
+        self.report({'INFO'}, f"{'Replaced your earlier' if had else 'Added'} {os.path.basename(path)} under {where}. It is in the Model list now; "
+                              f"the copy is in {os.path.dirname(path)}")
+        return {'FINISHED'}
 
 
 def import_template(context, race, subfolder, filename):

@@ -85,7 +85,7 @@ def main():
     arm = addon.utils.find_armature_in_hierarchy(top)
 
     # 1. The rest skeleton: bone world == template node world, all bones (no axis or bone correction).
-    nodes = template_node_worlds(os.path.join(REPO, "templates", "Human", "Female", "SFF Body.gltf"))
+    nodes = template_node_worlds(os.path.join(os.environ.get("SSF_USER_TEMPLATES", ""), "Human", "Female", "SFF Body.gltf"))
     errs = [worst(arm.matrix_world @ b.matrix_local, nodes[b.name]) for b in arm.data.bones if b.name in nodes]
     check("rest bones equal template node frames", errs and max(errs) < 1e-3,
           f"{len(errs)} bones, worst {max(errs) if errs else None:.2e}")

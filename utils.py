@@ -31,6 +31,48 @@ def get_templates_dir():
     return os.path.join(os.path.dirname(__file__), "templates")
 
 
+USER_TEMPLATES_ENV = "SSF_USER_TEMPLATES"
+
+
+def get_user_templates_dir(env=None):
+    """Your own models (2.5.86): laid out like the add-on's templates folder (Race/Variant/file),
+    on your machine only, outside the add-on so an update keeps them."""
+    env = os.environ if env is None else env
+    if env.get(USER_TEMPLATES_ENV):
+        return env[USER_TEMPLATES_ENV]
+    base = env.get("LOCALAPPDATA") or os.path.expanduser("~")
+    return os.path.join(base, "StellarSceneForge", "templates")
+
+
+def template_roots():
+    """The add-on's templates folder, then your own models folder."""
+    return [get_templates_dir(), get_user_templates_dir()]
+
+
+def template_dirs(race, subfolder=""):
+    """The folders, existing ones only, that hold a race's (and variant's) models."""
+    out = []
+    for root in template_roots():
+        d = os.path.join(root, race)
+        if subfolder and subfolder != "NONE" and os.path.isdir(os.path.join(d, subfolder)):
+            d = os.path.join(d, subfolder)
+        if os.path.isdir(d):
+            out.append(d)
+    return out
+
+
+def find_template(race, subfolder, filename):
+    """The model file's path, the add-on's own first; where it would be in the add-on when nowhere."""
+    for d in template_dirs(race, subfolder):
+        path = os.path.join(d, filename)
+        if os.path.exists(path):
+            return path
+    target = os.path.join(get_templates_dir(), race)
+    if subfolder and subfolder != "NONE" and os.path.isdir(os.path.join(target, subfolder)):
+        target = os.path.join(target, subfolder)
+    return os.path.join(target, filename)
+
+
 def get_race_stamp(obj):
     """The race stamped on a top node, from either add-on name, or ''."""
     if obj is None:
@@ -102,15 +144,17 @@ def species_name(top):
 def _model_from_meshes(top, race):
     """The template a model came from, for imports older than the model stamp: its meshes are
     named '<Race>_<Model>[_part]:N' (LarvaA_Grub:0, ParasiteA_HeatLeech_body:0). '' if unsure."""
-    folder = os.path.join(get_templates_dir(), race)
-    if not race or not os.path.isdir(folder):
+    folders_ = [os.path.join(root, race) for root in template_roots()] if race else []
+    folders_ = [f for f in folders_ if os.path.isdir(f)]
+    if not folders_:
         return ""
     models = {}
-    for _dirpath, _dirs, files in os.walk(folder):
-        for f in files:
-            if f.lower().endswith(".gltf"):
-                stem = os.path.splitext(f)[0]
-                models[stem.replace(" ", "").lower()] = stem
+    for folder in folders_:
+        for _dirpath, _dirs, files in os.walk(folder):
+            for f in files:
+                if f.lower().endswith(".gltf"):
+                    stem = os.path.splitext(f)[0]
+                    models.setdefault(stem.replace(" ", "").lower(), stem)
     stack = list(top.children)
     while stack:
         obj = stack.pop()
@@ -225,12 +269,11 @@ def hold_target(scene, _depsgraph=None):
 
 
 def get_race_items(self, context):
-    items = []
-    templates_dir = get_templates_dir()
-    if os.path.exists(templates_dir):
-        for d in sorted(os.listdir(templates_dir)):
-            if os.path.isdir(os.path.join(templates_dir, d)):
-                items.append((d, d, f"Select {d} Race"))
+    names = {"Human"}       # 2.5.86: always there; the VCO bodies are listed under it
+    for templates_dir in template_roots():
+        if os.path.isdir(templates_dir):
+            names |= {d for d in os.listdir(templates_dir) if os.path.isdir(os.path.join(templates_dir, d))}
+    items = [(d, d, f"Select {d} Race") for d in sorted(names)]
     if not items:
         items.append(("NONE", "No Races Found", "Add folders to the templates directory"))
     _race_items[:] = items      # 2.5.82 (review): Blender needs the strings kept alive
@@ -246,9 +289,11 @@ HUMAN_VARIANTS = ("Female", "Male")
 def subfolder_names(race):
     names = []
     if race and race != "NONE":
-        race_dir = os.path.join(get_templates_dir(), race)
-        if os.path.exists(race_dir):
-            names = [d for d in os.listdir(race_dir) if os.path.isdir(os.path.join(race_dir, d))]
+        for root in template_roots():
+            race_dir = os.path.join(root, race)
+            if os.path.isdir(race_dir):
+                names += [d for d in os.listdir(race_dir)
+                          if os.path.isdir(os.path.join(race_dir, d)) and d not in names]
         if race == "Human":
             names += [v for v in HUMAN_VARIANTS if v not in names]
     return sorted(names)
@@ -273,15 +318,14 @@ def get_model_items(self, context):
     subfolder = context.scene.ssf_selected_subfolder
 
     if race and race != "NONE":
-        target_dir = os.path.join(get_templates_dir(), race)
-        if subfolder and subfolder != "NONE" and os.path.isdir(os.path.join(target_dir, subfolder)):
-            target_dir = os.path.join(target_dir, subfolder)
-
-        if os.path.exists(target_dir):
+        seen = set()
+        for n, target_dir in enumerate(template_dirs(race, subfolder)):
+            mine = os.path.normcase(target_dir).startswith(os.path.normcase(get_user_templates_dir()))
             for f in sorted(os.listdir(target_dir)):
-                if f.lower().endswith((".gltf", ".glb")):
+                if f.lower().endswith((".gltf", ".glb")) and f.lower() not in seen:
+                    seen.add(f.lower())
                     display_name = os.path.splitext(f)[0]
-                    items.append((f, display_name, f"Import {display_name}"))
+                    items.append((f, display_name, f"Import {display_name}" + (" (your own model)" if mine else "")))
 
     if race == "Human":
         from . import vco

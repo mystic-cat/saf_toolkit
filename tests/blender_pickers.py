@@ -8,6 +8,7 @@ Run with throwaway user folders, as tests/blender_folders.py:
 Works on a copy of tests/data/ffa.osf.json in a temp OSF/FFA folder with made-up clips, never the real pack.
 Prints one PASS/FAIL line per check and exits 1 on any failure.
 """
+import json
 import os
 import shutil
 import sys
@@ -90,7 +91,7 @@ def main():
     pack = os.path.join(ffa, "ffa.osf.json")
     os.makedirs(os.path.join(ffa, "clips"))
     shutil.copyfile(os.path.join(REPO, "tests", "data", "ffa.osf.json"), pack)
-    human = template_nodes("Human", "Female", "SFF Body.gltf")
+    human = json.load(open(os.path.join(REPO, "templates", "Human", "bone-names.json"), encoding="utf-8"))
     grub = template_nodes("LarvaA", "Grub.gltf")
     write_clip(os.path.join(ffa, "clips", "xenogrub_drain_in_f.gltf"), human, 6.0)
     write_clip(os.path.join(ffa, "clips", "xenogrub_drain_in_x.gltf"), grub, 6.0)

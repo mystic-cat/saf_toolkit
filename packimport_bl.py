@@ -276,15 +276,18 @@ def is_human(clip):
 def race_models(race):
     """[(subfolder, file name, node names)] of a race's templates."""
     if race not in _models:
-        found = []
-        base = os.path.join(utils.get_templates_dir(), race)
-        if os.path.isdir(base):
+        found, seen = [], set()
+        for root in utils.template_roots():
+            base = os.path.join(root, race)
+            if not os.path.isdir(base):
+                continue
             for sub in [""] + sorted(d for d in os.listdir(base) if os.path.isdir(os.path.join(base, d))):
                 folder = os.path.join(base, sub) if sub else base
                 for fn in sorted(os.listdir(folder)):
-                    if fn.lower().endswith(".gltf"):
+                    if fn.lower().endswith(".gltf") and (sub, fn.lower()) not in seen:
                         try:
                             found.append((sub, fn, _names_only(os.path.join(folder, fn))))
+                            seen.add((sub, fn.lower()))
                         except (OSError, ValueError):
                             continue
         _models[race] = found
@@ -326,12 +329,13 @@ def new_choices(clip, sex):
     if is_human(clip):
         keys = {"FEMALE": ["VCO_F"], "MALE": ["VCO_M_ERECT", "VCO_M"]}.get(sex, ["VCO_F", "VCO_M", "VCO_M_ERECT"])
         keys += [k for k in ("VCO_F", "VCO_M", "VCO_M_ERECT") if k not in keys]
-        template = ("NEW:T|" + "|".join(HUMAN_TEMPLATE), "New SFF Body (the bundled female body)")
+        template = ("NEW:T|" + "|".join(HUMAN_TEMPLATE), "New SFF Body (your own copy)")
+        own = [template] if os.path.isfile(utils.find_template(*HUMAN_TEMPLATE)) else []   # 2.5.86: only when you added it
         body = [(f"NEW:V|{k}", f"New {vco.BODIES[k][0]}") for k in keys]
         if vco_ready():
-            out = body[:1] + ([template] if sex != "MALE" else []) + body[1:] + ([template] if sex == "MALE" else [])
+            out = body[:1] + (own if sex != "MALE" else []) + body[1:] + (own if sex == "MALE" else [])
         else:
-            out = [template] + body
+            out = own + body
         return out
     race = clip_race(clip)
     if not race:

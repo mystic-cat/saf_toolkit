@@ -105,7 +105,7 @@ def main():
     flyer = sorted(glob.glob(os.path.join(REPO, "templates", "FlyerA", "**", "*.gltf"), recursive=True))[0]
     with open(flyer, encoding="utf-8") as fh:
         flyer_nodes = [n["name"] for n in json.load(fh)["nodes"] if n.get("name")]
-    write_clip(os.path.join(clips, "hug_1_f.gltf"), template_nodes("Human", "Female", "SFF Body.gltf"), 2.0)
+    write_clip(os.path.join(clips, "hug_1_f.gltf"), json.load(open(os.path.join(REPO, "templates", "Human", "bone-names.json"), encoding="utf-8")), 2.0)
     write_clip(os.path.join(clips, "hug_1_bird.gltf"), flyer_nodes, 2.0)
     sd.scene_id, sd.scene_name = "hugpack.hug", "Hug"
     ops.role_add()

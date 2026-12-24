@@ -54,7 +54,7 @@ class ClipCatalogTests(unittest.TestCase):
         self.tmp = tempfile.mkdtemp(prefix="ssf_clipcat_")
         self.pack = os.path.join(self.tmp, "mod", "OSF", "TST", "tst.osf.json")
         self.clips = os.path.join(self.tmp, "mod", "OSF", "TST", "clips")
-        self.human = template_nodes("Human", "Female", "SFF Body.gltf")
+        self.human = json.load(open(os.path.join(REPO, "templates", "Human", "bone-names.json"), encoding="utf-8"))
         self.grub = template_nodes("LarvaA", "Grub.gltf")
         # named so the file name alone says nothing about the race
         write_clip(os.path.join(self.clips, "drain_a.gltf"), self.human, 12.5)

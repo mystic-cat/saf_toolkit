@@ -256,7 +256,7 @@ def _import_vco_body(context, body_key, vco_folder="", cache_root="", game_data=
 
 def _write_report(name, info, bone_names):
     """A text block comparing the VCO rig's bones with the bundled human template."""
-    template = os.path.join(utils.get_templates_dir(), "Human", "Female", "SFF Body.gltf")
+    template = utils.find_template("Human", "Female", "SFF Body.gltf")      # there only if you added it (2.5.86)
     lines = [f"{info['label']} {info['version']} bone report", f"VCO folder: {info['folder']}",
              f"Bones: {info['bones']} ({info['physics_bones']} TF_ physics bones on hidden bone layer 2, "
              f"{info['face_bones']} faceBone_ bones on hidden bone layer 3)",

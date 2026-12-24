@@ -24,7 +24,7 @@ import clip_maker  # noqa: E402
 
 OWN = os.environ.get("SSF_OWN_CLIPS") or r"C:\Program Files (x86)\Steam\steamapps\common\Starfield\Data\OSF\FFA\clips"
 OWN_NAMES = [n for n in os.environ.get("SSF_OWN_NAMES", "female_rollover_1_f_vco.gltf,female_rollback_1_f_vco.gltf").split(",") if n]
-TEMPLATE = os.path.join(REPO, "templates", "Human", "Female", "SFF Body.gltf")
+TEMPLATE = os.path.join(os.environ.get("SSF_USER_TEMPLATES", ""), "Human", "Female", "SFF Body.gltf")   # your own copy (2.5.86: not in the repo)
 results = []
 
 
@@ -254,7 +254,7 @@ def flow(sf):
 
 def main():
     sf = load_addon()
-    check("version 2.5.85", sf.bl_info["version"] == (2, 5, 85), sf.bl_info["version"])
+    check("version 2.5.85", sf.bl_info["version"] == (2, 5, 86), sf.bl_info["version"])
     bpy.context.scene.render.fps = 30
     skeleton, _buffers = sf.packclip.load(TEMPLATE)
     tracks = synthetic_tracks(skeleton)

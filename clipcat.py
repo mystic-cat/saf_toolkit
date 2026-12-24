@@ -28,7 +28,7 @@ except ImportError:
 
 # race (scenepack.KNOWN_RACES name) -> its template, under the add-on's templates folder
 RACE_TEMPLATES = {
-    "Human": ("Human", "Female", "SFF Body.gltf"),
+    "Human": ("Human", "bone-names.json"),     # 2.5.86: a list of names; no human body is in the add-on
     "Xenogrub": ("LarvaA", "Grub.gltf"),
     "Heatleech": ("ParasiteA", "Heatleech.gltf"),
 }
@@ -67,6 +67,14 @@ def template_names(templates_dir):
         if race in _template_names:
             continue
         path, names = os.path.join(templates_dir, *parts), set()
+        if path.endswith(".json"):
+            try:
+                with open(path, encoding="utf-8") as f:
+                    names = {n for n in json.load(f) if isinstance(n, str)}
+            except (OSError, ValueError):
+                pass
+            _template_names[race] = names - {""}
+            continue
         files = [path] if path.endswith(".gltf") else [
             os.path.join(folder, n) for folder, _dirs, found in os.walk(path) for n in found if n.endswith(".gltf")]
         for file in files:

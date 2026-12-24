@@ -1,7 +1,7 @@
 bl_info = {
     "name": "Stellar Scene Forge",
     "author": "Mystic_Cat",
-    "version": (2, 5, 85),
+    "version": (2, 5, 86),
     "blender": (3, 6, 0),
     "location": "View3D > Sidebar > SF Model, SF Cues, SF Scene, SF Export",
     "description": "Author Starfield animations for OSF Animation: race rigs and VCO bodies, OSF-ready glTF clips.",
@@ -135,6 +135,7 @@ class SSF_AddonPreferences(bpy.types.AddonPreferences):
 classes = (
     SSF_AddonPreferences,
     operators.SSF_OT_ImportModel,
+    operators.SSF_OT_AddOwnModel,
     operators.SSF_OT_ImportVcoBody,
     operators.SSF_OT_NameFromRace,
     operators.SSF_OT_SwitchRigToVco,

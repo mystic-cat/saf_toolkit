@@ -740,9 +740,26 @@ Every stage in the Pack Browser has **Bring into Blender**. It puts a body with 
 
 What is not carried: clips that are game animations (`.af`) or not installed as loose files are left out with the reason. Bones the chosen body does not have are named in the report and skipped.
 
+### Your own models, and no human body in the add-on (2.5.86)
+
+The add-on no longer carries a human body. The `SFF Body` file that used to sit in `templates/Human/Female` is another author's work and has been taken out. Human bodies come from your own machine:
+
+- **VCO:** pick Race `Human`, a Variant and a VCO model, then **Import Model**. This reads your own VCO install, as before.
+- **A model of your own** (an SFF Body you exported, or any body or creature on the game's skeleton, as a `.gltf` or `.glb`): pick the Race and Variant it belongs under, click **Add Your Own Model...** and choose the file. It is copied, with the `.bin` it names, to `%LOCALAPPDATA%\StellarSceneForge\templates\<Race>\<Variant>` and is in the **Model** list from then on. Updating the add-on does not remove it. Nothing is written into the add-on's own folder.
+
+What changed with it:
+
+- `Human` is always in the **Race** list, with `Female` and `Male`, whether or not a model of your own is there.
+- The Pack Browser's **Bring Into Blender** offers "New SFF Body (your own copy)" only when you have added a file named `SFF Body.gltf` under Human, Female.
+- Telling a human clip from a creature clip uses a list of bone names (`templates/Human/bone-names.json`), not a body file.
+- A `.gltf` that needs a file which is not next to it, or that names a file outside its own folder, is refused with the file's name, and nothing is copied. So is a file named like one of the add-on's own models under that Race (rename yours first). Adding a file of the same name again replaces your earlier copy and says so.
+- For tests and tools, the folder can be set with the environment variable `SSF_USER_TEMPLATES`. The tests that use an SFF Body need your own copy there.
+
+Tested without the game: `tests/blender_ownmodel.py` (17 checks). Not tested: a `.glb`, and a model with pictures next to it.
+
 ## Folder structure
 
-* `templates/`: base `.gltf` models, organised `Race/Variant/model.gltf` (e.g. `templates/Human/Female/SFF Body.gltf`).
+* `templates/`: base `.gltf` models, organised `Race/Variant/model.gltf` (e.g. `templates/LarvaA/Grub.gltf`). No human body is in it; see "Your own models" above.
 * `reference/skeleton-dictionaries/`: the old SAF bone dictionaries, kept for reference only; not shipped in the add-on.
 * `tests/`: `python -m unittest discover -s tests` (no Blender needed) and `tests/blender_*.py` (headless Blender 3.6, see each file's header).
 

@@ -11,7 +11,7 @@ import zipfile
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ADDON_ID = "scene_forge"
 TREES = ("templates", "libraries")
-FILES = ("README.md", "LICENSE")
+FILES = ("README.md", "LICENSE", "NOTICE.md")      # NOTICE.md: packed when it is in the repo
 
 
 def main():
