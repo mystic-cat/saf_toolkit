@@ -25,6 +25,9 @@ TINT_KEY = "ssf_xeno_tint"     # on the pair
 RIM_GROUP = "SSF_Rim"
 TINT_NODE = "SSF Tint"
 FIT_MOD = "SSF Fit Edge"
+FIT_DEPTH = 0.003              # metres the fitted edge sits under the body's skin
+TUCK_MOD = "SSF Fit Tuck"       # second step of the fit: any fully held point still outside the skin goes under it
+FULL_GROUP = "SSF_RimFull"
 KINDS = ("cover", "part")
 FORWARD_BONES = ("C_Chest", "C_chest", "C_Spine2", "C_spine2", "C_Spine1", "C_spine1", "C_Spine", "C_spine",
                  "C_Neck", "C_neck", "C_Head", "C_head")
@@ -245,9 +248,10 @@ def set_fit(top, rig, on):
     """Pull the cover's edge onto the body's skin (a live modifier, so it follows his moves), or stop."""
     done = 0
     for mesh in meshes_of(rig):
-        old = mesh.modifiers.get(FIT_MOD)
-        if old is not None:
-            mesh.modifiers.remove(old)
+        for name in (FIT_MOD, TUCK_MOD):
+            old = mesh.modifiers.get(name)
+            if old is not None:
+                mesh.modifiers.remove(old)
         if not on or RIM_GROUP not in mesh.vertex_groups:
             continue
         body = nearest_body(top, rig.matrix_world.translation)
@@ -255,8 +259,29 @@ def set_fit(top, rig, on):
             raise xenoparts.XenoError("the model has no body mesh to fit the edge to")
         mod = mesh.modifiers.new(FIT_MOD, 'SHRINKWRAP')
         mod.target = body
-        mod.wrap_method = 'NEAREST_SURFACEPOINT'
+        # 2.5.88: straight along the cover's own in-and-out axis, not to the nearest skin: the nearest skin
+        # pulled the edge sideways into folds and tore the doubled walls apart
+        mod.wrap_method = 'PROJECT'
+        mod.use_project_x = mod.use_project_y = False
+        mod.use_project_z = True
+        mod.use_negative_direction = True      # toward the body only: an edge already under the skin stays there
+        mod.use_positive_direction = False
+        mod.cull_face = 'BACK'                  # never onto the skin's inside: that dragged tucked points deep in
+        mod.project_limit = 0.30                # a cover held well clear of the body still reaches it
+        mod.offset = -FIT_DEPTH                 # just under the skin: an edge lying in the skin flickers through it
         mod.vertex_group = RIM_GROUP
+        # where the skin is steep (the fold beside a leg) the straight pull leaves specks poking out: the
+        # fully held points that are still outside go to the nearest skin, a move of a millimetre or two
+        rim = mesh.vertex_groups[RIM_GROUP].index
+        full = mesh.vertex_groups.get(FULL_GROUP) or mesh.vertex_groups.new(name=FULL_GROUP)
+        full.remove([v.index for v in mesh.data.vertices])
+        full.add([v.index for v in mesh.data.vertices if any(g.group == rim and g.weight > 0.99 for g in v.groups)], 1.0, 'REPLACE')
+        tuck = mesh.modifiers.new(TUCK_MOD, 'SHRINKWRAP')
+        tuck.target = body
+        tuck.wrap_method = 'NEAREST_SURFACEPOINT'
+        tuck.wrap_mode = 'INSIDE'
+        tuck.offset = FIT_DEPTH
+        tuck.vertex_group = FULL_GROUP
         done += 1
     return done
 

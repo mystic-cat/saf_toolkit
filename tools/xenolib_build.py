@@ -11,12 +11,13 @@ import sys
 import tempfile
 
 import bpy
+from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(REPO, "xenoparts")
 MAP_SIZE = 1024
-RIM_NEAR, RIM_FAR = 0.008, 0.040     # metres from the body: full pull, no pull
+RIM_NEAR, RIM_FAR = 0.003, 0.022     # metres from the body: full pull, no pull
 POSE_KEY, KIND_KEY, PIECE_KEY, RIM_GROUP, TINT_NODE = "ssf_xeno_poses", "ssf_xeno", "ssf_xeno_piece", "SSF_Rim", "SSF Tint"
 
 HOLE = "surface/holes/%s"
@@ -131,20 +132,44 @@ def poses(rig):
     return out
 
 
+AXES = [Vector(d) for d in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1))]
+
+
+def buried(tree, point):
+    """True when the point is inside the body: looking out along the six axes, most views meet the skin's
+    inside. (The nearest face's side alone is wrong in the folds between leg and belly.)"""
+    inside = 0
+    for d in AXES:
+        hit = tree.ray_cast(point, d)
+        if hit[0] is not None and d.dot(hit[1]) > 0.0:
+            inside += 1
+    return inside >= 4
+
+
 def rim_group(mesh_obj, body):
-    """Weight 1 where the cover lies on the body, fading to 0 away from it."""
+    """Fit Edge to Body's pull: 1 where the cover lies on or under the body's skin, fading to 0 a little way
+    off it, and nothing on points outside the body that the opening, lips, flaps or sac move (2.5.88: the
+    pull stretched the opening, and the buried skirt showed as shards)."""
     dg = bpy.context.evaluated_depsgraph_get()
     tree = BVHTree.FromObject(body, dg)
     inv = body.matrix_world.inverted()
+    names = {g.index: g.name for g in mesh_obj.vertex_groups}
     group = mesh_obj.vertex_groups.new(name=RIM_GROUP)
     n = 0
     for v in mesh_obj.data.vertices:
         hit = tree.find_nearest(inv @ (mesh_obj.matrix_world @ v.co))
         if hit[0] is None:
             continue
-        w = 1.0 - (hit[3] - RIM_NEAR) / (RIM_FAR - RIM_NEAR)
-        if w > 0.0:
-            group.add([v.index], min(1.0, w), 'REPLACE')
+        total = sum(g.weight for g in v.groups if g.group in names)
+        still = sum(g.weight for g in v.groups if names.get(g.group, "").endswith("_Anchor"))
+        share = (still / total) if total > 1e-6 else 0.0
+        held = max(0.0, (share - 0.9) / 0.1)      # only points the anchor alone holds: the opening, lips, flaps and sac keep their shape
+        if buried(tree, inv @ (mesh_obj.matrix_world @ v.co)):
+            w = held    # under the skin: all of it follows, or the buried skirt shows as shards once the cover is lifted
+        else:
+            w = min(1.0, 1.0 - (hit[3] - RIM_NEAR) / (RIM_FAR - RIM_NEAR)) * held
+        if w > 0.01:
+            group.add([v.index], w, 'REPLACE')
             n += 1
     return n
 

@@ -217,18 +217,82 @@ def main():
     body = cover_mesh.modifiers[xb.FIT_MOD].target
     rim = cover_mesh.vertex_groups[xb.RIM_GROUP].index
     full = [v.index for v in cover_mesh.data.vertices if any(g.group == rim and g.weight > 0.999 for g in v.groups)]
-    worst = 0.0
+    depths = []
     for i in full[:400]:
         w = cover_mesh.matrix_world @ after[i]
-        _ok, near, _n, _f = body.closest_point_on_mesh(body.matrix_world.inverted() @ w)
-        worst = max(worst, ((body.matrix_world @ near) - w).length)
-    check("the full-weight edge points lie on the body's skin", full and worst < 1e-3, round(worst, 5))
+        _ok, near, normal, _f = body.closest_point_on_mesh(body.matrix_world.inverted() @ w)
+        depths.append(-(w - body.matrix_world @ near).dot((body.matrix_world.to_3x3() @ normal).normalized()))
+    names = {g.index: g.name for g in cover_mesh.vertex_groups}
+    opening = [v.index for v in cover_mesh.data.vertices
+               if any(names[g.group] in ("XP1_Open", "XP1_Lip_L", "XP1_Lip_R") and g.weight > 0.5 for g in v.groups)]
+    shifted = max((before[i] - after[i]).length for i in opening)
+    check("the fit leaves the opening's points alone", opening and shifted < 1e-6, (len(opening), shifted))
+    pair.matrix_world = Matrix.Translation((0.0, 0.0, -0.08)) @ pair.matrix_world
+    bpy.context.view_layer.update()
+    dg = bpy.context.evaluated_depsgraph_get()
+    later = [v.co.copy() for v in cover_mesh.evaluated_get(dg).data.vertices]
+    check("moved clear of the body with the fit on, the opening keeps its shape",
+          max((later[i] - before[i]).length for i in opening) < 1e-6)
+    depths = []
+    for i in full:
+        w = cover_mesh.matrix_world @ later[i]
+        _ok, near, normal, _f = body.closest_point_on_mesh(body.matrix_world.inverted() @ w)
+        depths.append(-(w - body.matrix_world @ near).dot((body.matrix_world.to_3x3() @ normal).normalized()))
+    depths.sort()
+    check("moved clear of the body, the full-weight edge points are under the skin, none more than 1 mm in the air",
+          depths and depths[0] > -0.001 and depths[len(depths) // 20] > 0.001, (len(depths), round(depths[0], 5), round(depths[len(depths) // 2], 5)) if depths else "")
+    pair.matrix_world = Matrix.Translation((0.0, 0.0, 0.08)) @ pair.matrix_world
+    bpy.context.view_layer.update()
     picture("siren_B1_P3_moved_fit", pair)
     res = bpy.ops.scene_forge.xeno_save()
     fits = os.listdir(os.path.join(WORK, "cfg", "xeno_fits")) if os.path.isdir(os.path.join(WORK, "cfg", "xeno_fits")) else []
     check("saving with the fit on keeps the fitted shape too", res == {'FINISHED'} and fits == ["Sirens__B1.json"], fits)
     bpy.ops.scene_forge.xeno_fit()
     check("clicking again stops the fit", not xb.fit_is_on(have["cover"]))
+
+    for key in ("B1", "B1p", "B2", "B4", "B5"):
+        bpy.ops.scene_forge.xeno_remove()
+        scene.ssf_xeno_cover, scene.ssf_xeno_part = key, "P1"
+        bpy.ops.scene_forge.xeno_add()
+        pair_k = xb.pair_of(arm)
+        cover_k = xb.rigs_of(pair_k)["cover"]
+        bpy.context.view_layer.update()
+        dg = bpy.context.evaluated_depsgraph_get()
+        shape0 = {m.name: [v.co.copy() for v in m.evaluated_get(dg).data.vertices] for m in xb.meshes_of(cover_k)}
+        outside = {}
+        for m in xb.meshes_of(cover_k):
+            for i, co in enumerate(shape0[m.name]):
+                at = body.matrix_world.inverted() @ (m.matrix_world @ co)
+                inside = 0
+                for d in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)):
+                    ok, _loc, normal, _f = body.ray_cast(at, d)
+                    inside += bool(ok and Vector(d).dot(normal) > 0.0)
+                outside[(m.name, i)] = inside < 4
+        bpy.ops.scene_forge.xeno_fit()
+        pair_k.matrix_world = Matrix.Translation((0.0, 0.02, -0.03)) @ pair_k.matrix_world
+        bpy.context.view_layer.update()
+        dg = bpy.context.evaluated_depsgraph_get()
+        worst_move, moving, pulled = 0.0, 0, 0
+        for m in xb.meshes_of(cover_k):
+            names_k = {g.index: g.name for g in m.vertex_groups}
+            now = [v.co.copy() for v in m.evaluated_get(dg).data.vertices]
+            for v in m.data.vertices:
+                bones = [(names_k[g.group], g.weight) for g in v.groups if names_k[g.group] not in (xb.RIM_GROUP, xb.FULL_GROUP)]
+                total = sum(w for _n, w in bones)
+                other = sum(w for n, w in bones if not n.endswith("_Anchor"))
+                d = (now[v.index] - shape0[m.name][v.index]).length
+                if total > 0 and other / total > 0.1 and outside[(m.name, v.index)]:
+                    moving += 1
+                    worst_move = max(worst_move, d)
+                elif d > 1e-5:
+                    pulled += 1
+        check(f"{key}: with the fit on and the cover moved, no point outside the body that the opening, lips, flaps or sac hold is pulled; the edge is",
+              moving > 0 and worst_move < 1e-6 and pulled > 50, (moving, worst_move, pulled))
+    scene.ssf_xeno_cover, scene.ssf_xeno_part = "B1", "P3"
+    bpy.ops.scene_forge.xeno_remove()
+    bpy.ops.scene_forge.xeno_add()
+    pair = xb.pair_of(arm)
+    have = xb.rigs_of(pair)
 
     res = bpy.ops.scene_forge.xeno_remove()
     check("Remove takes every piece off", res == {'FINISHED'} and not [o for o in bpy.data.objects if xb.is_xeno(o)])
