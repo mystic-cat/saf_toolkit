@@ -2,7 +2,7 @@
 
 Run from anywhere:  python tools/build_zip.py <output folder>
 Writes <output folder>/stellar_scene_forge.zip holding one folder, scene_forge/
-(the add-on's id in Blender): the .py files, README.md, LICENSE, templates/, libraries/.
+(the add-on's id in Blender): the .py files, README.md, LICENSE, templates/, libraries/, xenoparts/.
 """
 import os
 import sys
@@ -10,7 +10,7 @@ import zipfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ADDON_ID = "scene_forge"
-TREES = ("templates", "libraries")
+TREES = ("templates", "libraries", "xenoparts")
 FILES = ("README.md", "LICENSE", "NOTICE.md")      # NOTICE.md: packed when it is in the repo
 
 
