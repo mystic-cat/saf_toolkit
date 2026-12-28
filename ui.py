@@ -9,6 +9,7 @@ from . import sets_bl
 from . import sizesets_bl
 from . import starter_bl
 from . import props_bl
+from . import xenoparts_bl
 from . import utils
 
 
@@ -45,6 +46,8 @@ class SSF_PT_Panel(bpy.types.Panel):
         body = look.section(layout, "Bring In a Prop", 'OBJECT_DATA', fold="prop", closed=True)
         if body is not None:
             props_bl.draw_import(body, context)
+
+        xenoparts_bl.draw(layout, context)
 
         body = look.section(layout, "Animation", 'ACTION')
         sets_bl.draw_parts(body, context)

@@ -1,0 +1,295 @@
+{
+ "schema": 1,
+ "default_hue_deg": 19.0,
+ "pieces": [
+  {
+   "key": "B1",
+   "label": "Slit Sheath",
+   "kind": "cover",
+   "file": "B1.blend",
+   "source": "library/covers/B1_alpha/cover_final.blend",
+   "bones": [
+    "XP1_Anchor",
+    "XP1_Open",
+    "XP1_Lip_L",
+    "XP1_Lip_R",
+    "XP1_Sac_Sway",
+    "XP1_Sac_01"
+   ],
+   "meshes": [
+    "XP1_Cover"
+   ],
+   "points": 14076,
+   "rim_points": 5491,
+   "tinted": []
+  },
+  {
+   "key": "B1p",
+   "label": "Permanent Sheath",
+   "kind": "cover",
+   "file": "B1p.blend",
+   "source": "library/covers/B1p_alpha/cover_final.blend",
+   "bones": [
+    "XP1_Anchor",
+    "XP1_Open",
+    "XP1_Sac_Sway",
+    "XP1_Sac_01"
+   ],
+   "meshes": [
+    "XP1_Cover"
+   ],
+   "points": 14038,
+   "rim_points": 5912,
+   "tinted": []
+  },
+  {
+   "key": "B2",
+   "label": "Belly Mound",
+   "kind": "cover",
+   "file": "B2.blend",
+   "source": "library/covers/B2_alpha/cover_final.blend",
+   "bones": [
+    "XP1_Anchor",
+    "XP1_Open",
+    "XP1_Lip_L",
+    "XP1_Lip_R"
+   ],
+   "meshes": [
+    "XP1_Cover"
+   ],
+   "points": 5171,
+   "rim_points": 4385,
+   "tinted": []
+  },
+  {
+   "key": "B4",
+   "label": "Flap Dome",
+   "kind": "cover",
+   "file": "B4.blend",
+   "source": "library/covers/B4_alpha/cover_final.blend",
+   "bones": [
+    "XP1_Anchor",
+    "XP1_Flap_B",
+    "XP1_Flap_B2",
+    "XP1_Flap_L",
+    "XP1_Flap_L2",
+    "XP1_Flap_R",
+    "XP1_Flap_R2"
+   ],
+   "meshes": [
+    "XP1_Cover",
+    "XP1_Inner"
+   ],
+   "points": 16379,
+   "rim_points": 7517,
+   "tinted": [
+    "XP1_Flesh"
+   ]
+  },
+  {
+   "key": "B5",
+   "label": "Y Mound",
+   "kind": "cover",
+   "file": "B5.blend",
+   "source": "library/covers/B5_alpha/cover_final.blend",
+   "bones": [
+    "XP2_Anchor",
+    "XP2_Lip_F",
+    "XP2_Lip_R",
+    "XP2_Lip_L"
+   ],
+   "meshes": [
+    "XP2_Cover",
+    "XP2_Inner"
+   ],
+   "points": 17043,
+   "rim_points": 2552,
+   "tinted": [
+    "XP2_Flesh"
+   ]
+  },
+  {
+   "key": "P1",
+   "label": "Bulb",
+   "kind": "part",
+   "file": "P1.blend",
+   "source": "library/holes/part_P1_bulb_hole_v3.blend",
+   "bones": [
+    "XP1_Anchor",
+    "XP1_Sway",
+    "XP1_Chain_01",
+    "XP1_Chain_02",
+    "XP1_Chain_03",
+    "XP1_Chain_04",
+    "XP1_Chain_05",
+    "XP1_Bulb"
+   ],
+   "meshes": [
+    "XP1_Part"
+   ],
+   "points": 40397,
+   "rim_points": 0,
+   "tinted": [
+    "XP1_Part"
+   ]
+  },
+  {
+   "key": "P2a",
+   "label": "Ringed",
+   "kind": "part",
+   "file": "P2a.blend",
+   "source": "library/holes/part_P2a_ringed_hole_v3.blend",
+   "bones": [
+    "XP1_Anchor",
+    "XP1_Sway",
+    "XP1_Chain_01",
+    "XP1_Chain_02",
+    "XP1_Chain_03",
+    "XP1_Chain_04",
+    "XP1_Chain_05"
+   ],
+   "meshes": [
+    "XP1_Part"
+   ],
+   "points": 57442,
+   "rim_points": 0,
+   "tinted": [
+    "XP1_Part"
+   ]
+  },
+  {
+   "key": "P2b",
+   "label": "Ringed with Ridges",
+   "kind": "part",
+   "file": "P2b.blend",
+   "source": "library/holes/part_P2b_ringed_ridges_hole_v3.blend",
+   "bones": [
+    "XP1_Anchor",
+    "XP1_Sway",
+    "XP1_Chain_01",
+    "XP1_Chain_02",
+    "XP1_Chain_03",
+    "XP1_Chain_04",
+    "XP1_Chain_05"
+   ],
+   "meshes": [
+    "XP1_Part"
+   ],
+   "points": 57442,
+   "rim_points": 0,
+   "tinted": [
+    "XP1_Part"
+   ]
+  },
+  {
+   "key": "P3",
+   "label": "Tentacle",
+   "kind": "part",
+   "file": "P3.blend",
+   "source": "library/holes/part_P3_tentacle_hole_v3.blend",
+   "bones": [
+    "XP1_Anchor",
+    "XP1_Sway",
+    "XP1_Chain_01",
+    "XP1_Chain_02",
+    "XP1_Chain_03",
+    "XP1_Chain_04",
+    "XP1_Chain_05"
+   ],
+   "meshes": [
+    "XP1_Part"
+   ],
+   "points": 45938,
+   "rim_points": 0,
+   "tinted": [
+    "XP1_Part"
+   ]
+  },
+  {
+   "key": "P4",
+   "label": "Plated",
+   "kind": "part",
+   "file": "P4.blend",
+   "source": "library/holes/part_P4_plated_hole_v3.blend",
+   "bones": [
+    "XP1_Anchor",
+    "XP1_Sway",
+    "XP1_Chain_01",
+    "XP1_Chain_02",
+    "XP1_Chain_03",
+    "XP1_Chain_04",
+    "XP1_Chain_05"
+   ],
+   "meshes": [
+    "XP1_Part"
+   ],
+   "points": 49682,
+   "rim_points": 0,
+   "tinted": [
+    "XP1_Part"
+   ]
+  },
+  {
+   "key": "P5",
+   "label": "Forked",
+   "kind": "part",
+   "file": "P5.blend",
+   "source": "library/holes/part_P5_forked_hole_v3.blend",
+   "bones": [
+    "XP1_Anchor",
+    "XP1_Sway",
+    "XP1_Chain_01",
+    "XP1_Chain_02",
+    "XP1_Chain_03",
+    "XP1_Chain_04",
+    "XP1_Chain_05"
+   ],
+   "meshes": [
+    "XP1_Part"
+   ],
+   "points": 54594,
+   "rim_points": 0,
+   "tinted": [
+    "XP1_Part"
+   ]
+  }
+ ],
+ "tints": {
+  "default": {
+   "label": "Default",
+   "hue_deg": 19.0,
+   "chroma": 1.0,
+   "light": 1.0
+  },
+  "rose": {
+   "label": "Rose",
+   "hue_deg": 355,
+   "chroma": 1.0,
+   "light": 1.0
+  },
+  "blue": {
+   "label": "Blue",
+   "hue_deg": 257,
+   "chroma": 1.0,
+   "light": 1.0
+  },
+  "green": {
+   "label": "Green",
+   "hue_deg": 149,
+   "chroma": 1.0,
+   "light": 1.0
+  },
+  "orange": {
+   "label": "Orange",
+   "hue_deg": 62,
+   "chroma": 1.15,
+   "light": 1.0
+  },
+  "light_brown": {
+   "label": "Light Brown",
+   "hue_deg": 64,
+   "chroma": 0.55,
+   "light": 0.95
+  }
+ }
+}

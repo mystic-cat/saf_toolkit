@@ -19,6 +19,7 @@ from . import scene_bl
 from . import rigswitch
 from . import utils
 from . import vco_import
+from . import xenoparts_bl
 
 TMP_PREFIX = clipfix.TMP_PREFIXES[0]
 
@@ -1019,8 +1020,8 @@ def export_actor_gltf(context, top_root, export_path):
             return f"{obj.name} is hidden; unhide it first (the eye in the Outliner, or Alt H in the 3D view)"
     utils.prepare_and_select_hierarchy(top_root)
     for obj in top_root.children_recursive:
-        if markers.is_marker(obj) or props_bl.prop_root(obj) is not None:
-            obj.select_set(False)   # posing and Partner targets, props: never in a clip
+        if markers.is_marker(obj) or props_bl.prop_root(obj) is not None or xenoparts_bl.is_xeno(obj):
+            obj.select_set(False)   # posing and Partner targets, props, xeno parts (2.5.87): never in a clip
     armature = utils.find_armature_in_hierarchy(top_root)
 
     hierarchy_objs = set()

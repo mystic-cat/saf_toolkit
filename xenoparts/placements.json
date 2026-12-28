@@ -1,0 +1,90 @@
+{
+ "schema": 1,
+ "placements": {
+  "Sirens|NONE|NONE": {
+   "species": "Sirens",
+   "cover": "NONE",
+   "part": "NONE",
+   "bone": "C_hips",
+   "pair": [
+    -1e-06,
+    -0.998335,
+    0.05768,
+    0.224429,
+    0.0,
+    0.05768,
+    0.998335,
+    0.366084,
+    -1.0,
+    1e-06,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "cover_local": [
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "part_local": [
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "fit_edge": false,
+   "fit_file": "",
+   "tint": "default",
+   "readable": {
+    "pair_in_hip_bone": {
+     "position_m": [
+      0.22443,
+      0.36608,
+      0.0
+     ],
+     "rotation_deg_xyz": [
+      -86.693,
+      90.0,
+      0.0
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    "note": "the placement that passed in game on the Siren (kit xenotest24), from the working library's body reference"
+   },
+   "sources": {},
+   "saved": "2026-12-28 11:20:30"
+  }
+ }
+}

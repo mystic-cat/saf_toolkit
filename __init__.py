@@ -1,7 +1,7 @@
 bl_info = {
     "name": "Stellar Scene Forge",
     "author": "Mystic_Cat",
-    "version": (2, 5, 86),
+    "version": (2, 5, 87),
     "blender": (3, 6, 0),
     "location": "View3D > Sidebar > SF Model, SF Cues, SF Scene, SF Export",
     "description": "Author Starfield animations for OSF Animation: race rigs and VCO bodies, OSF-ready glTF clips.",
@@ -17,7 +17,7 @@ from bpy.app.handlers import persistent
 # Load (or, after a reinstall in the same Blender session, reload) every part in
 # dependency order. Without the reload Blender keeps the previous version's parts in
 # memory and a reinstall fails until Blender is restarted.
-_PARTS = ("places", "look", "folders", "clipfix", "contact", "markers", "rigswitch", "ba2", "rigbuild", "gamepose", "packclip", "takeloop", "vco", "utils", "cues", "clipsets", "vocab", "cues_bl", "scenepack", "clipcat", "scene_bl", "packbrowse", "browse_bl", "vco_import", "starter", "starter_bl", "ikrig", "bodyrig", "ik_bl", "sets_bl", "sizesets_bl", "playset", "gamepose_bl", "packimport_bl", "poselib", "poselib_bl", "sequence_bl", "track_bl", "props_bl", "copyanim_bl", "operators", "ui")
+_PARTS = ("places", "look", "folders", "clipfix", "contact", "markers", "rigswitch", "ba2", "rigbuild", "gamepose", "packclip", "takeloop", "vco", "utils", "cues", "clipsets", "vocab", "cues_bl", "scenepack", "clipcat", "scene_bl", "packbrowse", "browse_bl", "vco_import", "starter", "starter_bl", "ikrig", "bodyrig", "ik_bl", "sets_bl", "sizesets_bl", "playset", "gamepose_bl", "packimport_bl", "poselib", "poselib_bl", "sequence_bl", "track_bl", "props_bl", "copyanim_bl", "xenoparts", "xenoparts_bl", "operators", "ui")
 for _part in _PARTS:
     _full = f"{__name__}.{_part}"
     if _full in sys.modules:
@@ -61,6 +61,8 @@ from . import packimport_bl  # noqa: E402
 from . import track_bl  # noqa: E402
 from . import props_bl  # noqa: E402
 from . import copyanim_bl  # noqa: E402
+from . import xenoparts  # noqa: E402,F401
+from . import xenoparts_bl  # noqa: E402
 from . import operators  # noqa: E402
 from . import ui  # noqa: E402
 
@@ -148,7 +150,7 @@ classes = (
     operators.SSF_OT_PickPath,
     operators.SSF_OT_ExportClip,
     operators.SSF_OT_OpenExportFolder,
-) + look.classes + markers.classes + track_bl.classes + props_bl.classes + copyanim_bl.classes + ik_bl.classes + poselib_bl.classes + sequence_bl.classes + sets_bl.classes + sizesets_bl.classes + playset.classes + cues_bl.classes + scene_bl.classes + browse_bl.classes + packimport_bl.classes + starter_bl.classes
+) + look.classes + markers.classes + track_bl.classes + props_bl.classes + copyanim_bl.classes + ik_bl.classes + poselib_bl.classes + sequence_bl.classes + sets_bl.classes + sizesets_bl.classes + playset.classes + cues_bl.classes + scene_bl.classes + browse_bl.classes + packimport_bl.classes + starter_bl.classes + xenoparts_bl.classes
 # The 3D view sidebar's tabs, in this order (Blender lists tabs in the order their first panel
 # is registered): SF Model, SF Cues, SF Scene, SF Export. The Scene Builder, Poses and Attach are
 # Properties editor pages (Scene tab), each opened in its own window (look.py).
@@ -384,6 +386,7 @@ def register():
     track_bl.register_props()
     track_bl.register_handlers()
     props_bl.register_props()
+    xenoparts_bl.register_props()
     bpy.types.VIEW3D_HT_tool_header.prepend(ui.draw_top_bar)
     if _on_load not in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.append(_on_load)
@@ -419,6 +422,7 @@ def unregister():
     track_bl.unregister_handlers()
     track_bl.unregister_props()
     props_bl.unregister_props()
+    xenoparts_bl.unregister_props()
     del bpy.types.Scene.ssf_custom_export_path
     del bpy.types.Action.ssf_contact_hold
     del bpy.types.Action.ssf_contact_frame

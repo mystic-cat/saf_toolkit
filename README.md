@@ -757,8 +757,35 @@ What changed with it:
 
 Tested without the game: `tests/blender_ownmodel.py` (17 checks). Not tested: a `.glb`, and a model with pictures next to it.
 
+### Xeno Parts: put a cover and a part on a creature (2.5.87)
+
+On **SF Model**, the **Xeno Parts** section (folded shut until you open it) puts a cover and a part from the add-on's own library on the creature you are working on.
+
+1. Pick the creature as the model to work on.
+2. Choose a **Cover** (Slit Sheath, Permanent Sheath, Belly Mound, Flap Dome, Y Mound), a **Part** (Bulb, Ringed, Ringed with Ridges, Tentacle, Plated, Forked) and a **Colour**. Either can be None.
+3. Click **Add to Model**. The pieces ride the creature's hip bone and follow it when you pose or size the creature. Each piece has its own bones.
+4. **Stowed / Out** shows the part hidden inside with the cover shut, or out with the cover open. It poses the pieces; it keys nothing.
+5. Under **Move, Turn, Size**, click **Both**, **Cover** or **Part** to pick what to move, then use G, R and S as on any object.
+6. **Fit Edge to Body** pulls the cover's edge onto the creature's skin, so a cover shaped for one body sits flush on another. It follows the cover as you move it. Click it again to stop.
+7. **Save Placement** keeps where the pieces sit for this species and this cover and part. The next time you add them to that species they go there. A combination you have not saved starts from the closest one you saved for that species.
+
+Changing a chooser and clicking **Swap to These** changes the piece and keeps your placement. **Remove from Model** takes the pieces off; saved placements stay.
+
+Where things are kept:
+
+- The library is in the add-on, `xenoparts/`: one `.blend` per piece with small preview pictures inside, and `library.json` naming them. The Siren's placement that passed in game comes with it (`xenoparts/placements.json`), so a Siren gets its pieces in the proven place.
+- Your placements are in `%LOCALAPPDATA%\StellarSceneForge\xeno_placements.json`, outside the add-on, so an update keeps them. Each record holds the species, the cover, the part, the hip bone, the pair's place on that bone, each piece's place in the pair, the colour, and the same numbers as position, rotation and size to read. With the fit on, the cover's fitted shape is saved beside it in `xeno_fits/`.
+- A species nobody has placed gets the pieces on its underside, straight below the hips. Move them from there.
+
+What it does not do yet: the clip export leaves these pieces out, so a clip made here moves the creature only. The colour is a preview: it turns the part and a cover's inner flesh, not a sheath's soft skin, which is baked into its hide picture. The hide shown is the Alpha Siren's on every species. The kit tools do not read the placements file yet.
+
+Rebuilding the library from the working files: `tools/xenolib_build.py` and `tools/xeno_siren_place.py` (see each file's header).
+
+Tested without the game: `tests/blender_xenoparts.py` (29 checks), `tests/test_xenoparts.py` (10 tests). Not tested: in a Blender window by hand, and any of it in game.
+
 ## Folder structure
 
+* `xenoparts/`: the xeno parts library (see "Xeno Parts" above).
 * `templates/`: base `.gltf` models, organised `Race/Variant/model.gltf` (e.g. `templates/LarvaA/Grub.gltf`). No human body is in it; see "Your own models" above.
 * `reference/skeleton-dictionaries/`: the old SAF bone dictionaries, kept for reference only; not shipped in the add-on.
 * `tests/`: `python -m unittest discover -s tests` (no Blender needed) and `tests/blender_*.py` (headless Blender 3.6, see each file's header).
