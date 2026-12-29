@@ -149,6 +149,22 @@ def main():
           "ssf_xeno_state" in got["props"] and ops.count("scene_forge.xeno_select") == 3 and "scene_forge.xeno_add" not in ops
           and all(n in ops for n in ("scene_forge.xeno_fit", "scene_forge.xeno_save", "scene_forge.xeno_remove"))
           and ("scene_forge.xeno_save", "Save Cover and Part for Sirens") in got["ops"], got["ops"])
+    # the size sliders (2.5.93, his word): one number each for both, the cover alone, the part alone
+    pair_s, rigs_s = xb.pair_of(arm), xb.rigs_of(xb.pair_of(arm))
+    before_s = {k: tuple(o.scale) for k, o in (("pair", pair_s), ("cover", rigs_s["cover"]), ("part", rigs_s["part"]))}
+    start_s = scene.ssf_xeno_size
+    scene.ssf_xeno_size = start_s * 1.5
+    scene.ssf_xeno_part_size = 0.8
+    scene.ssf_xeno_cover_size = 1.2
+    check("the size sliders set both, the cover alone and the part alone",
+          abs(xb.size_of(pair_s) - start_s * 1.5) < 1e-5 and abs(xb.size_of(rigs_s["part"]) - 0.8) < 1e-5
+          and abs(xb.size_of(rigs_s["cover"]) - 1.2) < 1e-5 and abs(scene.ssf_xeno_part_size - 0.8) < 1e-5,
+          (round(xb.size_of(pair_s), 4), round(xb.size_of(rigs_s["cover"]), 4), round(xb.size_of(rigs_s["part"]), 4)))
+    rigs_s["part"].scale = (1.0, 2.0, 1.0)
+    scene.ssf_xeno_part_size = 2.0
+    check("a size slider keeps a stretch made by hand", abs(rigs_s["part"].scale[1] / rigs_s["part"].scale[0] - 2.0) < 1e-5, tuple(rigs_s["part"].scale))
+    pair_s.scale, rigs_s["cover"].scale, rigs_s["part"].scale = before_s["pair"], before_s["cover"], before_s["part"]
+    check("the panel shows the three size sliders", all(n in got["props"] for n in xb.SIZE_PROPS.values()), got["props"])
     scene.ssf_xeno_part = "P3"
     check("changing a chooser offers Swap to These", ("scene_forge.xeno_add", "Swap to These") in drawn(xb, scene)["ops"])
     scene.ssf_xeno_part = "P1"

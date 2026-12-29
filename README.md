@@ -775,13 +775,14 @@ Where things are kept:
 
 - The library is in the add-on, `xenoparts/`: one `.blend` per piece with small preview pictures inside, and `library.json` naming them. The Siren's placement that passed in game comes with it (`xenoparts/placements.json`), so a Siren gets its pieces in the proven place.
 - Your placements are in `%LOCALAPPDATA%\StellarSceneForge\xeno_placements.json`, outside the add-on, so an update keeps them. Each record holds the species, the cover, the part, the hip bone, the pair's place on that bone, each piece's place in the pair, the colour, and the same numbers as position, rotation and size to read. With the fit on, the cover's fitted shape is saved beside it in `xeno_fits/`.
+- Size has sliders under Move, Turn, Size: **Size, Both** sizes the cover and part together, **Cover Only** and **Part Only** size one on top of that (the Y Mound has one **Size** slider). Drag, or double click to type a number. They are saved with the placement, and S in the view still works.
 - Every species comes with two starting spots nobody has looked at: the cover and part under the hips, and the Y mound on the rear, set against it as on the Siren (where the Y mound was shaped). Move them from there and save. A cover's inner layer (the flesh in the Flap Dome and Y Mound) moves with its outer layer when the fit is on.
 
 What it does not do yet: the clip export leaves these pieces out, so a clip made here moves the creature only. The colour is a preview: it turns the part and a cover's inner flesh, not a sheath's soft skin, which is baked into its hide picture. The hide shown is the Alpha Siren's on every species. The kit tools do not read the placements file yet.
 
 Rebuilding the library from the working files: `tools/xenolib_build.py` and `tools/xeno_siren_place.py` (see each file's header).
 
-Tested without the game: `tests/blender_xenoparts.py` (64 checks), `tests/test_xenoparts.py` (11 tests). Not tested: in a Blender window by hand, and any of it in game.
+Tested without the game: `tests/blender_xenoparts.py` (67 checks), `tests/test_xenoparts.py` (11 tests). Not tested: in a Blender window by hand, and any of it in game.
 
 ## Folder structure
 

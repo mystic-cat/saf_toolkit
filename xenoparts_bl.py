@@ -722,6 +722,45 @@ def _tint_changed(self, context):
         pair[TINT_KEY] = self.ssf_xeno_tint
 
 
+def _sized(which):
+    """What a size slider works on: the pair (both pieces together), or one piece's rig."""
+    _top, arm = target(bpy.context)
+    pair = pair_of(arm) if arm is not None else None
+    if pair is None:
+        return None
+    return pair if which == "pair" else rigs_of(pair).get(which)
+
+
+def size_of(obj):
+    return sum(abs(v) for v in obj.scale) / 3.0
+
+
+def set_size(obj, value):
+    """One number for all three directions, keeping any stretch he gave it by hand (S then X, Y or Z)."""
+    now = size_of(obj)
+    if now < 1e-9:
+        obj.scale = (value, value, value)
+    else:
+        obj.scale = tuple(v * value / now for v in obj.scale)
+
+
+def _size_prop(which, name, description):
+    def get(_self):
+        obj = _sized(which)
+        return size_of(obj) if obj is not None else 1.0
+
+    def put(_self, value):
+        obj = _sized(which)
+        if obj is not None:
+            set_size(obj, value)
+
+    return bpy.props.FloatProperty(name=name, description=description, get=get, set=put, min=0.01, soft_min=0.2,
+                                   soft_max=3.0, step=1, precision=3, options={'SKIP_SAVE'})
+
+
+SIZE_PROPS = {"pair": "ssf_xeno_size", "cover": "ssf_xeno_cover_size", "part": "ssf_xeno_part_size"}
+
+
 def register_props():
     S = bpy.types.Scene
     S.ssf_xeno_group = bpy.props.EnumProperty(
@@ -735,11 +774,19 @@ def register_props():
         name="Shown", items=[("stowed", "Stowed", "The part hidden inside, the cover shut"),
                              ("out", "Out", "The part out, the cover open")],
         default="out", update=_state_changed)
+    _register_sizes()
+
+
+def _register_sizes():
+    S = bpy.types.Scene
+    S.ssf_xeno_size = _size_prop("pair", "Size", "The size of everything placed here, cover and part together. Saved with the placement")
+    S.ssf_xeno_cover_size = _size_prop("cover", "Cover Size", "The cover's own size, on top of Size. Saved with the placement")
+    S.ssf_xeno_part_size = _size_prop("part", "Part Size", "The part's own size, on top of Size. Saved with the placement")
 
 
 def unregister_props():
     S = bpy.types.Scene
-    for name in ("ssf_xeno_group", "ssf_xeno_cover", "ssf_xeno_part", "ssf_xeno_tint", "ssf_xeno_state"):
+    for name in ("ssf_xeno_group", "ssf_xeno_cover", "ssf_xeno_part", "ssf_xeno_tint", "ssf_xeno_state", *SIZE_PROPS.values()):
         if hasattr(S, name):
             delattr(S, name)
 
@@ -793,6 +840,13 @@ def draw(layout, context):
     if "part" in have:
         row.operator("scene_forge.xeno_select", text="Part").which = "part"
     look.tip(sub, context, "Pick what to move, then G to move, R to turn, S to size.")
+    sizes = look.fields(sub)
+    if "part" in have:
+        sizes.prop(scene, SIZE_PROPS["pair"], text="Size, Both", slider=True)
+        sizes.prop(scene, SIZE_PROPS["cover"], text="Cover Only", slider=True)
+        sizes.prop(scene, SIZE_PROPS["part"], text="Part Only", slider=True)
+    else:
+        sizes.prop(scene, SIZE_PROPS["pair"], text="Size", slider=True)
     if "cover" in have:
         on = fit_is_on(have["cover"])
         row = look.buttons(body)
