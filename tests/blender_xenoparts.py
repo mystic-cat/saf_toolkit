@@ -139,8 +139,8 @@ def main():
     scene.ssf_xeno_state = "out"
     addon.look.is_open = lambda *_a, **_k: True      # the section unfolded
     got = drawn(xb, scene)
-    check("before anything is added the section shows the three choosers and Add to Model",
-          got["props"] == ["ssf_xeno_cover", "ssf_xeno_part", "ssf_xeno_tint"]
+    check("before anything is added the section shows the group switch, the three choosers and Add to Model",
+          got["props"] == ["ssf_xeno_group", "ssf_xeno_cover", "ssf_xeno_part", "ssf_xeno_tint"]
           and [o for o in got["ops"] if o[0] == "scene_forge.xeno_add"] == [("scene_forge.xeno_add", "Add to Model")], got)
     res = bpy.ops.scene_forge.xeno_add()
     got = drawn(xb, scene)
@@ -148,7 +148,7 @@ def main():
     check("with the pieces on, it shows Stowed and Out, the three move buttons, the fit, Save and Remove, and no Add",
           "ssf_xeno_state" in got["props"] and ops.count("scene_forge.xeno_select") == 3 and "scene_forge.xeno_add" not in ops
           and all(n in ops for n in ("scene_forge.xeno_fit", "scene_forge.xeno_save", "scene_forge.xeno_remove"))
-          and ("scene_forge.xeno_save", "Save Placement for Sirens") in got["ops"], got["ops"])
+          and ("scene_forge.xeno_save", "Save Cover and Part for Sirens") in got["ops"], got["ops"])
     scene.ssf_xeno_part = "P3"
     check("changing a chooser offers Swap to These", ("scene_forge.xeno_add", "Swap to These") in drawn(xb, scene)["ops"])
     scene.ssf_xeno_part = "P1"
@@ -161,7 +161,7 @@ def main():
     check("each piece has its own bones and meshes bound to them",
           "XP1_Chain_05" in have["part"].data.bones and "XP1_Open" in have["cover"].data.bones
           and all(any(m.type == 'ARMATURE' and m.object == r for m in o.modifiers) for r in have.values() for o in xb.meshes_of(r)))
-    shipped = json.load(open(xp.shipped_path(), encoding="utf-8"))["placements"]["Sirens|NONE|NONE"]
+    shipped = json.load(open(xp.shipped_path(), encoding="utf-8"))["placements"]["Sirens|housing"]
     proven = xb.bone_world(arm, "C_hips") @ xb._matrix(shipped["pair"])
     gap = max(abs(a - b) for ra, rb in zip(pair.matrix_world, proven) for a, b in zip(ra, rb))
     check("the Siren gets the placement that passed in game, from the add-on's starting set", gap < 1e-5, gap)
@@ -194,8 +194,9 @@ def main():
     res = bpy.ops.scene_forge.xeno_save()
     path = xp.placements_path()
     saved = json.load(open(path, encoding="utf-8"))["placements"] if os.path.isfile(path) else {}
-    check("Save Placement writes one record for Sirens, B1, P1", res == {'FINISHED'} and list(saved) == ["Sirens|B1|P1"], list(saved))
-    rec = saved.get("Sirens|B1|P1", {})
+    rec = saved.get("Sirens|housing", {})
+    check("Save Placement writes the Siren's cover and part: B1 with P1", res == {'FINISHED'} and list(saved) == ["Sirens|housing"]
+          and (rec.get("cover"), rec.get("part"), rec.get("group")) == ("B1", "P1", "housing"), list(saved))
     check("the record names the bone, the library sources and readable numbers",
           rec.get("bone") == "C_hips" and rec.get("sources", {}).get("part", "").endswith("part_P1_bulb_hole_v3.blend")
           and abs(rec["readable"]["pair_in_hip_bone"]["scale"][0] - 1.2) < 1e-3, rec.get("readable"))
@@ -233,9 +234,27 @@ def main():
     # every cover, on the body it was shaped on and then lifted and slid: his 12-28 faults
     for key in ("B1", "B1p", "B2", "B4", "B5"):
         bpy.ops.scene_forge.xeno_remove()
-        scene.ssf_xeno_cover, scene.ssf_xeno_part = key, "P1"
+        scene.ssf_xeno_group = "opening" if key == "B5" else "housing"
+        if key != "B5":
+            scene.ssf_xeno_cover, scene.ssf_xeno_part = key, "P1"
         bpy.ops.scene_forge.xeno_add()
         pair_k = xb.pair_of(arm)
+        if key in ("B1", "B2", "B4"):      # out: under a mound the part leaves the opening and bends to the front
+            scene.ssf_xeno_state = "out"
+            bpy.context.view_layer.update()
+            part_k = xb.rigs_of(pair_k)["part"]
+            run = (part_k.matrix_world @ part_k.pose.bones["XP1_Chain_02"].head) - (part_k.matrix_world @ part_k.pose.bones["XP1_Chain_01"].head)
+            out_of_body = run.normalized().dot((pair_k.matrix_world.to_3x3() @ Vector((0.0, 0.0, 1.0))).normalized())
+            if key == "B1":
+                check("B1 out: the part runs along the belly out of the sheath", out_of_body < 0.5, round(out_of_body, 3))
+            else:
+                check(f"{key} out: the part comes down out of the opening before it bends forward", out_of_body > 0.7, round(out_of_body, 3))
+                cov_k = xb.rigs_of(pair_k)["cover"]
+                opened = {pb.name: pb.matrix_basis.copy() for pb in cov_k.pose.bones}
+                scene.ssf_xeno_state = "stowed"
+                moved = [pb.name for pb in cov_k.pose.bones if max(abs(a - b) for ra, rb in zip(pb.matrix_basis, opened[pb.name]) for a, b in zip(ra, rb)) > 0.02]
+                check(f"{key}: the cover is posed open on Out and shut on Stowed", len(moved) >= 1, moved)
+            scene.ssf_xeno_state = "stowed"
         pair_k.matrix_world = proven
         cover_k = xb.rigs_of(pair_k)["cover"]
         cover_k.matrix_basis = Matrix.Identity(4)
@@ -284,6 +303,7 @@ def main():
             fits = os.listdir(os.path.join(WORK, "cfg", "xeno_fits")) if os.path.isdir(os.path.join(WORK, "cfg", "xeno_fits")) else []
             check("saving with the fit on keeps the fitted shape too", res == {'FINISHED'} and fits == ["Sirens__B1.json"], fits)
     scene.ssf_xeno_state = "out"
+    scene.ssf_xeno_group = "housing"
     xp.save_placement(rec)      # the save inside the loop was a lifted one: put the first one back
     scene.ssf_xeno_cover, scene.ssf_xeno_part = "B1", "P3"
     bpy.ops.scene_forge.xeno_remove()
@@ -303,34 +323,47 @@ def main():
           and abs(pair.matrix_world.to_scale()[0] - placed.to_scale()[0]) < 1e-4
           and (have["part"].matrix_basis.translation - part_local.translation).length < 1e-5,
           tuple(round(v, 4) for v in pair.matrix_world.translation))
-    scene.ssf_xeno_cover, scene.ssf_xeno_part = "B1p", "P2a"
+    scene.ssf_xeno_cover, scene.ssf_xeno_part = "B2", "P2a"
     bpy.ops.scene_forge.xeno_remove()
     bpy.ops.scene_forge.xeno_add()
     pair = xb.pair_of(arm)
-    check("the other sheath starts from the sheath's saved place", (pair.matrix_world.translation - placed.translation).length < 1e-4)
-    scene.ssf_xeno_cover = "B5"
+    check("another cover and part start from the species' cover and part place", (pair.matrix_world.translation - placed.translation).length < 1e-4)
+    got = drawn(xb, scene)
+    check("the Y mound is not among the covers, and the saved choice can be loaded back",
+          "B5" not in [i[0] for i in xb._items["cover"]] and ("scene_forge.xeno_add", "Load Saved: Slit Sheath + Bulb") in got["ops"], got["ops"])
+    scene.ssf_xeno_group = "opening"
+    got = drawn(xb, scene)
+    check("the Y mound's side shows no cover or part chooser and an Add Y Mound button",
+          got["props"] == ["ssf_xeno_group", "ssf_xeno_tint"] and ("scene_forge.xeno_add", "Add Y Mound") in got["ops"], got)
     bpy.ops.scene_forge.xeno_add()
-    check("a mound does not take the sheath's place: with none saved it stays where it is on a swap",
-          (pair.matrix_world.translation - placed.translation).length < 1e-4 and xb.rigs_of(pair)["cover"].get(xb.PIECE_KEY) == "B5")
-    bpy.ops.scene_forge.xeno_remove()
-    bpy.ops.scene_forge.xeno_add()
-    pair = xb.pair_of(arm)
-    check("added fresh, a mound with none saved starts from the species' general place, not the sheath's",
-          (pair.matrix_world.translation - proven.translation).length < 1e-4, tuple(round(v, 4) for v in pair.matrix_world.translation))
+    have = xb.rigs_of(pair)
+    check("adding the Y mound takes the cover and part off: one at a time, and never a part with it",
+          list(have) == ["cover"] and have["cover"].get(xb.PIECE_KEY) == "B5" and len([o for o in bpy.data.objects if o.get(xb.KEY) in xb.KINDS]) == 1)
+    check("with none saved the Y mound starts at the species' starting spot", (pair.matrix_world.translation - proven.translation).length < 1e-4,
+          tuple(round(v, 4) for v in pair.matrix_world.translation))
     pair.matrix_world = Matrix.Translation((0.0, -0.06, 0.01)) @ pair.matrix_world
     bpy.context.view_layer.update()
     mound = pair.matrix_world.copy()
     bpy.ops.scene_forge.xeno_save()
-    scene.ssf_xeno_cover = "B1"
-    bpy.ops.scene_forge.xeno_add()
-    check("swapping to a sheath goes to the sheath's saved place", (pair.matrix_world.translation - placed.translation).length < 1e-4)
-    scene.ssf_xeno_cover = "B4"
-    bpy.ops.scene_forge.xeno_add()
-    check("swapping to another mound goes to the mound's saved place", (pair.matrix_world.translation - mound.translation).length < 1e-4
-          and len(xb.rigs_of(pair)) == 2)
     saved = json.load(open(os.environ["SSF_XENO_PLACEMENTS"], encoding="utf-8"))["placements"]
-    check("the species now has two placements kept, one per kind of cover", sorted(saved) == ["Sirens|B1|P1", "Sirens|B5|P2a"], sorted(saved))
-    picture("siren_B4_P2a_mound_place", pair)
+    check("the species now keeps two placements: its cover and part, and its Y mound",
+          sorted(saved) == ["Sirens|housing", "Sirens|opening"] and (saved["Sirens|opening"]["cover"], saved["Sirens|opening"]["part"]) == ("B5", "NONE")
+          and (saved["Sirens|housing"]["cover"], saved["Sirens|housing"]["part"]) == ("B1", "P1"), sorted(saved))
+    scene.ssf_xeno_group = "housing"
+    res = bpy.ops.scene_forge.xeno_add(saved=True)
+    have = xb.rigs_of(pair)
+    check("Load Saved brings back the species' cover and part where they were saved",
+          res == {'FINISHED'} and (scene.ssf_xeno_cover, scene.ssf_xeno_part) == ("B1", "P1")
+          and have["cover"].get(xb.PIECE_KEY) == "B1" and have["part"].get(xb.PIECE_KEY) == "P1"
+          and (pair.matrix_world.translation - placed.translation).length < 1e-4
+          and (have["part"].matrix_basis.translation - part_local.translation).length < 1e-5)
+    scene.ssf_xeno_group = "opening"
+    bpy.ops.scene_forge.xeno_add()
+    check("and the Y mound comes back where it was saved", (pair.matrix_world.translation - mound.translation).length < 1e-4
+          and list(xb.rigs_of(pair)) == ["cover"])
+    picture("siren_Y_mound_place", pair)
+    scene.ssf_xeno_group = "housing"
+    bpy.ops.scene_forge.xeno_add()
 
     # the clip export leaves the parts out
     arm.animation_data_create()

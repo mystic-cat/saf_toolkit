@@ -78,58 +78,62 @@ def _read(path):
     return got if isinstance(got, dict) else {}
 
 
-def load_placements(path=None, shipped=None):
-    """Every placement: the add-on's starting set, then his own over it."""
+GROUPS = ("housing", "opening")      # a cover that houses a part, with its part; and an opening with no part (the Y mound)
+
+
+def group_of(lib, cover):
+    """Which of a species' two placements a cover belongs to. His ruling 12-28: "All of the covers EXCEPT for
+    the 'Y' mound house a part. Every species will get one cover/part combination placement AND one 'Y' cover
+    placement." No cover (a part alone) counts as housing."""
+    if not cover or cover == NONE:
+        return "housing"
+    return (piece(lib, cover) or {}).get("group") or "housing"
+
+
+def key_of(species, group):
+    return "|".join((species or "?", group))
+
+
+def _rank(r):
+    return (not r.get("proposed"), r.get("cover", NONE) != NONE, r.get("saved", ""))
+
+
+def _grouped(raw, lib):
+    """Placements keyed species|group. Older files keyed species|cover|part: each record goes to its cover's
+    group, his newest save winning; the species' general starting record serves as the housing one."""
     out = {}
-    try:
-        out.update(_read(shipped or shipped_path()))
-    except XenoError:
-        pass
-    out.update(_read(path or placements_path()))
+    for r in raw.values():
+        if not isinstance(r, dict) or not r.get("species"):
+            continue
+        group = r.get("group") or group_of(lib, r.get("cover"))
+        new = key_of(r["species"], group)
+        if new not in out or _rank(r) >= _rank(out[new]):
+            out[new] = dict(r, group=group)
     return out
 
 
-def key_of(species, cover, part):
-    return "|".join((species or "?", cover or NONE, part or NONE))
+def load_placements(path=None, shipped=None, lib=None):
+    """Every placement, keyed species|group: the add-on's starting set, then his own over it."""
+    lib = lib or load_library()
+    out = {}
+    try:
+        out.update(_grouped(_read(shipped or shipped_path()), lib))
+    except XenoError:
+        pass
+    out.update(_grouped(_read(path or placements_path()), lib))
+    return out
 
 
-def family_of(lib, cover):
-    """A cover's kind: "sheath" (it holds the part along the belly) or "mound" (an opening the part comes
-    out of). Covers of one kind share a placement on a species; the two kinds never borrow each other's."""
-    return (piece(lib, cover) or {}).get("family", "") if cover and cover != NONE else ""
+def find(placements, species, group):
+    """(record, how) for one of a species' two placements: "saved" (his), "proposed" (a starting spot worked out
+    for him to adjust), or (None, '')."""
+    r = placements.get(key_of(species, group))
+    if not r:
+        return None, ""
+    return r, ("proposed" if r.get("proposed") else "saved")
 
 
-def find(placements, species, cover, part, lib=None):
-    """(record, how exact) for a species: this cover and part; else this cover; else a cover of the same
-    kind (2.5.89: a sheath and a mound sit and turn differently, so each kind has its own); else this
-    part with no cover; else the species' general starting place; else whatever it has, as a start only.
-    (None, '') when the species has none."""
-    exact = placements.get(key_of(species, cover, part))
-    if exact:
-        return exact, "exact"
-    mine = [r for r in placements.values() if isinstance(r, dict) and r.get("species") == species]
-    mine.sort(key=lambda r: (not r.get("proposed"), r.get("saved", "")), reverse=True)
-    has_cover = bool(cover) and cover != NONE
-    if has_cover:
-        for r in mine:
-            if r.get("cover") == cover:
-                return r, "cover"
-        kind = family_of(lib, cover) if lib else ""
-        if kind:
-            for r in mine:
-                if family_of(lib, r.get("cover")) == kind:
-                    return r, "kind"
-    elif part and part != NONE:
-        for r in mine:
-            if r.get("part") == part and r.get("cover", NONE) == NONE:
-                return r, "part"
-    for r in mine:
-        if r.get("cover", NONE) == NONE:
-            return r, "species"
-    return (mine[0], "other") if mine else (None, "")
-
-
-def record(species, cover, part, bone, pair, cover_local, part_local, *, fit=False, tint="default",
+def record(species, cover, part, bone, pair, cover_local, part_local, *, group="housing", fit=False, tint="default",
            readable=None, sources=None, fit_file="", now=None):
     """One placement. pair: the pair's place in the hip bone's frame; the other two: each piece's
     place in the pair's frame. All 16 numbers, row by row."""
@@ -137,7 +141,7 @@ def record(species, cover, part, bone, pair, cover_local, part_local, *, fit=Fal
         if len(m) != 16:
             raise XenoError(f"the {name} placement is not 16 numbers")
     return {
-        "species": species, "cover": cover or NONE, "part": part or NONE, "bone": bone,
+        "species": species, "group": group, "cover": cover or NONE, "part": part or NONE, "bone": bone,
         "pair": [round(float(v), 6) for v in pair],
         "cover_local": [round(float(v), 6) for v in cover_local],
         "part_local": [round(float(v), 6) for v in part_local],
@@ -147,13 +151,20 @@ def record(species, cover, part, bone, pair, cover_local, part_local, *, fit=Fal
     }
 
 
-def save_placement(rec, path=None):
-    """Write one placement into his file, keeping the others. The file is written whole."""
+def save_placement(rec, path=None, lib=None):
+    """Write one placement into his file: the species' one for that group, replacing the last. It names the cover
+    and part chosen, so it is also the species' choice. The file is written whole."""
     path = path or placements_path()
-    current = _read(path)
-    current[key_of(rec["species"], rec["cover"], rec["part"])] = rec
+    raw = _read(path)
+    current = _grouped(raw, lib or load_library())
+    if len(current) < len(raw):      # an older file kept one per cover and part: keep it whole beside the new one
+        import shutil
+        keep = os.path.splitext(path)[0] + "_before_two_groups.json"
+        if not os.path.exists(keep):
+            shutil.copyfile(path, keep)
+    current[key_of(rec["species"], rec["group"])] = rec
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    text = json.dumps({"schema": 1, "placements": current}, indent=1, ensure_ascii=False) + "\n"
+    text = json.dumps({"schema": 2, "placements": current}, indent=1, ensure_ascii=False) + "\n"
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(text)

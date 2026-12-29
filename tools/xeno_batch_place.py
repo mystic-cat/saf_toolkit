@@ -1,4 +1,4 @@
-"""Pre-place a cover on every creature model of the add-on (2.5.88). Blender 3.6, no window.
+"""Pre-place a cover on every creature model of the add-on (2.5.90). Blender 3.6, no window.
 For each model: bring it in, put a cover under its hips, size it to the creature (its hip height against
 the Siren's), turn Fit Edge to Body on, and keep that as the species' starting placement in
 xenoparts/placements.json, marked "proposed" (nobody has looked at it). A picture of each goes to the
@@ -93,7 +93,7 @@ def main():
             scene.ssf_export_target = top.name
             arm = utils.find_armature_in_hierarchy(top)
             species = xb.species_of(top)
-            key = xp.key_of(species, xp.NONE, xp.NONE)
+            key = xp.key_of(species, "housing")
             if key in placed and not placed[key].get("proposed"):
                 report.append((race, model, species, "kept: placed by hand or proven"))
                 continue
@@ -148,6 +148,10 @@ def main():
                                       "note": f"pre-placed by tools/xeno_batch_place.py from {race}/{model}; nobody has looked at it"})
             rec["proposed"] = True
             placed[key] = rec
+            y = json.loads(json.dumps(rec))      # the Y mound starts at the same spot: only one is on a model at a time
+            y.update(group="opening", cover="B5")
+            y["readable"]["note"] = "starting spot for the Y mound: the same spot as the species' cover and part; nobody has looked at it"
+            placed.setdefault(xp.key_of(species, "opening"), y)
             cam = lights(scene)
             at = pair.matrix_world.translation
             fwd = (pair.matrix_world.to_3x3() @ Vector((0, 1, 0))).normalized()
@@ -163,7 +167,7 @@ def main():
         print("BATCH", report[-1])
         sys.stdout.flush()
     with open(path, "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(json.dumps({"schema": 1, "placements": placed}, indent=1) + "\n")
+        fh.write(json.dumps({"schema": 2, "placements": placed}, indent=1) + "\n")
     with open(os.path.join(pictures, "report.txt"), "w", encoding="utf-8") as fh:
         fh.write("\n".join(" | ".join(r) for r in report) + "\n")
     print("BATCH DONE: %d models, %d placed, %d failed; %d placements in the file" % (

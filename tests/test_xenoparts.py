@@ -52,51 +52,55 @@ class XenoPartsTests(unittest.TestCase):
         self.assertEqual((sat, val), (1.0, 1.0))
         self.assertEqual(xp.tint_values(lib, "nothing"), (0.5, 1.0, 1.0))
 
-    def test_save_keeps_the_others_and_reads_back(self):
+    def test_groups(self):
+        lib = xp.load_library()
+        self.assertEqual([xp.group_of(lib, k) for k in ("B1", "B1p", "B2", "B4", "B5", xp.NONE)],
+                         ["housing", "housing", "housing", "housing", "opening", "housing"])
+        self.assertEqual([bool(xp.piece(lib, k).get("part_out")) for k in ("B1", "B1p", "B2", "B4", "B5")],
+                         [False, False, True, True, False])
+
+    def test_a_species_keeps_two_placements(self):
+        lib = xp.load_library()
         xp.save_placement(self.rec("Sirens", "B1", "P1", 0.1), self.path)
         xp.save_placement(self.rec("Exorunner", "B2", "P3", 0.2), self.path)
-        xp.save_placement(self.rec("Sirens", "B1", "P1", 0.3), self.path)
-        got = xp.load_placements(self.path, self.none)
-        self.assertEqual(sorted(got), ["Exorunner|B2|P3", "Sirens|B1|P1"])
-        self.assertEqual(got["Sirens|B1|P1"]["pair"][3], 0.3)
+        y = self.rec("Sirens", "B5", xp.NONE, 0.5)
+        y["group"] = "opening"
+        xp.save_placement(y, self.path)
+        xp.save_placement(self.rec("Sirens", "B4", "P2a", 0.3), self.path)      # a new choice replaces the species' cover and part
+        got = xp.load_placements(self.path, self.none, lib)
+        self.assertEqual(sorted(got), ["Exorunner|housing", "Sirens|housing", "Sirens|opening"])
+        r, how = xp.find(got, "Sirens", "housing")
+        self.assertEqual((how, r["cover"], r["part"], r["pair"][3]), ("saved", "B4", "P2a", 0.3))
+        r, how = xp.find(got, "Sirens", "opening")
+        self.assertEqual((how, r["cover"], r["pair"][3]), ("saved", "B5", 0.5))
+        self.assertEqual(xp.find(got, "Exorunner", "opening"), (None, ""))
         self.assertFalse(os.path.exists(self.path + ".tmp"))
 
-    def test_find_keeps_sheaths_and_mounds_apart(self):
-        lib = xp.load_library()
-        self.assertEqual([xp.family_of(lib, k) for k in ("B1", "B1p", "B2", "B4", "B5", xp.NONE)],
-                         ["sheath", "sheath", "mound", "mound", "mound", ""])
-        got = {}
-        start = self.rec("Sirens", xp.NONE, xp.NONE, 0.9)
-        start["proposed"] = True
-        for r in (self.rec("Sirens", "B1", "P1", 0.1), self.rec("Exorunner", "B2", "P4", 0.3), start):
-            got[xp.key_of(r["species"], r["cover"], r["part"])] = r
-        self.assertEqual(xp.find(got, "Sirens", "B1", "P1", lib)[1], "exact")
-        r, how = xp.find(got, "Sirens", "B1", "P3", lib)
-        self.assertEqual((how, r["pair"][3]), ("cover", 0.1))
-        r, how = xp.find(got, "Sirens", "B1p", "P3", lib)          # the other sheath: the sheath's place
-        self.assertEqual((how, r["pair"][3]), ("kind", 0.1))
-        r, how = xp.find(got, "Sirens", "B5", "P1", lib)           # a mound never takes the sheath's place
-        self.assertEqual((how, r["pair"][3]), ("species", 0.9))
-        got["Sirens|B4|P2a"] = self.rec("Sirens", "B4", "P2a", 0.2)
-        r, how = xp.find(got, "Sirens", "B5", "P1", lib)           # once a mound is saved, mounds share it
-        self.assertEqual((how, r["pair"][3]), ("kind", 0.2))
-        r, how = xp.find(got, "Sirens", "B1p", "P1", lib)
-        self.assertEqual((how, r["pair"][3]), ("kind", 0.1))
-        del got["Sirens|NONE|NONE"], got["Sirens|B4|P2a"]
-        r, how = xp.find(got, "Sirens", "B5", "P1", lib)           # nothing better: a start only, and said so
-        self.assertEqual((how, r["pair"][3]), ("other", 0.1))
-        self.assertEqual(xp.find(got, "Horned Lizard", "B2", "P4", lib), (None, ""))
+    def test_an_older_file_is_read_into_the_two_groups(self):
+        old = {"Sirens|B1|P1": self.rec("Sirens", "B1", "P1", 0.1), "Sirens|B5|P2a": self.rec("Sirens", "B5", "P2a", 0.2),
+               "Sirens|B2|P3": self.rec("Sirens", "B2", "P3", 0.3)}
+        for r in old.values():
+            del r["group"]
+        old["Sirens|B1|P1"]["saved"] = "2026-12-28 10:00:00"
+        old["Sirens|B2|P3"]["saved"] = "2026-12-28 09:00:00"
+        os.makedirs(os.path.dirname(self.path))
+        with open(self.path, "w", encoding="utf-8") as fh:
+            json.dump({"schema": 1, "placements": old}, fh)
+        got = xp.load_placements(self.path, self.none)
+        self.assertEqual(sorted(got), ["Sirens|housing", "Sirens|opening"])
+        self.assertEqual((got["Sirens|housing"]["cover"], got["Sirens|opening"]["cover"]), ("B1", "B5"))     # his newest housing save wins
 
     def test_his_own_placement_beats_the_starting_set(self):
         shipped = os.path.join(self.tmp, "shipped.json")
+        start = self.rec("Sirens", xp.NONE, xp.NONE, 0.6)
+        start["proposed"] = True
         with open(shipped, "w", encoding="utf-8") as fh:
-            json.dump({"schema": 1, "placements": {"Sirens|B1|P1": self.rec("Sirens", "B1", "P1", 0.5),
-                                                   "Sirens|NONE|NONE": self.rec("Sirens", xp.NONE, xp.NONE, 0.6)}}, fh)
-        self.assertEqual(xp.load_placements(self.path, shipped)["Sirens|B1|P1"]["pair"][3], 0.5)
-        xp.save_placement(self.rec("Sirens", "B1", "P1", 0.9), self.path)
+            json.dump({"schema": 2, "placements": {"Sirens|housing": start}}, fh)
         got = xp.load_placements(self.path, shipped)
-        self.assertEqual(got["Sirens|B1|P1"]["pair"][3], 0.9)
-        self.assertIn("Sirens|NONE|NONE", got)
+        self.assertEqual(xp.find(got, "Sirens", "housing")[1], "proposed")
+        xp.save_placement(self.rec("Sirens", "B1", "P1", 0.9), self.path)
+        r, how = xp.find(xp.load_placements(self.path, shipped), "Sirens", "housing")
+        self.assertEqual((how, r["pair"][3]), ("saved", 0.9))
 
     def test_a_broken_file_is_named_and_not_overwritten(self):
         os.makedirs(os.path.dirname(self.path))
@@ -112,10 +116,14 @@ class XenoPartsTests(unittest.TestCase):
         with self.assertRaises(xp.XenoError):
             xp.record("Sirens", "B1", "P1", "C_hips", [1.0] * 12, ONE, ONE)
 
-    def test_the_addon_starting_set_has_the_siren(self):
+    def test_the_addon_starting_set_has_two_for_every_species(self):
         got = xp.load_placements(self.path)
-        self.assertIn("Sirens|NONE|NONE", got)
-        self.assertEqual(got["Sirens|NONE|NONE"]["bone"], "C_hips")
+        self.assertEqual(got["Sirens|housing"]["bone"], "C_hips")
+        self.assertFalse(got["Sirens|housing"].get("proposed"))
+        species = {r["species"] for r in got.values()}
+        self.assertGreater(len(species), 180)
+        self.assertTrue(all(s_ + "|housing" in got and s_ + "|opening" in got for s_ in species))
+        self.assertTrue(all(r["cover"] == "B5" and r.get("proposed") for k, r in got.items() if k.endswith("|opening")))
 
     def test_fit_file_is_beside_the_placements(self):
         out = xp.save_fit("Horned Lizard", "B1", {"XP1_Cover": [[0.0, 0.0, 0.0]]}, self.path)

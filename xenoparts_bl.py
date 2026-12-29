@@ -25,8 +25,10 @@ TINT_KEY = "ssf_xeno_tint"     # on the pair
 RIM_GROUP = "SSF_Rim"
 TINT_NODE = "SSF Tint"
 FIT_MOD = "SSF Fit Edge"
-FIT_ATTR = "ssf_fit_t"         # on a cover's points: how far in the skin it was shaped on lies (the library tool writes it)
-FIT_ABOVE, FIT_REACH = 0.20, 0.30   # the same two numbers the library tool used
+FIT_ATTR = "ssf_fit_h"         # on a cover's points: the height above the skin it was shaped on (the library tool writes it)
+FIT_MARGIN, FIT_REACH = 0.06, 0.30  # the fit looks for the skin from this far outside where it was, this far in
+GROUP_KEY = "ssf_xeno_group"   # on the pair: which of the species' two placements it is
+GROUP_LABEL = {"housing": "Cover and Part", "opening": "Y Mound"}
 KINDS = ("cover", "part")
 FORWARD_BONES = ("C_Chest", "C_chest", "C_Spine2", "C_spine2", "C_Spine1", "C_spine1", "C_Spine", "C_spine",
                  "C_Neck", "C_neck", "C_Head", "C_head")
@@ -49,7 +51,8 @@ def is_xeno(obj):
 def _piece_items(kind):
     def items(_self, _context):
         out = [(xenoparts.NONE, "None", f"No {kind}")]
-        out += [(p["key"], p["label"], f"{p['label']} ({p['points']} points)") for p in xenoparts.pieces(library(), kind)]
+        out += [(p["key"], p["label"], f"{p['label']} ({p['points']} points)") for p in xenoparts.pieces(library(), kind)
+                if p.get("group", "housing") != "opening"]      # the Y mound has its own group: never beside a part
         _items[kind][:] = out
         return out
     return items
@@ -206,19 +209,47 @@ def remove_rig(rig):
             (bpy.data.meshes if isinstance(data, bpy.types.Mesh) else bpy.data.armatures).remove(data)
 
 
-def apply_state(rig, state):
-    """Stowed or out: each bone's own move from rest, as the library keeps it. Nothing is keyed."""
+def apply_state(rig, state, cover=None):
+    """Stowed or out: each bone's own move from rest, as the library keeps it. Nothing is keyed.
+    cover: the library entry of the cover a part is housed in. Under a mound the part leaves the opening
+    straight down and bends to the front (2.5.90: it ran straight on through the mound's side)."""
     try:
         poses = json.loads(rig.get(POSE_KEY, "{}")).get(state, {})
     except ValueError:
         poses = {}
     for pb in rig.pose.bones:
         pb.matrix_basis = _matrix(poses[pb.name]) if pb.name in poses else Matrix.Identity(4)
-    if rig.get(KEY) == "part":
-        # 2.5.89: the part's stowed pose was shaped for the slit sheath and poked out of every other cover;
-        # in game the stowed model keeps the part inside the body, so here it is simply not drawn
-        for mesh in meshes_of(rig):
-            mesh.hide_viewport = mesh.hide_render = (state == "stowed")
+    if rig.get(KEY) != "part":
+        return
+    # the part's stowed pose was shaped for the slit sheath and poked out of every other cover; in game the
+    # stowed model keeps the part inside the body, so here it is simply not drawn
+    for mesh in meshes_of(rig):
+        mesh.hide_viewport = mesh.hide_render = (state == "stowed")
+    out = (cover or {}).get("part_out")
+    chain = [b for b in ("XP1_Chain_01", "XP1_Chain_02", "XP1_Chain_05") if b in rig.data.bones]
+    if state != "out" or not out or len(chain) < 3:
+        return
+    bones = rig.data.bones
+    axis = (bones[chain[2]].head_local - bones[chain[0]].head_local).normalized()
+    turn = 90.0 - math.degrees(math.atan2(axis.z, axis.y))       # to point out of the body
+    bend = float(out.get("bend_deg", 35.0))
+    seg = bones[chain[1]].head_local.dot(axis)
+    sh = float(out.get("opening_along", 0.0)) + 0.010
+    fh = sh / seg if seg > 1e-6 else 0.0
+    ra = math.radians(bend)
+    slide = (1 - fh) * sh * math.sin(ra) + fh * (seg * math.sin(ra) - (seg - sh) * math.sin(2 * ra))   # keeps it centred in the opening
+    for name, deg, move in ((chain[0], turn - bend, Vector((0.0, -slide, 0.0))), (chain[1], -bend, None)):
+        rest = bones[name].matrix_local.to_3x3()
+        quat = (rest.inverted() @ Matrix.Rotation(math.radians(deg), 3, 'X') @ rest).to_quaternion()
+        loc = rest.inverted() @ move if move is not None else Vector()
+        rig.pose.bones[name].matrix_basis = Matrix.LocRotScale(loc, quat, None)
+
+
+def pose_pair(pair, state):
+    have = rigs_of(pair)
+    cover = xenoparts.piece(library(), have["cover"].get(PIECE_KEY)) if "cover" in have else None
+    for rig in have.values():
+        apply_state(rig, state, cover)
 
 
 def apply_tint(rigs, tint):
@@ -256,8 +287,10 @@ def fit_body(mesh):
 
 
 def _fit_nodes(body):
-    """The fit as nodes: from a little outside each point, look in along the cover's own axis for the skin;
-    move the point by how much nearer or farther that skin is than the skin the cover was shaped on."""
+    """The fit as nodes. For each point: from a little outside where the skin it was shaped on lay, look in along
+    the cover's own axis for this body's skin; the difference is how far the point should move. Where no skin is
+    met (the cover overhangs the body, or a leg is in the way) the answer comes from the points round it, and
+    the whole field is smoothed, so no step or dent stands in the cover (2.5.90, his 12-28 report)."""
     nt = bpy.data.node_groups.new(FIT_MOD, 'GeometryNodeTree')
     nt.inputs.new('NodeSocketGeometry', "Geometry")
     nt.outputs.new('NodeSocketGeometry', "Geometry")
@@ -267,15 +300,6 @@ def _fit_nodes(body):
     info.name = "Body"
     info.transform_space = 'RELATIVE'
     info.inputs[0].default_value = body
-    start = new('ShaderNodeVectorMath')
-    start.operation = 'ADD'
-    link(new('GeometryNodeInputPosition').outputs[0], start.inputs[0])
-    start.inputs[1].default_value = (0.0, 0.0, FIT_ABOVE)
-    ray = new('GeometryNodeRaycast')
-    link(info.outputs["Geometry"], ray.inputs["Target Geometry"])
-    link(start.outputs[0], ray.inputs["Source Position"])
-    ray.inputs["Ray Direction"].default_value = (0.0, 0.0, -1.0)
-    ray.inputs["Ray Length"].default_value = FIT_ABOVE + FIT_REACH
 
     def named(name):
         node = new('GeometryNodeInputNamedAttribute')
@@ -293,12 +317,32 @@ def _fit_nodes(body):
                 link(value, socket)
         return node.outputs[0]
 
+    def blur(value):
+        node = new('GeometryNodeBlurAttribute')
+        node.data_type = 'FLOAT'
+        link(value, next(i for i in node.inputs if i.enabled and i.name == "Value"))
+        node.inputs["Iterations"].default_value = 12
+        return next(o for o in node.outputs if o.enabled and o.name == "Value")
+
+    height = named(FIT_ATTR)
+    up = new('ShaderNodeCombineXYZ')
+    link(math('SUBTRACT', FIT_MARGIN, height), up.inputs["Z"])
+    start = new('ShaderNodeVectorMath')
+    start.operation = 'ADD'
+    link(new('GeometryNodeInputPosition').outputs[0], start.inputs[0])
+    link(up.outputs[0], start.inputs[1])
+    ray = new('GeometryNodeRaycast')
+    link(info.outputs["Geometry"], ray.inputs["Target Geometry"])
+    link(start.outputs[0], ray.inputs["Source Position"])
+    ray.inputs["Ray Direction"].default_value = (0.0, 0.0, -1.0)
+    ray.inputs["Ray Length"].default_value = FIT_MARGIN + FIT_REACH
     facing = new('ShaderNodeSeparateXYZ')
     link(ray.outputs["Hit Normal"], facing.inputs[0])
-    move = math('SUBTRACT', named(FIT_ATTR), ray.outputs["Hit Distance"])
+    found = math('MULTIPLY', ray.outputs["Is Hit"], math('GREATER_THAN', facing.outputs["Z"], 0.0))   # the skin's outside only
+    found = math('MULTIPLY', found, math('LESS_THAN', height, 1.0))                                     # and only points that had skin under them
+    move = math('MULTIPLY', math('SUBTRACT', FIT_MARGIN, ray.outputs["Hit Distance"]), found)
+    move = math('DIVIDE', blur(move), math('MAXIMUM', blur(found), 0.05))
     move = math('MULTIPLY', move, named(RIM_GROUP))
-    move = math('MULTIPLY', move, ray.outputs["Is Hit"])
-    move = math('MULTIPLY', move, math('GREATER_THAN', facing.outputs["Z"], 0.0))   # the skin's outside only
     offset = new('ShaderNodeCombineXYZ')
     link(move, offset.inputs["Z"])
     put = new('GeometryNodeSetPosition')
@@ -357,11 +401,46 @@ def fitted_points(context, rig):
 
 # ---- operators ----
 
+_placed = {"stamp": None, "all": {}}
+
+
+def placements():
+    """Every placement, read again only when a file changed (the panel asks on every redraw)."""
+    import os
+    stamp = tuple(os.path.getmtime(f) if os.path.isfile(f) else 0 for f in (xenoparts.placements_path(), xenoparts.shipped_path()))
+    stamp += (xenoparts.placements_path(),)
+    if _placed["stamp"] != stamp:
+        try:
+            _placed["all"] = xenoparts.load_placements(lib=library())
+        except xenoparts.XenoError:
+            _placed["all"] = {}
+        _placed["stamp"] = stamp
+    return _placed["all"]
+
+
+def wanted(scene):
+    """(group, {"cover": key, "part": key}) the panel asks for."""
+    group = scene.ssf_xeno_group
+    if group == "opening":
+        cover = next((p["key"] for p in xenoparts.pieces(library(), "cover") if p.get("group") == "opening"), xenoparts.NONE)
+        return group, {"cover": cover, "part": xenoparts.NONE}
+    return group, {"cover": scene.ssf_xeno_cover, "part": scene.ssf_xeno_part}
+
+
+def names_of(rec):
+    lib = library()
+    return " + ".join((xenoparts.piece(lib, rec.get(k)) or {}).get("label", "") for k in KINDS
+                      if rec.get(k, xenoparts.NONE) != xenoparts.NONE) or "nothing"
+
+
 class SSF_OT_XenoAdd(bpy.types.Operator):
-    """Put the chosen cover and part on the model being worked on. If it has some already, swap to the chosen ones and keep where you placed them"""
+    """Put the chosen pieces on the model being worked on, where this species has them saved. A model carries one at a time: the cover with its part, or the Y mound"""
     bl_idname = "scene_forge.xeno_add"
     bl_label = "Add to Model"
     bl_options = {'REGISTER', 'UNDO'}
+
+    saved: bpy.props.BoolProperty(default=False, options={'SKIP_SAVE'},
+                                  description="Bring back the cover and part saved for this species, where they were saved")
 
     def execute(self, context):
         scene = context.scene
@@ -374,7 +453,23 @@ class SSF_OT_XenoAdd(bpy.types.Operator):
             self.report({'WARNING'}, f"{top.name} has no hip bone to carry the parts.")
             return {'CANCELLED'}
         lib = library()
-        want = {"cover": scene.ssf_xeno_cover, "part": scene.ssf_xeno_part}
+        group = scene.ssf_xeno_group
+        species = species_of(top)
+        rec, how = xenoparts.find(placements(), species, group)
+        if rec is not None and rec.get("bone") not in arm.pose.bones:
+            rec, how = None, ""
+        if self.saved:
+            if rec is None or how != "saved":
+                self.report({'WARNING'}, f"Nothing is saved for {species} here yet.")
+                return {'CANCELLED'}
+            if group == "housing":
+                for kind in KINDS:
+                    try:
+                        setattr(scene, "ssf_xeno_" + kind, rec.get(kind, xenoparts.NONE))
+                    except TypeError:
+                        self.report({'ERROR'}, f"The saved {kind} is not in the library any more.")
+                        return {'CANCELLED'}
+        group, want = wanted(scene)
         if all(v == xenoparts.NONE for v in want.values()):
             self.report({'WARNING'}, "Choose a cover or a part first.")
             return {'CANCELLED'}
@@ -382,40 +477,32 @@ class SSF_OT_XenoAdd(bpy.types.Operator):
             bpy.ops.object.mode_set(mode='OBJECT')
         context.view_layer.update()
         pair = pair_of(arm)
-        rec, how, kept, fit = None, "", {}, False
+        kept, fit, placed = {}, False, ""
         try:
+            if pair is not None and (self.saved or pair.get(GROUP_KEY, "housing") != group):
+                for rig in list(rigs_of(pair).values()):     # one at a time: the other group's pieces come off
+                    remove_rig(rig)
+                fresh = True
+            else:
+                fresh = pair is None
             if pair is None:
                 pair = make_pair(context, top, arm, bone)
                 context.view_layer.update()
-                rec, how = xenoparts.find(xenoparts.load_placements(), species_of(top), want["cover"], want["part"], lib)
-                if rec and rec.get("bone") in arm.pose.bones:
+            if fresh:
+                if rec is not None:
                     pair.matrix_world = bone_world(arm, rec["bone"]) @ _matrix(rec["pair"])
                     fit = bool(rec.get("fit_edge"))
+                    placed = how
                 else:
-                    rec, how = None, ""
                     pair.matrix_world = guess_place(context, top, arm, bone)
             else:
                 have = rigs_of(pair)
                 fit = fit_is_on(have.get("cover"))
-                was = have["cover"].get(PIECE_KEY) if "cover" in have else xenoparts.NONE
-                saved = (None, "")
-                if want["cover"] not in (was, xenoparts.NONE):
-                    # 2.5.89: another cover with a place of its own saved on this species goes there
-                    saved = xenoparts.find(xenoparts.load_placements(), species_of(top), want["cover"], want["part"], lib)
-                if saved[0] and saved[1] in ("exact", "cover", "kind") and saved[0].get("bone") in arm.pose.bones:
-                    rec, how = saved
-                    pair.matrix_world = bone_world(arm, rec["bone"]) @ _matrix(rec["pair"])
-                    fit = bool(rec.get("fit_edge"))
-                    for kind, rig in have.items():
-                        if rig.get(PIECE_KEY) != want[kind]:
-                            remove_rig(rig)
-                        else:
-                            rig.matrix_basis = _matrix(rec[kind + "_local"])
-                else:
-                    for kind, rig in have.items():
-                        kept[kind] = rig.matrix_basis.copy()
-                        if rig.get(PIECE_KEY) != want[kind]:
-                            remove_rig(rig)
+                for kind, rig in have.items():
+                    kept[kind] = rig.matrix_basis.copy()
+                    if rig.get(PIECE_KEY) != want[kind]:
+                        remove_rig(rig)
+            pair[GROUP_KEY] = group
             have = rigs_of(pair)
             for kind in KINDS:
                 if want[kind] == xenoparts.NONE or kind in have:
@@ -423,12 +510,11 @@ class SSF_OT_XenoAdd(bpy.types.Operator):
                 rig = append_piece(context, xenoparts.piece(lib, want[kind]), pair)
                 if kind in kept:
                     rig.matrix_basis = kept[kind]
-                elif rec is not None:
+                elif fresh and rec is not None:
                     rig.matrix_basis = _matrix(rec[kind + "_local"])
                 have[kind] = rig
             context.view_layer.update()
-            for rig in have.values():
-                apply_state(rig, scene.ssf_xeno_state)
+            pose_pair(pair, scene.ssf_xeno_state)
             apply_tint(have.values(), scene.ssf_xeno_tint)
             if "cover" in have:
                 set_fit(top, have["cover"], fit)
@@ -438,17 +524,15 @@ class SSF_OT_XenoAdd(bpy.types.Operator):
         pair[STATE_KEY] = scene.ssf_xeno_state
         pair[TINT_KEY] = scene.ssf_xeno_tint
         select_only(context, pair)
-        kind = xenoparts.family_of(lib, want["cover"])
-        if kept:
-            self.report({'INFO'}, "Swapped; where you have it now is kept. Save Placement keeps it for this cover.")
-        elif rec is not None and how in ("exact", "cover", "kind", "part"):
-            said = {"exact": "this cover and part", "cover": "this cover", "kind": f"a {kind} cover", "part": "this part"}[how]
-            self.report({'INFO'}, f"Placed where {said} is saved on {species_of(top)}.")
-        elif rec is not None:
-            what = f"{kind} cover" if kind else "part"
-            self.report({'INFO'}, f"No {what} is saved on {species_of(top)} yet: placed at a starting spot. Move it, then Save Placement.")
+        what = GROUP_LABEL[group].lower()
+        if not fresh:
+            self.report({'INFO'}, "Swapped; where you have it now is kept. Save Placement keeps it for this species.")
+        elif placed == "saved":
+            self.report({'INFO'}, f"Placed where the {what} is saved on {species}.")
+        elif placed == "proposed":
+            self.report({'INFO'}, f"No {what} is saved on {species} yet: placed at a starting spot. Move it, then Save Placement.")
         else:
-            self.report({'INFO'}, f"No saved placement for {species_of(top)} yet: placed under the hips. Move it, then Save Placement.")
+            self.report({'INFO'}, f"No placement for {species} yet: placed under the hips. Move it, then Save Placement.")
         return {'FINISHED'}
 
 
@@ -507,7 +591,7 @@ class SSF_OT_XenoFit(bpy.types.Operator):
 
 
 class SSF_OT_XenoSave(bpy.types.Operator):
-    """Save where the cover and part sit, for this species and this combination. The next time you add them to this species they go here"""
+    """Save what is on the model as this species' choice, and where it sits. A species keeps two: its cover with a part, and its Y mound"""
     bl_idname = "scene_forge.xeno_save"
     bl_label = "Save Placement"
     bl_options = {'REGISTER'}
@@ -531,9 +615,10 @@ class SSF_OT_XenoSave(bpy.types.Operator):
             fit_file = ""
             if fit:
                 fit_file = xenoparts.save_fit(species, keys["cover"], fitted_points(context, have["cover"]))
+            group = pair.get(GROUP_KEY) or xenoparts.group_of(lib, keys["cover"])
             rec = xenoparts.record(
                 species, keys["cover"], keys["part"], bone, _flat(rel), _flat(local["cover"]), _flat(local["part"]),
-                fit=fit, tint=context.scene.ssf_xeno_tint, fit_file=fit_file,
+                group=group, fit=fit, tint=context.scene.ssf_xeno_tint, fit_file=fit_file,
                 readable={"pair_in_hip_bone": readable(rel), "cover_in_pair": readable(local["cover"]),
                           "part_in_pair": readable(local["part"]), "state_when_saved": context.scene.ssf_xeno_state},
                 sources={k: (xenoparts.piece(lib, keys[k]) or {}).get("source", "") for k in KINDS})
@@ -541,7 +626,7 @@ class SSF_OT_XenoSave(bpy.types.Operator):
         except (xenoparts.XenoError, OSError) as err:
             self.report({'ERROR'}, f"Not saved: {err}")
             return {'CANCELLED'}
-        self.report({'INFO'}, f"Saved for {species}: {path}")
+        self.report({'INFO'}, f"Saved as {species}'s {GROUP_LABEL[group].lower()} ({names_of(rec)}): {path}")
         return {'FINISHED'}
 
 
@@ -567,9 +652,8 @@ class SSF_OT_XenoRemove(bpy.types.Operator):
 def _state_changed(self, context):
     _top, arm = target(context)
     pair = pair_of(arm)
-    for rig in rigs_of(pair).values():
-        apply_state(rig, self.ssf_xeno_state)
     if pair is not None:
+        pose_pair(pair, self.ssf_xeno_state)
         pair[STATE_KEY] = self.ssf_xeno_state
 
 
@@ -583,6 +667,9 @@ def _tint_changed(self, context):
 
 def register_props():
     S = bpy.types.Scene
+    S.ssf_xeno_group = bpy.props.EnumProperty(
+        name="Placing", items=[("housing", "Cover and Part", "A cover that houses a part, with its part"),
+                               ("opening", "Y Mound", "The Y mound, an opening with no part")], default="housing")
     S.ssf_xeno_cover = bpy.props.EnumProperty(name="Cover", items=_piece_items("cover"),
                                               description="What the part rests in: a sheath or a mound")
     S.ssf_xeno_part = bpy.props.EnumProperty(name="Part", items=_piece_items("part"), description="The part itself")
@@ -595,7 +682,7 @@ def register_props():
 
 def unregister_props():
     S = bpy.types.Scene
-    for name in ("ssf_xeno_cover", "ssf_xeno_part", "ssf_xeno_tint", "ssf_xeno_state"):
+    for name in ("ssf_xeno_group", "ssf_xeno_cover", "ssf_xeno_part", "ssf_xeno_tint", "ssf_xeno_state"):
         if hasattr(S, name):
             delattr(S, name)
 
@@ -614,15 +701,30 @@ def draw(layout, context):
         return
     pair = pair_of(arm)
     have = rigs_of(pair)
+    row = look.fields(body).row(align=True)
+    row.prop(scene, "ssf_xeno_group", expand=True)
+    group, want = wanted(scene)
     col = look.fields(body)
-    col.prop(scene, "ssf_xeno_cover", text="Cover")
-    col.prop(scene, "ssf_xeno_part", text="Part")
+    if group == "housing":
+        col.prop(scene, "ssf_xeno_cover", text="Cover")
+        col.prop(scene, "ssf_xeno_part", text="Part")
     col.prop(scene, "ssf_xeno_tint", text="Colour")
-    same = have and all((have[k].get(PIECE_KEY) if k in have else xenoparts.NONE) == getattr(scene, "ssf_xeno_" + k) for k in KINDS)
+    on_model = have and pair.get(GROUP_KEY, "housing") == group
+    same = on_model and all((have[k].get(PIECE_KEY) if k in have else xenoparts.NONE) == want[k] for k in KINDS)
+    species = species_of(top)
+    rec, how = xenoparts.find(placements(), species, group)
     if not same:
-        look.button(body, "scene_forge.xeno_add", "Swap to These" if have else "Add to Model", 'IMPORT', main=True)
-    if not have:
-        look.tip(body, context, "Adds the cover and part under the hips. A species you saved before gets them where you put them.")
+        text = "Swap to These" if on_model else ("Add to Model" if group == "housing" else "Add Y Mound")
+        look.button(body, "scene_forge.xeno_add", text, 'IMPORT', main=True)
+    if how == "saved" and group == "housing" and rec.get("cover", xenoparts.NONE) != xenoparts.NONE \
+            and not (on_model and all((have[k].get(PIECE_KEY) if k in have else xenoparts.NONE) == rec.get(k) for k in KINDS)):
+        op = body.operator("scene_forge.xeno_add", text=f"Load Saved: {names_of(rec)}", icon='FILE_REFRESH')
+        op.saved = True
+    if not on_model:
+        if have:
+            look.tip(body, context, "The model carries one at a time. Adding this takes the other off; its saved placement is kept.")
+        else:
+            look.tip(body, context, "Each species keeps two placements: its cover with a part, and its Y mound.")
         return
     row = look.fields(body).row(align=True)
     row.prop(scene, "ssf_xeno_state", expand=True)
@@ -638,7 +740,7 @@ def draw(layout, context):
         on = fit_is_on(have["cover"])
         row = look.buttons(body)
         row.operator("scene_forge.xeno_fit", text="Fit Edge to Body", icon='MOD_SHRINKWRAP', depress=on)
-    look.button(body, "scene_forge.xeno_save", f"Save Placement for {species_of(top)}", 'FILE_TICK', main=True)
+    look.button(body, "scene_forge.xeno_save", f"Save {GROUP_LABEL[group]} for {species}", 'FILE_TICK', main=True)
     look.button(body, "scene_forge.xeno_remove", "Remove from Model", 'TRASH')
 
 

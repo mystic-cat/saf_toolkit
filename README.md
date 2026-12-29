@@ -762,14 +762,14 @@ Tested without the game: `tests/blender_ownmodel.py` (17 checks). Not tested: a 
 On **SF Model**, the **Xeno Parts** section (folded shut until you open it) puts a cover and a part from the add-on's own library on the creature you are working on.
 
 1. Pick the creature as the model to work on.
-2. Choose a **Cover** (Slit Sheath, Permanent Sheath, Belly Mound, Flap Dome, Y Mound), a **Part** (Bulb, Ringed, Ringed with Ridges, Tentacle, Plated, Forked) and a **Colour**. Either can be None.
+2. At the top, pick what you are placing: **Cover and Part** or **Y Mound**. A model carries one at a time. For Cover and Part, choose a **Cover** (Slit Sheath, Permanent Sheath, Belly Mound, Flap Dome), a **Part** (Bulb, Ringed, Ringed with Ridges, Tentacle, Plated, Forked) and a **Colour**. The Y Mound has no part and is never in the Cover list.
 3. Click **Add to Model**. The pieces ride the creature's hip bone and follow it when you pose or size the creature. Each piece has its own bones.
-4. **Stowed / Out** shows the part hidden inside with the cover shut, or out with the cover open. It poses the pieces; it keys nothing.
+4. **Stowed / Out** shows the cover shut with the part hidden, or the cover open with the part out. Under the Belly Mound and Flap Dome the part comes down out of the opening and bends to the front. It poses the pieces; it keys nothing.
 5. Under **Move, Turn, Size**, click **Both**, **Cover** or **Part** to pick what to move, then use G, R and S as on any object.
-6. **Fit Edge to Body** makes the cover's edge follow the creature's skin, so a cover shaped for one body sits flush on another. It follows the cover as you move it. Click it again to stop. Since 2.5.89 it no longer pulls the edge onto the skin: each point near the edge moves in or out by how much the skin under it differs from the body the cover was shaped on. The opening, flaps and inner flesh go with the skin round them, so nothing dents or tears, and you can lift or slide a cover with the fit on.
-7. **Save Placement** keeps where the pieces sit for this species and this cover and part. The next time you add them to that species they go there. A combination you have not saved starts from the closest one you saved for that species.
+6. **Fit Edge to Body** makes the cover's edge follow the creature's skin, so a cover shaped for one body sits flush on another. It follows the cover as you move it. Click it again to stop. It is optional: off, the cover keeps its own shape. Each saved placement remembers whether it was on. Each point near the edge moves in or out by how much the skin under it differs from the body the cover was shaped on, smoothed across the cover, so nothing dents or tears.
+7. **Save** keeps what is on the model as this species' choice, and where it sits. Every species keeps two: its cover with a part, and its Y mound. Saving again replaces that one. **Load Saved** brings the species' saved cover and part back where they were saved.
 
-Changing a chooser and clicking **Swap to These** changes the piece and keeps your placement. **Remove from Model** takes the pieces off; saved placements stay.
+Changing a chooser and clicking **Swap to These** changes the piece and keeps where you have it. Switching between Cover and Part and Y Mound takes the other off the model and goes to that one's saved place. **Remove from Model** takes the pieces off; saved placements stay.
 
 Where things are kept:
 
@@ -781,7 +781,7 @@ What it does not do yet: the clip export leaves these pieces out, so a clip made
 
 Rebuilding the library from the working files: `tools/xenolib_build.py` and `tools/xeno_siren_place.py` (see each file's header).
 
-Tested without the game: `tests/blender_xenoparts.py` (29 checks), `tests/test_xenoparts.py` (10 tests). Not tested: in a Blender window by hand, and any of it in game.
+Tested without the game: `tests/blender_xenoparts.py` (61 checks), `tests/test_xenoparts.py` (11 tests). Not tested: in a Blender window by hand, and any of it in game.
 
 ## Folder structure
 

@@ -126,21 +126,26 @@ def poses(rig):
     if hold is not None:
         out["out"] = at(hold, hold.frame_range[0])
     elif emerge is not None:
-        out["out"] = at(emerge, emerge.frame_range[1])
+        # an emerge clip comes out and goes back in: the part is out and held just past its middle (2.5.90: the
+        # last frame is shut again, so the flap dome never opened)
+        out["out"] = at(emerge, round(emerge.frame_range[0] + 0.55 * (emerge.frame_range[1] - emerge.frame_range[0])))
     else:
         out["out"] = rest
     return out
 
 
-FIT_ABOVE, FIT_REACH = 0.20, 0.30    # the fit looks for the skin from this far outside each point, this far in
-FIT_ATTR = "ssf_fit_t"               # per point: how far along that look the skin it was shaped on lies
-FAMILY = {"B1": "sheath", "B1p": "sheath", "B2": "mound", "B4": "mound", "B5": "mound"}
+FIT_ABOVE, FIT_REACH = 0.20, 0.30    # building: look for the skin from this far outside each point, this far in
+FIT_ATTR = "ssf_fit_h"               # per point: its height above the skin it was shaped on (under it when negative)
+GROUP = {"B1": "housing", "B1p": "housing", "B2": "housing", "B4": "housing", "B5": "opening"}
+# a part under a mound leaves the opening straight down and bends to the front (the working library's mound clips):
+# the first chain bone turns the part to point out of the body less the bend, the second bends the same again
+PART_OUT = {"B2": {"bend_deg": 35.0, "opening_along": 0.004}, "B4": {"bend_deg": 35.0, "opening_along": -0.001}}
 
 
 def rim_group(mesh_obj, body):
-    """What Fit Edge to Body needs (2.5.89): per point, where the skin the cover was shaped on lies along the
-    cover's own in-and-out axis, and how much of the body's change the point follows: all of it on or under
-    the skin, fading to none a little way off it. On the body it was shaped on, the fit moves nothing."""
+    """What Fit Edge to Body needs: per point its height above the skin the cover was shaped on, along the cover's
+    own in-and-out axis, and how much of a body's difference the point follows: all of it on or under the skin,
+    fading to none a little way off it. On the body it was shaped on, the fit moves nothing."""
     dg = bpy.context.evaluated_depsgraph_get()
     ev = body.evaluated_get(dg)
     me = ev.to_mesh()
@@ -152,16 +157,27 @@ def rim_group(mesh_obj, body):
     down = Vector((0.0, 0.0, -1.0))
     n, far = 0, []
     for v in mesh_obj.data.vertices:
-        hit = tree.ray_cast(v.co + Vector((0.0, 0.0, FIT_ABOVE)), down, FIT_ABOVE + FIT_REACH)
-        if hit[0] is None or hit[1].z <= 0.0:
+        # every outside-facing skin the line through the point meets; the one nearest the point is its skin
+        # (the first one met from far out can be a leg)
+        start, best = v.co + Vector((0.0, 0.0, FIT_ABOVE)), None
+        gone = 0.0
+        while gone < FIT_ABOVE + FIT_REACH:
+            hit = tree.ray_cast(start - Vector((0.0, 0.0, gone)), down, FIT_ABOVE + FIT_REACH - gone)
+            if hit[0] is None:
+                break
+            gone += hit[3]
+            if hit[1].z > 0.0 and (best is None or abs(gone - FIT_ABOVE) < abs(best)):
+                best = gone - FIT_ABOVE
+            gone += 1e-4
+        if best is None:
+            attr.data[v.index].value = 9.0       # no skin under it: it follows nothing
             continue
-        height = hit[3] - FIT_ABOVE          # above the skin; under it when negative
-        w = max(0.0, min(1.0, 1.0 - (height - RIM_NEAR) / (RIM_FAR - RIM_NEAR)))
-        attr.data[v.index].value = hit[3]
+        w = max(0.0, min(1.0, 1.0 - (best - RIM_NEAR) / (RIM_FAR - RIM_NEAR)))
+        attr.data[v.index].value = best
         if w > 0.01:
             group.add([v.index], w, 'REPLACE')
             n += 1
-            far.append(height)
+            far.append(best)
     print("XENOLIB fit", mesh_obj.name, "points", len(mesh_obj.data.vertices), "following", n,
           "deepest_mm", round(min(far) * 1000, 1) if far else "")
     return n
@@ -207,7 +223,7 @@ def build(root, key, label, kind, source, maps, tmp):
     os.makedirs(OUT, exist_ok=True)
     path = os.path.join(OUT, key + ".blend")
     bpy.ops.wm.save_as_mainfile(filepath=path, compress=True, copy=True)
-    return {"key": key, "label": label, "kind": kind, "family": FAMILY.get(key, ""), "file": key + ".blend", "source": "library/" + source,
+    return {"key": key, "label": label, "kind": kind, "group": GROUP.get(key, ""), "part_out": PART_OUT.get(key), "file": key + ".blend", "source": "library/" + source,
             "bones": [b.name for b in rig.data.bones], "meshes": sorted(o.name for o in meshes),
             "points": sum(len(o.data.vertices) for o in meshes), "rim_points": rim,
             "tinted": sorted(n for n in done if any(k != "*" and n.startswith(k) for k in maps) or maps["*"][4])}

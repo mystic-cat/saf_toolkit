@@ -6,7 +6,8 @@
    "key": "B1",
    "label": "Slit Sheath",
    "kind": "cover",
-   "family": "sheath",
+   "group": "housing",
+   "part_out": null,
    "file": "B1.blend",
    "source": "library/covers/B1_alpha/cover_final.blend",
    "bones": [
@@ -28,7 +29,8 @@
    "key": "B1p",
    "label": "Permanent Sheath",
    "kind": "cover",
-   "family": "sheath",
+   "group": "housing",
+   "part_out": null,
    "file": "B1p.blend",
    "source": "library/covers/B1p_alpha/cover_final.blend",
    "bones": [
@@ -48,7 +50,11 @@
    "key": "B2",
    "label": "Belly Mound",
    "kind": "cover",
-   "family": "mound",
+   "group": "housing",
+   "part_out": {
+    "bend_deg": 35.0,
+    "opening_along": 0.004
+   },
    "file": "B2.blend",
    "source": "library/covers/B2_alpha/cover_final.blend",
    "bones": [
@@ -68,7 +74,11 @@
    "key": "B4",
    "label": "Flap Dome",
    "kind": "cover",
-   "family": "mound",
+   "group": "housing",
+   "part_out": {
+    "bend_deg": 35.0,
+    "opening_along": -0.001
+   },
    "file": "B4.blend",
    "source": "library/covers/B4_alpha/cover_final.blend",
    "bones": [
@@ -94,7 +104,8 @@
    "key": "B5",
    "label": "Y Mound",
    "kind": "cover",
-   "family": "mound",
+   "group": "opening",
+   "part_out": null,
    "file": "B5.blend",
    "source": "library/covers/B5_alpha/cover_final.blend",
    "bones": [
@@ -117,7 +128,8 @@
    "key": "P1",
    "label": "Bulb",
    "kind": "part",
-   "family": "",
+   "group": "",
+   "part_out": null,
    "file": "P1.blend",
    "source": "library/holes/part_P1_bulb_hole_v3.blend",
    "bones": [
@@ -143,7 +155,8 @@
    "key": "P2a",
    "label": "Ringed",
    "kind": "part",
-   "family": "",
+   "group": "",
+   "part_out": null,
    "file": "P2a.blend",
    "source": "library/holes/part_P2a_ringed_hole_v3.blend",
    "bones": [
@@ -168,7 +181,8 @@
    "key": "P2b",
    "label": "Ringed with Ridges",
    "kind": "part",
-   "family": "",
+   "group": "",
+   "part_out": null,
    "file": "P2b.blend",
    "source": "library/holes/part_P2b_ringed_ridges_hole_v3.blend",
    "bones": [
@@ -193,7 +207,8 @@
    "key": "P3",
    "label": "Tentacle",
    "kind": "part",
-   "family": "",
+   "group": "",
+   "part_out": null,
    "file": "P3.blend",
    "source": "library/holes/part_P3_tentacle_hole_v3.blend",
    "bones": [
@@ -218,7 +233,8 @@
    "key": "P4",
    "label": "Plated",
    "kind": "part",
-   "family": "",
+   "group": "",
+   "part_out": null,
    "file": "P4.blend",
    "source": "library/holes/part_P4_plated_hole_v3.blend",
    "bones": [
@@ -243,7 +259,8 @@
    "key": "P5",
    "label": "Forked",
    "kind": "part",
-   "family": "",
+   "group": "",
+   "part_out": null,
    "file": "P5.blend",
    "source": "library/holes/part_P5_forked_hole_v3.blend",
    "bones": [
