@@ -1008,7 +1008,7 @@ class SSF_OT_XenoSave(bpy.types.Operator):
 # Two handle bones on the part's own rig: the first three chain bones reach for the middle handle, the last two
 # for the tip handle. He drags and keys the handles; the chain's own bones carry no keys until a clip is baked.
 HANDLE_GROUP = "SSF Xeno Handles"
-HANDLES = (("Handle_Part_Middle", "XP1_Chain_03", 2), ("Handle_Part_Tip", "XP1_Chain_05", 2))
+HANDLES = (("Handle_Part_Middle", "XP1_Chain_03", 3), ("Handle_Part_Tip", "XP1_Chain_05", 2))
 HANDLE_IK = "SSF Handle"
 HANDLE_PARENT = "XP1_Anchor"
 CHAIN = ("XP1_Chain_01", "XP1_Chain_02", "XP1_Chain_03", "XP1_Chain_04", "XP1_Chain_05")
@@ -1086,6 +1086,7 @@ def add_handles(context, rig):
         pb.bone_group = group
         pb.rotation_mode = 'QUATERNION'
         pb.lock_scale = (True, True, True)
+        pb.bone.show_wire = True            # drawn as the creature's own IK handles are
         con = rig.pose.bones[bone].constraints.new('IK')
         con.name = HANDLE_IK
         con.target, con.subtarget = rig, name
@@ -1095,6 +1096,12 @@ def add_handles(context, rig):
         con.mute = True
     rig["ssf_handles_front"] = bool(rig.show_in_front)
     rig.show_in_front = True
+    # 2.5.113, his word: the handles look like the creature's, and nothing else on the part can be grabbed
+    rig["ssf_handles_draw"] = rig.data.display_type
+    rig.data.display_type = 'OCTAHEDRAL'
+    names = {n for n, _b, _c in HANDLES}
+    for b in rig.data.bones:
+        b.hide = b.name not in names
     settle_handles(context, rig)
     return len(HANDLES)
 
@@ -1135,6 +1142,11 @@ def remove_handles(context, rig):
     if group is not None:
         rig.pose.bone_groups.remove(group)
     rig.show_in_front = bool(rig.get("ssf_handles_front", False))
+    for b in rig.data.bones:
+        b.hide = False
+    if "ssf_handles_draw" in rig:
+        rig.data.display_type = rig["ssf_handles_draw"]
+        del rig["ssf_handles_draw"]
     if "ssf_handles_front" in rig:
         del rig["ssf_handles_front"]
     context.view_layer.update()
@@ -1152,6 +1164,46 @@ def key_handles(rig, frame):
         pb.keyframe_insert("rotation_quaternion", frame=frame, group=name)
         done += 1
     return done
+
+
+_part_keys = {}     # the creature's animation -> the frames it had keys on, last time it was looked at
+
+
+@bpy.app.handlers.persistent
+def autokey_part_handles(scene, depsgraph):
+    """A key on the creature is a key on its part: when a frame of the creature's animation gains a key, the
+    part's handles are keyed there as they stand (2.5.113, his word: one capture per pose, not two; with two
+    creatures in a scene each one's part follows its own creature's keys)."""
+    from . import ikrig
+    try:
+        changed = {u.id.original for u in depsgraph.updates if isinstance(u.id, bpy.types.Action)}
+    except ReferenceError:
+        return
+    if not changed or ikrig._quiet[0]:
+        return
+    for arm in scene.objects:
+        if arm.type != 'ARMATURE' or arm.animation_data is None or arm.animation_data.action not in changed:
+            continue
+        part = rigs_of(pair_of(arm)).get("part")
+        if not has_handles(part):
+            continue
+        action = arm.animation_data.action
+        now = set(ikrig.keyed_frames(action))
+        before = _part_keys.get(action.as_pointer())
+        _part_keys[action.as_pointer()] = now
+        if before is None:
+            before = now - {scene.frame_current}        # first look: only the frame he is on can be new
+        mine = part.animation_data.action if part.animation_data else None
+        have = set(ikrig.keyed_frames(mine)) if mine is not None else set()
+        for frame in sorted(now - before - have):
+            if frame == scene.frame_current:            # elsewhere the handles are not showing that frame's pose
+                with ikrig.quiet():
+                    key_handles(part, frame)
+
+
+@bpy.app.handlers.persistent
+def forget_part_keys(*_args):
+    _part_keys.clear()
 
 
 class SSF_OT_XenoHandles(bpy.types.Operator):
@@ -1191,7 +1243,7 @@ class SSF_OT_XenoHandles(bpy.types.Operator):
         for pb in rig.pose.bones:
             pb.bone.select = pb.name == HANDLES[-1][0]
         rig.data.bones.active = rig.data.bones[HANDLES[-1][0]]
-        self.report({'INFO'}, "Drag the tip or the middle handle with G. Key Part Pose saves the pose at this frame.")
+        self.report({'INFO'}, "Drag the tip or the middle handle with G. A key on the creature keys the part with it.")
         return {'FINISHED'}
 
 
@@ -1503,6 +1555,10 @@ SIZE_PROPS = {"pair": "ssf_xeno_size", "cover": "ssf_xeno_cover_size", "part": "
 
 def register_props():
     S = bpy.types.Scene
+    if autokey_part_handles not in bpy.app.handlers.depsgraph_update_post:
+        bpy.app.handlers.depsgraph_update_post.append(autokey_part_handles)
+    if forget_part_keys not in bpy.app.handlers.load_pre:
+        bpy.app.handlers.load_pre.append(forget_part_keys)
     S.ssf_xeno_group = bpy.props.EnumProperty(
         name="Placing", items=[("housing", "Cover and Part", "A cover that houses a part, with its part"),
                                ("opening", "Y Mound", "The Y mound, an opening with no part")], default="housing")
@@ -1529,6 +1585,10 @@ def _register_sizes():
 
 def unregister_props():
     S = bpy.types.Scene
+    for lst, name in ((bpy.app.handlers.depsgraph_update_post, "autokey_part_handles"), (bpy.app.handlers.load_pre, "forget_part_keys")):
+        for h in list(lst):
+            if getattr(h, "__name__", "") == name:
+                lst.remove(h)
     for name in ("ssf_xeno_group", "ssf_xeno_cover", "ssf_xeno_part", "ssf_xeno_tint", "ssf_xeno_state", "ssf_show_skin", *SIZE_PROPS.values()):
         if hasattr(S, name):
             delattr(S, name)
@@ -1602,7 +1662,7 @@ def draw(layout, context):
             if handles_held(have["part"]):
                 look.tip(pose, context, "Stowed in this cover the part hangs on its own. The handles work when it is Out.")
             else:
-                look.tip(pose, context, "Drag the tip or the middle handle with G. Key Part Pose saves the pose at this frame.")
+                look.tip(pose, context, "Drag the tip or the middle handle with G. A key on the creature keys the part with it.")
             look.button(pose, "scene_forge.xeno_handles", "Remove Handles", 'X').do = "remove"
         else:
             look.button(pose, "scene_forge.xeno_handles", "Add Posing Handles", 'POSE_HLT').do = "pose"

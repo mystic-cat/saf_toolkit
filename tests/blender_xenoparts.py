@@ -583,6 +583,21 @@ def main():
     check("dragging the tip handle bends the part to it, and the first three bones stay with the middle handle",
           (moved[4] - want_tip).length < 0.003 and (moved[2] - out_plain[2]).length < 0.003 and (moved[4] - out_plain[4]).length > 0.03,
           ((moved[4] - want_tip).length, (moved[2] - out_plain[2]).length))
+    check("the handles are drawn as the creature's are, and the part's own bones cannot be grabbed",
+          part_h.data.display_type == 'OCTAHEDRAL' and all(part_h.data.bones[n].show_wire and not part_h.data.bones[n].hide for n, _b, _c in xb.HANDLES)
+          and all(b.hide for b in part_h.data.bones if not b.name.startswith("Handle_")), part_h.data.display_type)
+    # a key on the creature keys its part's handles on that frame
+    scene.frame_set(7)
+    m_tip = tip.matrix.copy(); m_tip.translation = tip.matrix.translation + Vector((0.0, 0.0, 0.01)); tip.matrix = m_tip
+    body_bone = arm_o.pose.bones[min(5, len(arm_o.pose.bones) - 1)]
+    body_bone.keyframe_insert("location", frame=7)
+    bpy.context.view_layer.update()
+    act_auto = part_h.animation_data.action if part_h.animation_data else None
+    auto = sorted({(fc.data_path.split('"')[1], int(kp.co.x)) for fc in act_auto.fcurves for kp in fc.keyframe_points}) if act_auto else []
+    check("a key on the creature keys the part's two handles on that frame", auto == [("Handle_Part_Middle", 7), ("Handle_Part_Tip", 7)], auto)
+    part_h.animation_data_clear()
+    arm_o.animation_data_clear()
+    scene.frame_set(1)
     res_k = bpy.ops.scene_forge.xeno_handles(do="key")
     act_h = part_h.animation_data.action if part_h.animation_data else None
     keyed = sorted({fc.data_path.split('"')[1] for fc in act_h.fcurves}) if act_h else []
@@ -601,7 +616,8 @@ def main():
     flat = xb.baked_pose(bpy.context, part_h, list(xb.CHAIN))
     res_r = bpy.ops.scene_forge.xeno_handles(do="remove")
     check("Remove Handles takes both off and the part keeps its pose as plain bone turns",
-          res_r == {'FINISHED'} and not xb.has_handles(part_h) and apart(tails(), held) < 0.001
+          res_r == {'FINISHED'} and not xb.has_handles(part_h) and apart(tails(), held) < 0.001 and part_h.data.display_type == 'STICK'
+          and not any(b.hide for b in part_h.data.bones)
           and not any(c.name == xb.HANDLE_IK for n in xb.CHAIN for c in part_h.pose.bones[n].constraints)
           and all((part_h.pose.bones[n].matrix_basis.translation - flat[n].translation).length < 1e-5 for n in xb.CHAIN),
           (res_r, apart(tails(), held)))
