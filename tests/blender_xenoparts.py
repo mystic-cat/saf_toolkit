@@ -426,7 +426,8 @@ def main():
           res == {'FINISHED'} and pair2 is not None and abs(pair2.matrix_world.translation.y - hips2.y) < 0.6      # the starting spot leans toward the tail, as he places them (2.5.94)
           and pair2.matrix_world.translation.z < hips2.z, tuple(round(v, 3) for v in pair2.matrix_world.translation))
     # creatures with no hip bone ride another bone (2.5.94, his word): the manta its tail, the Heatleech its body
-    for race, model, bone in (("MantaA", "Stingray.gltf", "C_tail4"), ("ParasiteA", "Heatleech.gltf", "C_body4")):
+    for race, model, bone in (("MantaA", "Stingray.gltf", "C_tail4"), ("ParasiteA", "Heatleech.gltf", "C_body4"),
+                              ("SwimmerA", "Eel.gltf", "C_spine8"), ("SwimmerA", "Grey Shark.gltf", "C_spine8")):   # swimmers: between spine 8 and 9 (2.5.115, his word)
         beast = bring(scene, model, race)
         arm_b = addon.utils.find_armature_in_hierarchy(beast)
         scene.ssf_xeno_group = "housing"
@@ -434,6 +435,17 @@ def main():
         pair_b = xb.pair_of(arm_b)
         check(f"{model[:-5]} carries its pieces on {bone}", res_b == {'FINISHED'} and pair_b is not None and pair_b.parent_bone == bone,
               (res_b, pair_b and pair_b.parent_bone))
+        if bone == "C_spine8":
+            a8, a9 = (arm_b.matrix_world @ arm_b.pose.bones[n].head for n in ("C_spine8", "C_spine9"))
+            at_b = pair_b.matrix_world.translation
+            along = (a9 - a8).normalized()
+            off = abs((at_b - (a8 + a9) / 2.0).dot(along))
+            check(f"{model[:-5]}: the pieces start between spine 8 and 9, on the midline", off < (a9 - a8).length and abs(at_b.x) < 1e-3,
+                  (round(off, 3), round((a9 - a8).length, 3), tuple(round(v, 3) for v in at_b)))
+            scene.ssf_xeno_group = "opening"
+            res_o = bpy.ops.scene_forge.xeno_add()
+            check(f"{model[:-5]}: the Y Mound goes on too", res_o == {'FINISHED'} and xb.pair_of(arm_b).parent_bone == bone, res_o)
+            scene.ssf_xeno_group = "housing"
     # a save names the bone that carries it (2.5.96): the pieces ride that bone, not the hip bone
     scene.ssf_export_target = other.name
     spine = next(b.name for b in arm2.pose.bones if "spine" in b.name.lower())

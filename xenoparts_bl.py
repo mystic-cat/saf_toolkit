@@ -942,7 +942,7 @@ class SSF_OT_XenoAdd(bpy.types.Operator):
         elif placed == "proposed":
             self.report({'INFO'}, f"This {what} is a suggestion for {species}, worked out from your other placements. Approve it as it is, or change it and save.")
         else:
-            self.report({'INFO'}, f"No placement for {species} yet: placed under the hips. Move it, then Save Placement.")
+            self.report({'INFO'}, f"No placement for {species} yet: placed at the starting spot. Move it, then Save Placement.")
         return {'FINISHED'}
 
 

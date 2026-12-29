@@ -25,9 +25,10 @@ def xeno_species(name, family):
 
 
 # skeletons with no hip bone (his word, 12-29): the manta carries its pieces on a tail bone, the parasite
-# (Heatleech) on the body bone that runs from C_body4 to C_body5, starting at its middle. Swimmers: left out for now.
-OTHER_ANCHORS = ("C_tail4", "C_body4")
-MID_ANCHORS = {"C_body4": "C_body5"}      # start half way to this bone instead of at the anchor's own head
+# (Heatleech) on the body bone that runs from C_body4 to C_body5, starting at its middle. Swimmers (his word, 12-29):
+# between C_spine8 and C_spine9, on C_spine8.
+OTHER_ANCHORS = ("C_tail4", "C_body4", "C_spine8")
+MID_ANCHORS = {"C_body4": "C_body5", "C_spine8": "C_spine9"}      # start half way to this bone instead of at the anchor's own head
 
 
 class XenoError(ValueError):

@@ -254,7 +254,7 @@ def flow(sf):
 
 def main():
     sf = load_addon()
-    check("version 2.5.114", sf.bl_info["version"] == (2, 5, 114), sf.bl_info["version"])
+    check("version 2.5.115", sf.bl_info["version"] == (2, 5, 115), sf.bl_info["version"])
     bpy.context.scene.render.fps = 30
     skeleton, _buffers = sf.packclip.load(TEMPLATE)
     tracks = synthetic_tracks(skeleton)
