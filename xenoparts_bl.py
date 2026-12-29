@@ -34,7 +34,11 @@ FIT_STRETCH = 1.0            # and pull it down by this many times that width, n
 UNDER_ATTR = "ssf_fit_under"   # on the same points: how far below the unmoved part each hangs
 FIT_SHOULDER = 1.5
 LEAD_ATTR = "ssf_fit_lead"     # on a point of a rim's underside: the point of its outside it moves with
-LEAD_REACH = 0.03              # how far to the side that outside point may lie (piece units)
+LEAD_REACH = 0.03              # how far above it that outside point may lie (piece units)
+LEAD_SIDE = 0.012              # and how far to the side
+LEAD_UNDER = 0.35              # a point facing away by less than this is the lip's side or underside: it follows
+LEAD_FACING = 0.5              # a point facing away from the body by more than this (its normal's z) is the outside
+TWIN_ATTR = "ssf_fit_twin"     # on a point of the back-face layer: the point it lies on, whose move it takes exactly
 FIT_TIP = 0.5        # a face the fit tips further than this (the cosine: 60 degrees) moves as one piece instead
 FIT_MARGIN, FIT_REACH = 0.06, 0.30  # the fit looks for the skin from this far outside where it was, this far in
 MOVE_ATTR, REST_ATTR = "ssf_fit_move", "ssf_fit_rest"   # written by the fit on the outer layer for the inner one
@@ -383,20 +387,31 @@ def _fit_room(mesh):
     # only on a cover whose rim is such a lip (the sheaths): on a mound or dome the same rule tipped more
     # faces than it saved (measured on his 106 fitted covers, 12-29)
     piece = xenoparts.piece(library(), mesh.parent.get(PIECE_KEY) if mesh.parent is not None else "") or {}
-    tops = [(i, v) for i, v in enumerate(mesh.data.vertices) if weight[i] > 0.01 and v.normal.z > 0.2] if piece.get("rim_under") else []
+    twin = list(range(len(weight)))
+    tops = [(i, v) for i, v in enumerate(mesh.data.vertices) if weight[i] > 0.01 and v.normal.z > LEAD_FACING] if piece.get("rim_under") else []
     if tops:
-        flat = KDTree(len(tops))
-        for k, (_i, v) in enumerate(tops):
-            flat.insert((v.co.x, v.co.y, 0.0), k)
-        flat.balance()
+        over = tree_of([v.co for _i, v in tops])
         for i, v in enumerate(mesh.data.vertices):
-            if weight[i] <= 0.01 or v.normal.z > 0.2:
+            if weight[i] <= 0.01 or v.normal.z > LEAD_UNDER:
                 continue
-            for _co, k, dist in flat.find_n((v.co.x, v.co.y, 0.0), 6):
+            for _co, k, _dist in over.find_n(v.co, 8):             # the nearest outside point that lies over it
                 top = tops[k][1]
-                if dist <= LEAD_REACH and 0.0 < top.co.z - v.co.z <= LEAD_REACH:
+                if 0.0 < top.co.z - v.co.z <= LEAD_REACH and (top.co.xy - v.co.xy).length <= LEAD_SIDE:
                     lead[i] = tops[k][0]
                     break
+    if piece.get("rim_under"):
+        # the sheath's wall is drawn twice, a second layer facing in on the very same points: each of those
+        # takes the move of the point it lies on, exactly, or the one shows through the other (dark streaks
+        # down the flank, measured on the Akila Apex)
+        every = tree_of([v.co for v in mesh.data.vertices])
+        for i, v in enumerate(mesh.data.vertices):
+            if weight[i] <= 0.01:
+                continue
+            same = [k for _co, k, _d in every.find_range(v.co, 1e-5) if k != i]
+            if same and min(same) < i:
+                twin[i] = min(same)
+    attr = attrs.get(TWIN_ATTR) or attrs.new(TWIN_ATTR, 'INT', 'POINT')
+    attr.data.foreach_set("value", twin)
     attr = attrs.get(LEAD_ATTR) or attrs.new(LEAD_ATTR, 'INT', 'POINT')
     attr.data.foreach_set("value", lead)
 
@@ -522,19 +537,26 @@ def _fit_nodes(body):
     leader = new('GeometryNodeInputNamedAttribute')
     leader.data_type = 'INT'
     leader.inputs["Name"].default_value = LEAD_ATTR
-    led = new('GeometryNodeSampleIndex')
-    led.data_type = 'FLOAT'
-    led.domain = 'POINT'
-    link(keep2.outputs["Geometry"], led.inputs["Geometry"])
-    link(named(MOVE_ATTR), next(i for i in led.inputs if i.enabled and i.name == "Value"))
-    link(next(o for o in leader.outputs if o.enabled and o.name == "Attribute"), led.inputs["Index"])
-    keep3 = new('GeometryNodeStoreNamedAttribute')
-    keep3.data_type = 'FLOAT'
-    keep3.inputs["Name"].default_value = MOVE_ATTR
-    link(keep2.outputs["Geometry"], keep3.inputs["Geometry"])
-    link(math('MINIMUM', named(MOVE_ATTR), next(o for o in led.outputs if o.enabled and o.name == "Value")),
-         next(i for i in keep3.inputs if i.enabled and i.name == "Value"))
-    keep2 = keep3
+    twinned = new('GeometryNodeInputNamedAttribute')
+    twinned.data_type = 'INT'
+    twinned.inputs["Name"].default_value = TWIN_ATTR
+    stage = keep2
+    # twice by the outside over it (a leader may itself have been moved), then the back-face layer by its twin
+    for index, exact in ((leader, False), (leader, False), (twinned, True)):
+        led = new('GeometryNodeSampleIndex')
+        led.data_type = 'FLOAT'
+        led.domain = 'POINT'
+        link(stage.outputs["Geometry"], led.inputs["Geometry"])
+        link(named(MOVE_ATTR), next(i for i in led.inputs if i.enabled and i.name == "Value"))
+        link(next(o for o in index.outputs if o.enabled and o.name == "Attribute"), led.inputs["Index"])
+        theirs = next(o for o in led.outputs if o.enabled and o.name == "Value")
+        kept = new('GeometryNodeStoreNamedAttribute')
+        kept.data_type = 'FLOAT'
+        kept.inputs["Name"].default_value = MOVE_ATTR
+        link(stage.outputs["Geometry"], kept.inputs["Geometry"])
+        link(theirs if exact else math('MINIMUM', named(MOVE_ATTR), theirs), next(i for i in kept.inputs if i.enabled and i.name == "Value"))
+        stage = kept
+    keep2 = stage
     rested = new('GeometryNodeInputNamedAttribute')
     rested.data_type = 'FLOAT_VECTOR'
     rested.inputs["Name"].default_value = REST_ATTR
