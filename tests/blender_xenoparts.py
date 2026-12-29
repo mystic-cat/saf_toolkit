@@ -431,6 +431,19 @@ def main():
         check(f"{model[:-5]} carries its pieces on {bone}", res_b == {'FINISHED'} and pair_b is not None and pair_b.parent_bone == bone,
               (res_b, pair_b and pair_b.parent_bone))
     scene.ssf_export_target = other.name
+    # the model lists say what is placed (2.5.95, his word): this run saved the Siren's cover and part only
+    scene.ssf_selected_race = "QuadrupedA"
+    listed = {i[0]: i[1] for i in addon.utils.get_model_items(None, bpy.context)}
+    races = {i[0]: i[1] for i in addon.utils.get_race_items(None, bpy.context)}
+    saved_now = xp.saved_groups().get("Sirens", set())
+    check("the model list marks a creature with what is saved for it and one with nothing as not placed",
+          listed.get("Sirens.gltf") == "Sirens  (%s)" % xp.placed_mark(saved_now) and saved_now
+          and listed.get("Exorunner.gltf") == "Exorunner  (not placed)", (listed.get("Sirens.gltf"), listed.get("Exorunner.gltf"), saved_now))
+    check("the race list counts the creatures that have both placements, and leaves the human alone",
+          races.get("QuadrupedA", "").startswith("QuadrupedA  (") and races["QuadrupedA"].endswith(" placed)") and races.get("Human") == "Human",
+          (races.get("QuadrupedA"), races.get("Human")))
+    check("the words for each state", [xp.placed_mark(g) for g in ((), ("housing",), ("opening",), ("housing", "opening"))]
+          == ["not placed", "placed: cover only", "placed: Y only", "placed: cover and Y"])
     check("the Y mound button says when a saved one will load", xb.y_button_text("saved") == "Load Saved Y Mound" and xb.y_button_text("proposed") == "Add Y Mound" and xb.y_button_text("") == "Add Y Mound")
     check("the first creature keeps its own pair", xb.pair_of(arm) is not None and xb.pair_of(arm) != pair2)
     picture("exorunner_B2_P4_guess", pair2)

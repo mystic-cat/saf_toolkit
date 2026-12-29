@@ -268,12 +268,46 @@ def hold_target(scene, _depsgraph=None):
         pass
 
 
+def species_of_model(race, stem):
+    """The species name a model file will get when it is brought in (as species_name gives it afterwards)."""
+    if race == "Terrormorph":
+        return "Terrormorph" if stem == "Base" else f"Terrormorph {stem}"
+    return SPECIES_ALIASES.get(stem, stem)
+
+
+def xeno_mark(race, stem):
+    """What the model list says about a creature's xeno placements (2.5.95, his word); '' for a human."""
+    if race == "Human":
+        return ""
+    from . import xenoparts
+    return xenoparts.placed_mark(xenoparts.saved_groups().get(species_of_model(race, stem)))
+
+
+def _race_count(race):
+    """(creatures with both placements saved, creatures) over every model file of a race."""
+    from . import xenoparts
+    saved = xenoparts.saved_groups()
+    stems = set()
+    for root in template_roots():
+        for dirpath, _dirs, files in os.walk(os.path.join(root, race)):
+            stems |= {os.path.splitext(f)[0] for f in files if f.lower().endswith((".gltf", ".glb"))}
+    done = sum(1 for stem in stems if len(saved.get(species_of_model(race, stem), ())) >= 2)
+    return done, len(stems)
+
+
 def get_race_items(self, context):
     names = {"Human"}       # 2.5.86: always there; the VCO bodies are listed under it
     for templates_dir in template_roots():
         if os.path.isdir(templates_dir):
             names |= {d for d in os.listdir(templates_dir) if os.path.isdir(os.path.join(templates_dir, d))}
-    items = [(d, d, f"Select {d} Race") for d in sorted(names)]
+    items = []
+    for d in sorted(names):
+        label = d
+        if d != "Human":
+            done, total = _race_count(d)
+            if total:
+                label = f"{d}  ({done} of {total} placed)"
+        items.append((d, label, f"Select {d} Race"))
     if not items:
         items.append(("NONE", "No Races Found", "Add folders to the templates directory"))
     _race_items[:] = items      # 2.5.82 (review): Blender needs the strings kept alive
@@ -325,7 +359,10 @@ def get_model_items(self, context):
                 if f.lower().endswith((".gltf", ".glb")) and f.lower() not in seen:
                     seen.add(f.lower())
                     display_name = os.path.splitext(f)[0]
-                    items.append((f, display_name, f"Import {display_name}" + (" (your own model)" if mine else "")))
+                    mark = xeno_mark(race, display_name)
+                    items.append((f, f"{display_name}  ({mark})" if mark else display_name,
+                                  f"Import {display_name}" + (" (your own model)" if mine else "")
+                                  + (f". Xeno parts {mark}" if mark else "")))
 
     if race == "Human":
         from . import vco

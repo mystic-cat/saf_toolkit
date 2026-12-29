@@ -775,6 +775,7 @@ Where things are kept:
 
 - The library is in the add-on, `xenoparts/`: one `.blend` per piece with small preview pictures inside, and `library.json` naming them. The Siren's placement that passed in game comes with it (`xenoparts/placements.json`), so a Siren gets its pieces in the proven place.
 - Your placements are in `%LOCALAPPDATA%\StellarSceneForge\xeno_placements.json`, outside the add-on, so an update keeps them. Each record holds the species, the cover, the part, the hip bone, the pair's place on that bone, each piece's place in the pair, the colour, and the same numbers as position, rotation and size to read. With the fit on, the cover's fitted shape is saved beside it in `xeno_fits/`.
+- The **Bring in a model** lists say what is placed: each creature shows `(not placed)`, `(placed: cover only)`, `(placed: Y only)` or `(placed: cover and Y)` after its name, from your own saved placements, and each race shows how many of its creatures have both.
 - Size has sliders under Move, Turn, Size: **Size, Both** sizes the cover and part together, **Cover Only** and **Part Only** size one on top of that (the Y Mound has one **Size** slider). Drag, or double click to type a number. They are saved with the placement, and S in the view still works.
 - Every species comes with two starting spots nobody has looked at. They are moved toward where placements get saved by `tools/xeno_learn_starts.py`: the cover and part under the hips, a little toward the tail and tilted, and the Y mound beside it, turned round. Move them from there and save. Creatures with no hip bone ride another bone: the manta family rides `C_tail4`, the Heatleech rides `C_body4` (starting half way to `C_body5`). Swimmers have no bone chosen yet. A cover's inner layer (the flesh in the Flap Dome and Y Mound) moves with its outer layer when the fit is on.
 
@@ -782,7 +783,7 @@ What it does not do yet: the clip export leaves these pieces out, so a clip made
 
 Rebuilding the library from the working files: `tools/xenolib_build.py` and `tools/xeno_siren_place.py` (see each file's header).
 
-Tested without the game: `tests/blender_xenoparts.py` (69 checks), `tests/test_xenoparts.py` (11 tests). Not tested: in a Blender window by hand, and any of it in game.
+Tested without the game: `tests/blender_xenoparts.py` (72 checks), `tests/test_xenoparts.py` (11 tests). Not tested: in a Blender window by hand, and any of it in game.
 
 ## Folder structure
 

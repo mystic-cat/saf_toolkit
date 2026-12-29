@@ -66,6 +66,42 @@ def placements_path(env=None):
     return os.path.join(base, "StellarSceneForge", "xeno_placements.json")
 
 
+_saved = {"stamp": None, "by_species": {}}
+
+
+def saved_groups(path=None):
+    """{species: {"housing", "opening"}} for what he has saved himself (his file only, not the starting spots).
+    Read again only when the file changes: the model list asks on every redraw."""
+    path = path or placements_path()
+    try:
+        stamp = (path, os.path.getmtime(path))
+    except OSError:
+        stamp = (path, None)
+    if stamp != _saved["stamp"]:
+        found = {}
+        if stamp[1] is not None:
+            try:
+                for rec in _read(path).values():
+                    if not rec.get("proposed"):
+                        found.setdefault(rec.get("species", ""), set()).add(rec.get("group", "housing"))
+            except (OSError, ValueError, AttributeError):
+                found = {}
+        _saved.update(stamp=stamp, by_species=found)
+    return _saved["by_species"]
+
+
+def placed_mark(groups):
+    """The words the model list shows after a creature's name."""
+    groups = set(groups or ())
+    if {"housing", "opening"} <= groups:
+        return "placed: cover and Y"
+    if "housing" in groups:
+        return "placed: cover only"
+    if "opening" in groups:
+        return "placed: Y only"
+    return "not placed"
+
+
 def shipped_path(folder=None):
     return os.path.join(folder or LIB_DIR, "placements.json")
 
