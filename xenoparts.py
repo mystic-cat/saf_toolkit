@@ -13,6 +13,17 @@ PLACEMENTS_ENV = "SSF_XENO_PLACEMENTS"
 NONE = "NONE"
 IDENTITY = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
 HIP_BONES = ("C_hips", "C_Hips", "C_hips1", "C_Hips1")
+# different creatures that carry the same name in different families (2.5.97): their placements are kept
+# apart by the family, or one would load the other's and saving one would replace the other's
+SHARED_NAMES = ("Blob", "Glider")
+
+
+def xeno_species(name, family):
+    """The name a creature's placements are kept under."""
+    family = family[:-4] if family.endswith("Race") else family
+    return f"{name} ({family})" if name in SHARED_NAMES and family else name
+
+
 # skeletons with no hip bone (his word, 12-29): the manta carries its pieces on a tail bone, the parasite
 # (Heatleech) on the body bone that runs from C_body4 to C_body5, starting at its middle. Swimmers: left out for now.
 OTHER_ANCHORS = ("C_tail4", "C_body4")
@@ -90,16 +101,42 @@ def saved_groups(path=None):
     return _saved["by_species"]
 
 
-def placed_mark(groups):
-    """The words the model list shows after a creature's name."""
-    groups = set(groups or ())
-    if {"housing", "opening"} <= groups:
-        return "placed: cover and Y"
-    if "housing" in groups:
-        return "placed: cover only"
-    if "opening" in groups:
-        return "placed: Y only"
-    return "not placed"
+_everything = {"stamp": None, "all": {}}
+
+
+def all_placements():
+    """His saves over the add-on's suggestions, read again only when either file changes."""
+    files = (placements_path(), shipped_path())
+    stamp = tuple((f, os.path.getmtime(f) if os.path.isfile(f) else 0) for f in files)
+    if stamp != _everything["stamp"]:
+        try:
+            found = load_placements()
+        except (XenoError, OSError, ValueError):
+            found = {}
+        _everything.update(stamp=stamp, all=found)
+    return _everything["all"]
+
+
+def status_of(species, placements=None):
+    """{"housing": how, "opening": how} for a species: "saved" (his own, done), "suggested" (worked out from his
+    other placements, waiting for him to approve or change), or "" (nothing to load)."""
+    placements = all_placements() if placements is None else placements
+    out = {}
+    for group in GROUPS:
+        rec, how = find(placements, species, group)
+        if how == "proposed":
+            how = "suggested" if (group == "opening" or rec.get("cover", NONE) != NONE) else ""
+        out[group] = how
+    return out
+
+
+def placed_mark(status):
+    """The words the model list shows after a creature's name (2.5.97): done, to approve, or what is which."""
+    cover, y = status.get("housing", ""), status.get("opening", "")
+    if cover == y:
+        return {"saved": "done", "suggested": "to approve", "": "not placed"}[cover]
+    word = {"saved": "done", "suggested": "to approve", "": "not placed"}
+    return f"cover {word[cover]}, Y {word[y]}"
 
 
 def shipped_path(folder=None):

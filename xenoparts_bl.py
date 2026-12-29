@@ -116,7 +116,7 @@ def body_meshes(top):
 
 
 def species_of(top):
-    return utils.species_name(top) or utils._clean(top.name)
+    return xenoparts.xeno_species(utils.species_name(top) or utils._clean(top.name), utils.get_race_stamp(top))
 
 
 def bone_world(arm, bone):
@@ -492,7 +492,29 @@ def wanted(scene):
 
 def y_button_text(how):
     """The Y mound side has one button; it says so when the species has a saved Y mound (2.5.92, his word)."""
-    return "Load Saved Y Mound" if how == "saved" else "Add Y Mound"
+    return {"saved": "Load Saved Y Mound", "proposed": "Load Suggested Y Mound"}.get(how, "Add Y Mound")
+
+
+LOADED_KEY = "ssf_xeno_suggested"
+
+
+def _stamp(pair):
+    """Where the pair and its pieces are and which pieces they are, as plain numbers and words."""
+    have = rigs_of(pair)
+    out = [v for row in pair.matrix_basis for v in row]
+    for kind in KINDS:
+        out += [v for row in have[kind].matrix_basis for v in row] if kind in have else [0.0] * 16
+    return out, ",".join((have[k].get(PIECE_KEY) if k in have else xenoparts.NONE) for k in KINDS)
+
+
+def untouched(arm, pair, rec):
+    """True while what is on the model is still exactly the suggestion that was loaded: same pieces, not moved."""
+    if pair is None or rec is None or LOADED_KEY not in pair or pair.parent_bone != rec.get("bone"):
+        return False
+    numbers, pieces = _stamp(pair)
+    was = list(pair[LOADED_KEY])
+    return pair.get(LOADED_KEY + "_pieces") == pieces and len(was) == len(numbers) \
+        and max(abs(a - b) for a, b in zip(was, numbers)) < 1e-5
 
 
 def names_of(rec):
@@ -527,8 +549,8 @@ class SSF_OT_XenoAdd(bpy.types.Operator):
         if rec is not None and rec.get("bone") not in arm.pose.bones:
             rec, how = None, ""
         if self.saved:
-            if rec is None or how != "saved":
-                self.report({'WARNING'}, f"Nothing is saved for {species} here yet.")
+            if rec is None or (group == "housing" and rec.get("cover", xenoparts.NONE) == xenoparts.NONE):
+                self.report({'WARNING'}, f"Nothing is saved or suggested for {species} here yet.")
                 return {'CANCELLED'}
             if group == "housing":
                 for kind in KINDS:
@@ -595,13 +617,18 @@ class SSF_OT_XenoAdd(bpy.types.Operator):
         pair[STATE_KEY] = scene.ssf_xeno_state
         pair[TINT_KEY] = scene.ssf_xeno_tint
         select_only(context, pair)
+        context.view_layer.update()
+        if fresh and placed == "proposed":      # remembered, so the panel can offer Approve until he changes it
+            pair[LOADED_KEY], pair[LOADED_KEY + "_pieces"] = _stamp(pair)
+        elif LOADED_KEY in pair:
+            del pair[LOADED_KEY]
         what = GROUP_LABEL[group].lower()
         if not fresh:
             self.report({'INFO'}, "Swapped; where you have it now is kept. Save Placement keeps it for this species.")
         elif placed == "saved":
             self.report({'INFO'}, f"Placed where the {what} is saved on {species}.")
         elif placed == "proposed":
-            self.report({'INFO'}, f"No {what} is saved on {species} yet: placed at a starting spot. Move it, then Save Placement.")
+            self.report({'INFO'}, f"This {what} is a suggestion for {species}, worked out from your other placements. Approve it as it is, or change it and save.")
         else:
             self.report({'INFO'}, f"No placement for {species} yet: placed under the hips. Move it, then Save Placement.")
         return {'FINISHED'}
@@ -834,9 +861,9 @@ def draw(layout, context):
     if not same:
         text = "Swap to These" if on_model else ("Add to Model" if group == "housing" else y_button_text(how))
         look.button(body, "scene_forge.xeno_add", text, 'IMPORT', main=True)
-    if how == "saved" and group == "housing" and rec.get("cover", xenoparts.NONE) != xenoparts.NONE \
+    if how and group == "housing" and rec.get("cover", xenoparts.NONE) != xenoparts.NONE \
             and not (on_model and all((have[k].get(PIECE_KEY) if k in have else xenoparts.NONE) == rec.get(k) for k in KINDS)):
-        op = body.operator("scene_forge.xeno_add", text=f"Load Saved: {names_of(rec)}", icon='FILE_REFRESH')
+        op = body.operator("scene_forge.xeno_add", text=f"Load {'Saved' if how == 'saved' else 'Suggested'}: {names_of(rec)}", icon='FILE_REFRESH')
         op.saved = True
     if not on_model:
         if have:
@@ -865,7 +892,11 @@ def draw(layout, context):
         on = fit_is_on(have["cover"])
         row = look.buttons(body)
         row.operator("scene_forge.xeno_fit", text="Fit Edge to Body", icon='MOD_SHRINKWRAP', depress=on)
-    look.button(body, "scene_forge.xeno_save", f"Save {GROUP_LABEL[group]} for {species}", 'FILE_TICK', main=True)
+    if how == "proposed" and untouched(arm, pair, rec):
+        look.tip(body, context, "This is a suggestion worked out from your other placements. Approve it as it is, or change it and save.")
+        look.button(body, "scene_forge.xeno_save", f"Approve {GROUP_LABEL[group]} for {species}", 'CHECKMARK', main=True)
+    else:
+        look.button(body, "scene_forge.xeno_save", f"Save {GROUP_LABEL[group]} for {species}", 'FILE_TICK', main=True)
     look.button(body, "scene_forge.xeno_remove", "Remove from Model", 'TRASH')
 
 

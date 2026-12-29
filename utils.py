@@ -280,18 +280,17 @@ def xeno_mark(race, stem):
     if race == "Human":
         return ""
     from . import xenoparts
-    return xenoparts.placed_mark(xenoparts.saved_groups().get(species_of_model(race, stem)))
+    return xenoparts.placed_mark(xenoparts.status_of(xenoparts.xeno_species(species_of_model(race, stem), race)))
 
 
 def _race_count(race):
     """(creatures with both placements saved, creatures) over every model file of a race."""
     from . import xenoparts
-    saved = xenoparts.saved_groups()
     stems = set()
     for root in template_roots():
         for dirpath, _dirs, files in os.walk(os.path.join(root, race)):
             stems |= {os.path.splitext(f)[0] for f in files if f.lower().endswith((".gltf", ".glb"))}
-    done = sum(1 for stem in stems if len(saved.get(species_of_model(race, stem), ())) >= 2)
+    done = sum(1 for stem in stems if set(xenoparts.status_of(xenoparts.xeno_species(species_of_model(race, stem), race)).values()) == {"saved"})
     return done, len(stems)
 
 
@@ -306,7 +305,7 @@ def get_race_items(self, context):
         if d != "Human":
             done, total = _race_count(d)
             if total:
-                label = f"{d}  ({done} of {total} placed)"
+                label = f"{d}  ({done} of {total} done)"
         items.append((d, label, f"Select {d} Race"))
     if not items:
         items.append(("NONE", "No Races Found", "Add folders to the templates directory"))

@@ -1,30 +1,38 @@
-"""Move the starting spots nobody has looked at toward where he puts things (2.5.94). Plain Python, no Blender.
+"""Suggest both placements for every creature he has not placed, from the ones he has (2.5.97). Plain Python.
 
-His saved placements (%LOCALAPPDATA%/StellarSceneForge/xeno_placements.json) are compared with the starting
-spots they came from. For each skeleton family (the model folder: BipedA, QuadrupedC ...) the middle value of
-his changes is taken: how far toward the tail, how far out of the body, how much tilt, what size. A family with
-fewer than two of his placements gets the middle value over all of them. The Y mound's starting spot is set against the cover
-and part's the way he sets it (beside it, turned round), not the way it sat on the Siren.
+His saved placements (%LOCALAPPDATA%/StellarSceneForge/xeno_placements.json) are compared with the first guess
+each started from (under the anchor bone, on the underside). Per skeleton family (the model folder: BipedA,
+QuadrupedA ...) the middle value of his changes is taken:
+  - the cover and part: how far toward the tail, how far out of the body, how much tilt, what size against the guess;
+  - the Y mound: where it sits against the cover and part, its tilt, and its size against the cover's.
+A family with fewer than two of his placements uses the middle value over all of them.
+Which cover and part a creature is given follows his own mix: the pairs he chose in that family, dealt out
+in turn by the creature's name (so a run gives the same answer each time); a family he has not touched is
+dealt from all his pairs. Fit Edge to Body is set the way he mostly leaves it for that kind of cover.
 
-His own saves are never written to. A starting spot keeps its first guess as "guess_pair", so running this
-again after he saves more starts from the guess, not from the last run.
-
-Species listed in COPIES take another species' saved placements whole (same skeleton, his word 12-29).
+Each suggestion is marked "proposed": the panel offers it as "Load Suggested", and Approve or Save turns it
+into his own. His own saves are never written to. Every suggestion keeps the first guess as "guess_pair", so
+running this again after he saves more starts from the guess, not from the last run.
 
   python tools/xeno_learn_starts.py [--dry]
 """
+import collections
 import json
 import math
 import os
 import statistics
 import sys
+import zlib
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.dirname(REPO))
 SHIPPED = os.path.join(REPO, "xenoparts", "placements.json")
+TEMPLATES = os.path.join(REPO, "templates")
 HIS = os.path.join(os.environ.get("LOCALAPPDATA", ""), "StellarSceneForge", "xeno_placements.json")
-COPIES = {"Terrormorph Anomaly": "Terrormorph", "Terrormorph Plated": "Terrormorph"}
 SKIP_LEARNING_FROM = ("Sirens",)      # the Siren's are the proven ones the pieces were shaped on, not a change to a guess
+ALIASES = {"Maggot": "Xenogrub"}      # as utils.SPECIES_ALIASES
+SHARED_NAMES = ("Blob", "Glider")     # as xenoparts.SHARED_NAMES
+MIN_SAMPLES = 2      # one placement is one creature's shape, not its family's habit
+IDENTITY = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
 
 
 def mat(values):
@@ -67,27 +75,35 @@ def change(y, z, tilt, size, turned=False):
     return [[rot[r][c2] * size for c2 in range(3)] + [(0.0, y, z)[r]] for r in range(3)] + [[0.0, 0.0, 0.0, 1.0]]
 
 
-def family_of(rec):
-    note = rec.get("readable", {}).get("note", "")
-    mark = "xeno_batch_place.py from "
-    return note.split(mark)[1].split("/")[0] if mark in note else ""
+def families():
+    """{species name as the placements keep it: family} from the add-on's model folders."""
+    out = {}
+    for family in sorted(os.listdir(TEMPLATES)):
+        if family == "Human" or not os.path.isdir(os.path.join(TEMPLATES, family)):
+            continue
+        for _dp, _dirs, files in os.walk(os.path.join(TEMPLATES, family)):
+            for f in files:
+                if not f.lower().endswith((".gltf", ".glb")):
+                    continue
+                stem = os.path.splitext(f)[0]
+                name = ("Terrormorph" if stem == "Base" else "Terrormorph " + stem) if family == "Terrormorph" else ALIASES.get(stem, stem)
+                out[f"{name} ({family})" if name in SHARED_NAMES else name] = family
+    return out
 
 
 def middle(rows):
-    return tuple(statistics.median(r[i] for r in rows) for i in range(4))
-
-
-MIN_SAMPLES = 2      # one placement is one creature's shape, not its family's habit
+    return tuple(statistics.median(r[i] for r in rows) for i in range(len(rows[0])))
 
 
 def pick(table, fam, everyone):
-    """A family's own middle values when he has placed two or more of it; otherwise everyone's, with the
-    family's size if he gave one in a sane range."""
+    """A family's own middle values when he has placed two or more of it; otherwise everyone's."""
     rows = table.get(fam, [])
-    if len(rows) >= MIN_SAMPLES:
-        return middle(rows)
-    size = middle(rows)[3] if rows else 1.0
-    return everyone[:3] + (size if 0.5 <= size <= 2.0 else 1.0,)
+    return (middle(rows), fam) if len(rows) >= MIN_SAMPLES else (everyone, "all families")
+
+
+def deal(options, name):
+    """One of the options, the same one every run for the same name."""
+    return options[zlib.crc32(name.encode("utf-8")) % len(options)]
 
 
 def main():
@@ -99,74 +115,90 @@ def main():
     if os.path.exists(HIS):
         with open(HIS, encoding="utf-8") as fh:
             his = json.load(fh)["placements"]
-    family = {rec["species"]: family_of(rec) for key, rec in placed.items() if key.endswith("|housing")}
+    family = families()
     for key, rec in placed.items():       # the first guess is kept beside every starting spot
         if rec.get("proposed") and "guess_pair" not in rec and key.endswith("|housing"):
             rec["guess_pair"] = list(rec["pair"])
 
-    housing, opening = {}, {}
+    housing, opening, pairs, fits = {}, {}, {}, {"housing": {}, "opening": []}
     for key, rec in his.items():
         species = rec["species"]
+        fam = family.get(species, "")
+        if rec["group"] == "housing":
+            pairs.setdefault(fam, []).append((rec["cover"], rec["part"]))
+            fits["housing"].setdefault(rec["cover"], []).append(bool(rec.get("fit_edge")))
+        else:
+            fits["opening"].append(bool(rec.get("fit_edge")))
         if species in SKIP_LEARNING_FROM:
             continue
         start = placed.get(species + "|housing")
-        if rec["group"] == "housing" and start is not None and start.get("guess_pair") and start["bone"] == rec["bone"]:
+        if rec["group"] == "housing" and start is not None and start.get("guess_pair") and start.get("guess_bone", start["bone"]) == rec["bone"]:
             d = mul(inv(mat(start["guess_pair"])), mat(rec["pair"]))
-            housing.setdefault(family.get(species, ""), []).append((d[1][3], d[2][3], tilt_of(d), size_of(d)))
+            housing.setdefault(fam, []).append((d[1][3], d[2][3], tilt_of(d), size_of(d)))
         mine = his.get(species + "|housing")
         if rec["group"] == "opening" and mine is not None and mine["bone"] == rec["bone"]:
             d = mul(inv(mat(mine["pair"])), mat(rec["pair"]))
             flipped = [[-d[r][0], -d[r][1], d[r][2], d[r][3]] for r in range(3)] + [d[3]]     # take the half turn out
-            opening.setdefault(family.get(species, ""), []).append((d[1][3], d[2][3], tilt_of(flipped), size_of(d)))
+            opening.setdefault(fam, []).append((d[1][3], d[2][3], tilt_of(flipped), size_of(d)))
     if not housing:
         print("nothing saved to learn from")
         return
     all_h = middle([r for rows in housing.values() for r in rows])
     all_y = middle([r for rows in opening.values() for r in rows]) if opening else (-0.07, -0.015, 5.0, 1.0)
-    all_h = all_h[:3] + (1.0,)      # size is a thing of the family, not of all creatures
-    all_y = all_y[:3] + (1.0,)
+    all_pairs = [p for rows in pairs.values() for p in rows]
+    fit_cover = {cover: sum(v) * 2 >= len(v) for cover, v in fits["housing"].items()}
+    fit_y = sum(fits["opening"]) * 2 >= len(fits["opening"]) if fits["opening"] else True
     print("learned from %d cover and part placements and %d Y mound placements" % (
         sum(map(len, housing.values())), sum(map(len, opening.values()))))
-    print("  all families: cover and part  toward the head %+.3f m, out of the body %+.3f m, tilt %+.1f deg" % all_h[:3])
-    print("  all families: Y mound against the cover  %+.3f m, %+.3f m, tilt %+.1f deg" % all_y[:3])
+    line = "  %-13s %-3s cover: toward the head %+.3f m, out %+.3f m, tilt %+5.1f deg, size x%.2f"
+    print(line % (("all families", len(all_pairs)) + all_h))
+    print("  %-13s %-3s Y against the cover: %+.3f m, %+.3f m, tilt %+5.1f deg, size x%.2f" % (("all families", "") + all_y))
     for fam in sorted(housing):
-        print("  %-12s (%d): %+.3f m, %+.3f m, tilt %+.1f deg, size x%.2f" % ((fam, len(housing[fam])) + middle(housing[fam])))
+        print(line % ((fam, len(housing[fam])) + middle(housing[fam])) + ("" if len(housing[fam]) >= MIN_SAMPLES else "   (one only: not used alone)"))
+    print("  he chose:", dict(collections.Counter("%s+%s" % p for p in all_pairs).most_common()))
+    print("  fit on by cover:", fit_cover, "Y mound:", fit_y)
 
-    moved = copied = 0
-    for key, rec in placed.items():
-        if not key.endswith("|housing") or not rec.get("proposed"):
-            continue
+    made = 0
+    counts = collections.Counter()
+    for key in sorted(k for k in placed if k.endswith("|housing")):
+        rec = placed[key]
         species = rec["species"]
-        if species + "|housing" in his or species in COPIES:
+        if not rec.get("proposed") or not rec.get("guess_pair"):
             continue
         fam = family.get(species, "")
-        h, y = pick(housing, fam, all_h), pick(opening, fam, all_y)
-        new = mul(mat(rec["guess_pair"]), change(*h))
-        rec["pair"] = flat(new)
-        rec["learned"] = {"from": fam if len(housing.get(fam, [])) >= MIN_SAMPLES else "all families", "toward_head_m": round(h[0], 4),
-                          "out_of_body_m": round(h[1], 4), "tilt_deg": round(h[2], 2), "size_times": round(h[3], 3)}
+        h, h_from = pick(housing, fam, all_h)
+        y, y_from = pick(opening, fam, all_y)
+        mine = his.get(species + "|housing")
+        if "guess_bone" in rec:       # the check moved it to a better bone: the guess is in the first one
+            rec["bone"] = rec.pop("guess_bone")
+        rec.pop("checked", None)
+        if mine is None:
+            cover, part = deal(sorted(set(pairs.get(fam) or all_pairs)), species)
+            new = mul(mat(rec["guess_pair"]), change(*h))
+            rec.update(pair=flat(new), cover=cover, part=part, fit_edge=fit_cover.get(cover, True),
+                       cover_local=list(IDENTITY), part_local=list(IDENTITY), suggested=True)
+            rec["learned"] = {"from": h_from, "toward_head_m": round(h[0], 4), "out_of_body_m": round(h[1], 4),
+                              "tilt_deg": round(h[2], 2), "size_times": round(h[3], 3),
+                              "cover_and_part_from": fam if pairs.get(fam) else "all families"}
+            rec["readable"] = {"note": "suggested from his placements (%s); waiting for him to approve or change" % h_from}
+            counts[cover + "+" + part] += 1
+            made += 1
+            base, bone = new, rec["bone"]
+        else:
+            base, bone = mat(mine["pair"]), mine["bone"]
         other = placed.get(species + "|opening")
-        if other is not None and other.get("proposed") and species + "|opening" not in his:
-            other["pair"] = flat(mul(new, change(*y, turned=True)))
-            other["bone"] = rec["bone"]
-            other["readable"] = {"note": "starting spot for the Y mound: beside the species' cover and part, turned round, the way he places it; nobody has looked at it"}
-        moved += 1
-    for species, source in COPIES.items():
-        for group in ("housing", "opening"):
-            src = his.get(source + "|" + group)
-            key = species + "|" + group
-            if src is None or key in his or key not in placed or not placed[key].get("proposed"):
-                continue
-            guess = placed[key].get("guess_pair")
-            rec = json.loads(json.dumps(src))
-            rec.update(species=species, proposed=True, fit_file="")
-            rec["readable"] = {"note": "starting spot copied from his saved %s placement (same skeleton); nobody has looked at it on this one" % source,
-                               "pair_in_hip_bone": src.get("readable", {}).get("pair_in_hip_bone")}
-            if guess:
-                rec["guess_pair"] = guess
-            placed[key] = rec
-            copied += 1
-    print("%d species' starting spots moved, %d placements copied" % (moved, copied))
+        if species + "|opening" not in his:
+            if other is None:
+                other = placed[species + "|opening"] = {"species": species, "group": "opening", "proposed": True}
+            other.pop("guess_bone", None)
+            other.pop("checked", None)
+            other.update(species=species, group="opening", cover="B5", part="NONE", bone=bone, proposed=True, suggested=True,
+                         pair=flat(mul(base, change(*y, turned=True))), cover_local=list(IDENTITY), part_local=list(IDENTITY),
+                         fit_edge=fit_y, fit_file="", tint=other.get("tint", "default"), sources=other.get("sources", {}),
+                         saved=other.get("saved", ""))
+            other["readable"] = {"note": "suggested Y mound: beside the cover and part, turned round, the way he places it (%s); waiting for him to approve or change" % y_from}
+    print("%d creatures given a suggested cover with part and a suggested Y mound" % made)
+    print("  suggested mix:", dict(counts.most_common()))
     if dry:
         return
     with open(SHIPPED, "w", encoding="utf-8", newline="\n") as fh:

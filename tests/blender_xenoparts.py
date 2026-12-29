@@ -361,7 +361,7 @@ def main():
     scene.ssf_xeno_group = "opening"
     got = drawn(xb, scene)
     check("the Y mound's side shows no cover or part chooser and an Add Y Mound button",
-          got["props"] == ["ssf_xeno_group", "ssf_xeno_tint"] and ("scene_forge.xeno_add", "Add Y Mound") in got["ops"], got)
+          got["props"] == ["ssf_xeno_group", "ssf_xeno_tint"] and any(o[0] == "scene_forge.xeno_add" and o[1] in ("Add Y Mound", "Load Suggested Y Mound") for o in got["ops"]), got)
     bpy.ops.scene_forge.xeno_add()
     have = xb.rigs_of(pair)
     check("adding the Y mound takes the cover and part off: one at a time, and never a part with it",
@@ -443,20 +443,44 @@ def main():
     check("a save that names another bone is carried by that bone, at the same spot",
           pair3 is not None and pair3.parent_bone == spine and (pair3.matrix_world.translation - spot).length < 1e-4,
           (pair3 and pair3.parent_bone, spine))
-    # the model lists say what is placed (2.5.95, his word): this run saved the Siren's cover and part only
+    # the model lists say what is done and what waits for him (2.5.97, his word)
     scene.ssf_selected_race = "QuadrupedA"
     listed = {i[0]: i[1] for i in addon.utils.get_model_items(None, bpy.context)}
     races = {i[0]: i[1] for i in addon.utils.get_race_items(None, bpy.context)}
-    saved_now = xp.saved_groups().get("Sirens", set())
-    check("the model list marks a creature with what is saved for it and one with nothing as not placed",
-          listed.get("Sirens.gltf") == "Sirens  (%s)" % xp.placed_mark(saved_now) and saved_now
-          and listed.get("Nailtail.gltf") == "Nailtail  (not placed)", (listed.get("Sirens.gltf"), listed.get("Nailtail.gltf"), saved_now))
-    check("the race list counts the creatures that have both placements, and leaves the human alone",
-          races.get("QuadrupedA", "").startswith("QuadrupedA  (") and races["QuadrupedA"].endswith(" placed)") and races.get("Human") == "Human",
+    check("the model list marks a creature he has saved as done and one with only suggestions as to approve",
+          listed.get("Sirens.gltf") == "Sirens  (done)" and listed.get("Nailtail.gltf") == "Nailtail  (to approve)",
+          (listed.get("Sirens.gltf"), listed.get("Nailtail.gltf"), xp.status_of("Sirens"), xp.status_of("Nailtail")))
+    check("the race list counts the creatures that are done, and leaves the human alone",
+          races.get("QuadrupedA", "").startswith("QuadrupedA  (") and races["QuadrupedA"].endswith(" done)") and races.get("Human") == "Human",
           (races.get("QuadrupedA"), races.get("Human")))
-    check("the words for each state", [xp.placed_mark(g) for g in ((), ("housing",), ("opening",), ("housing", "opening"))]
-          == ["not placed", "placed: cover only", "placed: Y only", "placed: cover and Y"])
-    check("the Y mound button says when a saved one will load", xb.y_button_text("saved") == "Load Saved Y Mound" and xb.y_button_text("proposed") == "Add Y Mound" and xb.y_button_text("") == "Add Y Mound")
+    check("the words for each state", [xp.placed_mark({"housing": a, "opening": b}) for a, b in
+                                      (("", ""), ("saved", "saved"), ("suggested", "suggested"), ("saved", "suggested"), ("suggested", "saved"), ("saved", ""))]
+          == ["not placed", "done", "to approve", "cover done, Y to approve", "cover to approve, Y done", "cover done, Y not placed"])
+    check("creatures that share a name in two families keep their placements apart",
+          xp.xeno_species("Glider", "HexapodARace") == "Glider (HexapodA)" and xp.xeno_species("Glider", "FlyerA") == "Glider (FlyerA)"
+          and xp.xeno_species("Dodo", "BipedA") == "Dodo")
+    # a suggestion: Load Suggested brings its cover and part, the button says Approve until he moves it, and saving makes it his
+    nail = bring(scene, "Nailtail.gltf")
+    arm_n = addon.utils.find_armature_in_hierarchy(nail)
+    scene.ssf_xeno_group = "housing"
+    rec_n, how_n = xp.find(xb.placements(), "Nailtail", "housing")
+    res_n = bpy.ops.scene_forge.xeno_add(saved=True)
+    pair_n = xb.pair_of(arm_n)
+    got_n = drawn(xb, scene)
+    check("Load Suggested puts the suggested cover and part on, and the button offers to approve it",
+          how_n == "proposed" and res_n == {'FINISHED'} and xb.rigs_of(pair_n)["cover"].get(xb.PIECE_KEY) == rec_n["cover"]
+          and xb.untouched(arm_n, pair_n, rec_n) and any(o[1].startswith("Approve Cover and Part for Nailtail") for o in got_n["ops"]),
+          (how_n, res_n, [o for o in got_n["ops"] if o[0] == "scene_forge.xeno_save"]))
+    pair_n.location.x += 0.01
+    bpy.context.view_layer.update()
+    got_n = drawn(xb, scene)
+    check("once he moves it the button says Save", any(o[1].startswith("Save Cover and Part for Nailtail") for o in got_n["ops"]),
+          [o for o in got_n["ops"] if o[0] == "scene_forge.xeno_save"])
+    bpy.ops.scene_forge.xeno_save()
+    check("saving makes it his and the list says so", xp.status_of("Nailtail") == {"housing": "saved", "opening": "suggested"}
+          and xp.placed_mark(xp.status_of("Nailtail")) == "cover done, Y to approve", xp.status_of("Nailtail"))
+    scene.ssf_export_target = other.name
+    check("the Y mound button says what will load", [xb.y_button_text(h) for h in ("saved", "proposed", "")] == ["Load Saved Y Mound", "Load Suggested Y Mound", "Add Y Mound"])
     check("the first creature keeps its own pair", xb.pair_of(arm) is not None and xb.pair_of(arm) != pair2)
     picture("exorunner_B2_P4_guess", pair2)
 
