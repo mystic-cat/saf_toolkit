@@ -697,6 +697,11 @@ class SSF_OT_XenoAdd(bpy.types.Operator):
             if "cover" in have:
                 dress_cover(have["cover"], species)
             pose_pair(pair, scene.ssf_xeno_state)
+            if fresh and rec is not None and placed == "saved" and rec.get("tint"):
+                try:                     # his saved colour comes back with his placement (2.5.105: it loaded as Default)
+                    scene.ssf_xeno_tint = rec["tint"]
+                except TypeError:        # a colour the library no longer has: the one chosen now stays
+                    pass
             apply_tint(have.values(), scene.ssf_xeno_tint)
             if "cover" in have:
                 set_fit(top, have["cover"], fit)

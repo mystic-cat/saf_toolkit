@@ -474,6 +474,17 @@ def main():
           how_n == "proposed" and res_n == {'FINISHED'} and xb.rigs_of(pair_n)["cover"].get(xb.PIECE_KEY) == rec_n["cover"]
           and xb.untouched(arm_n, pair_n, rec_n) and any(o[1].startswith("Approve Cover and Part for Nailtail") for o in got_n["ops"]),
           (how_n, res_n, [o for o in got_n["ops"] if o[0] == "scene_forge.xeno_save"]))
+    # a saved colour comes back with its placement (2.5.105, his report: it loaded as Default)
+    scene.ssf_xeno_tint = "blue"
+    bpy.ops.scene_forge.xeno_save()
+    scene.ssf_xeno_tint = "default"
+    bpy.ops.scene_forge.xeno_add(saved=True)
+    pair_n = xb.pair_of(arm_n)
+    hues = [m.node_tree.nodes[xb.TINT_NODE].inputs["Hue"].default_value for r in xb.rigs_of(pair_n).values() for o in xb.meshes_of(r)
+            for m in o.data.materials if m and xb.TINT_NODE in m.node_tree.nodes]
+    check("loading a saved placement brings its saved colour back onto the pieces",
+          scene.ssf_xeno_tint == "blue" and pair_n.get(xb.TINT_KEY) == "blue" and hues and all(abs(h - xp.tint_values(xb.library(), "blue")[0]) < 1e-6 for h in hues),
+          (scene.ssf_xeno_tint, pair_n.get(xb.TINT_KEY), hues[:2]))
     # Centre on Body (2.5.103, his word: centring by eye is not accurate): on the midline, squared, the rest kept
     import math as _math
     from mathutils import Matrix as _M
