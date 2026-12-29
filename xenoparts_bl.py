@@ -38,6 +38,9 @@ LEAD_REACH = 0.03              # how far above it that outside point may lie (pi
 LEAD_SIDE = 0.012              # and how far to the side
 LEAD_UNDER = 0.35              # a point facing away by less than this is the lip's side or underside: it follows
 LEAD_FACING = 0.5              # a point facing away from the body by more than this (its normal's z) is the outside
+EASE_ATTR = "ssf_fit_ease"     # 1 on a sheath's wall between its edge and the part the fit leaves alone: the move is evened out there
+EASE_TURNS = 6
+EASE_PAST = 0.02
 TWIN_ATTR = "ssf_fit_twin"     # on a point of the back-face layer: the point it lies on, whose move it takes exactly
 FIT_TIP = 0.5        # a face the fit tips further than this (the cosine: 60 degrees) moves as one piece instead
 FIT_MARGIN, FIT_REACH = 0.06, 0.30  # the fit looks for the skin from this far outside where it was, this far in
@@ -410,6 +413,19 @@ def _fit_room(mesh):
             same = [k for _co, k, _d in every.find_range(v.co, 1e-5) if k != i]
             if same and min(same) < i:
                 twin[i] = min(same)
+    # up a sheath's short wall the move fell away by 10 to 13 mm across one 5 mm face, and the wall folded along
+    # that step: thin dark lines down the flank (measured on the Akila Apex). The move is evened out there.
+    ease = [0.0] * len(weight)
+    if piece.get("rim_under"):
+        # and a little way past it (EASE_PAST) into the part the fit otherwise leaves alone, or the band is too
+        # short to even anything out in
+        band = [v.co for v, w in zip(mesh.data.vertices, weight) if w > 0.01]
+        near = tree_of(band) if band else None
+        for i, v in enumerate(mesh.data.vertices):
+            if weight[i] < 0.99 and near is not None and near.find(v.co)[2] <= EASE_PAST:
+                ease[i] = 1.0
+    attr = attrs.get(EASE_ATTR) or attrs.new(EASE_ATTR, 'FLOAT', 'POINT')
+    attr.data.foreach_set("value", ease)
     attr = attrs.get(TWIN_ATTR) or attrs.new(TWIN_ATTR, 'INT', 'POINT')
     attr.data.foreach_set("value", twin)
     attr = attrs.get(LEAD_ATTR) or attrs.new(LEAD_ATTR, 'INT', 'POINT')
@@ -483,6 +499,12 @@ def _fit_nodes(body):
     # by no more than FIT_SHOULDER times how far below that part it hangs; the edge itself is not held
     free = math('MULTIPLY', math('POWER', named(RIM_GROUP), 8.0), FIT_REACH)
     move = math('MAXIMUM', move, math('MULTIPLY', math('ADD', math('MULTIPLY', named(UNDER_ATTR), FIT_SHOULDER), free), -1.0))
+    even = new('GeometryNodeBlurAttribute')
+    even.data_type = 'FLOAT'
+    link(move, next(i for i in even.inputs if i.enabled and i.name == "Value"))
+    even.inputs["Iterations"].default_value = EASE_TURNS
+    evened = next(o for o in even.outputs if o.enabled and o.name == "Value")
+    move = math('ADD', move, math('MULTIPLY', named(EASE_ATTR), math('SUBTRACT', evened, move)))
     # kept on the points, with where each point was, so the cover's other layers can move exactly as this one does
     was = new('GeometryNodeCaptureAttribute')          # which way each face looked before the fit, for the check below
     was.data_type = 'FLOAT_VECTOR'
