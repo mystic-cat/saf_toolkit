@@ -140,6 +140,100 @@ def bone_world(arm, bone):
     return arm.matrix_world @ arm.pose.bones[bone].matrix
 
 
+CARRY_NEAR = (0.14, 0.25, 0.5)     # the skin looked at round a piece, by its size; the wider ones only when it hangs off the body
+CARRY_POINTS = 8                   # fewer skin points than this say nothing
+CARRY_BETTER = 0.75                # a save changes bone only when the new one leaves less than this share of the slip
+
+
+def _can_carry(name):
+    """A bone a piece in the middle of the body may hang on: not one of a left and right pair, not a helper."""
+    return not (name.startswith(("L_", "R_", "LookAt")) or name.endswith(("_L", "_R")) or "Twist" in name)
+
+
+def carry_slip(arm, top, pair):
+    """{bone: slip} for the bones this pair could hang on: how far, in metres for each radian, the skin under it
+    would slide from it when the creature's joints turn (each joint and direction counted alike). Worked out from
+    the skin's own weights, in the pose the creature stands in. Empty when no skin is near."""
+    import numpy as np
+    at = np.array(pair.matrix_world.translation)
+    size = sum(abs(v) for v in pair.matrix_world.to_scale()) / 3.0
+    bones = arm.data.bones
+    dg = bpy.context.evaluated_depsgraph_get()
+    skins = []
+    for body in body_meshes(top):
+        n = len(body.data.vertices)
+        ev = body.evaluated_get(dg)
+        mesh = ev.data if len(ev.data.vertices) == n else body.data
+        co = np.empty(n * 3)
+        mesh.vertices.foreach_get("co", co)
+        m = np.array(body.matrix_world)
+        co = co.reshape(n, 3) @ m[:3, :3].T + m[:3, 3]
+        skins.append((body, co, np.linalg.norm(co - at, axis=1)))
+    for near in CARRY_NEAR:
+        points, weights = [], []
+        for body, co, far in skins:
+            names = {g.index: g.name for g in body.vertex_groups}
+            for i in np.nonzero(far < near * size)[0]:
+                w = {names[g.group]: g.weight for g in body.data.vertices[int(i)].groups
+                     if g.weight > 0.0 and names.get(g.group) in bones}
+                total = sum(w.values())
+                if total > 0.0:
+                    points.append(co[i])
+                    weights.append({k: v / total for k, v in w.items()})
+        if len(points) >= CARRY_POINTS:
+            break
+    else:
+        return {}
+    points = np.array(points)
+    share, turned = {}, {}             # share: of the skin here each bone carries; turned: how much of each point a joint moves
+    for i, w in enumerate(weights):
+        for name, v in w.items():
+            share[name] = share.get(name, 0.0) + v / len(weights)
+            b = bones[name]
+            while b is not None:
+                turned.setdefault(b.name, np.zeros(len(points)))[i] += v
+                b = b.parent
+    skin_bones = {g.name for body, _c, _f in skins for g in body.vertex_groups}
+    could = {n for n in turned if n in skin_bones and _can_carry(n) and (share.get(n, 0.0) > 0.02 or n not in share)}
+    if pair.parent_bone in bones:
+        could.add(pair.parent_bone)
+    above = {}
+    for name in could:
+        b, up = bones[name], set()
+        while b is not None:
+            up.add(b.name)
+            b = b.parent
+        above[name] = up
+    joints = set(turned).union(*above.values()) if above else set()
+    world = arm.matrix_world
+    reach = {}                         # squared distance a point moves for a small turn, summed over the three directions
+    for j in joints:
+        arm_to = points - np.array(world @ arm.pose.bones[j].head)
+        reach[j] = 2.0 * (arm_to ** 2).sum(axis=1)
+    none = np.zeros(len(points))
+    return {name: float(np.sqrt(sum(((turned.get(j, none) - (j in up)) ** 2 * reach[j]).mean() for j in joints)))
+            for name, up in above.items()}
+
+
+def best_bone(arm, top, pair):
+    """The bone this pair should hang on: the one it is on, unless another keeps it clearly closer to its skin."""
+    now = pair.parent_bone
+    slip = carry_slip(arm, top, pair)
+    if not slip:
+        return now
+    best = min(sorted(slip), key=slip.get)
+    return best if now not in slip or slip[best] < CARRY_BETTER * slip[now] else now
+
+
+def hang_on(context, arm, pair, bone):
+    """Move the pair to another bone; it stays exactly where it is."""
+    where = pair.matrix_world.copy()
+    pair.parent_bone = bone
+    context.view_layer.update()
+    pair.matrix_world = where
+    context.view_layer.update()
+
+
 def _flat(m):
     return [v for row in m for v in row]
 
@@ -1056,7 +1150,7 @@ class SSF_OT_XenoSave(bpy.types.Operator):
     """Save what is on the model as this species' choice, and where it sits. A species keeps two: its cover with a part, and its Y mound"""
     bl_idname = "scene_forge.xeno_save"
     bl_label = "Save Placement"
-    bl_options = {'REGISTER'}
+    bl_options = {'REGISTER', 'UNDO'}
 
     def execute(self, context):
         top, arm = target(context)
@@ -1067,7 +1161,12 @@ class SSF_OT_XenoSave(bpy.types.Operator):
             return {'CANCELLED'}
         context.view_layer.update()
         lib = library()
-        bone = pair.parent_bone
+        # the piece may have been moved far along the body from the bone it started on: it is hung on the bone that
+        # carries the skin under it, in place (2.5.116, his word; 45 of his saves had to be moved by hand)
+        was = pair.parent_bone
+        bone = best_bone(arm, top, pair)
+        if bone != was:
+            hang_on(context, arm, pair, bone)
         species = species_of(top)
         rel = bone_world(arm, bone).inverted() @ pair.matrix_world
         local = {k: (have[k].matrix_basis.copy() if k in have else Matrix.Identity(4)) for k in KINDS}
@@ -1088,7 +1187,8 @@ class SSF_OT_XenoSave(bpy.types.Operator):
         except (xenoparts.XenoError, OSError) as err:
             self.report({'ERROR'}, f"Not saved: {err}")
             return {'CANCELLED'}
-        self.report({'INFO'}, f"Saved as {species}'s {GROUP_LABEL[group].lower()} ({names_of(rec)}): {path}")
+        self.report({'INFO'}, f"Saved as {species}'s {GROUP_LABEL[group].lower()} ({names_of(rec)})"
+                    + (f". It now follows {bone}, not {was}, to stay on the skin" if bone != was else "") + f": {path}")
         return {'FINISHED'}
 
 

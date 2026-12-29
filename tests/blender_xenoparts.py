@@ -446,6 +446,33 @@ def main():
             res_o = bpy.ops.scene_forge.xeno_add()
             check(f"{model[:-5]}: the Y Mound goes on too", res_o == {'FINISHED'} and xb.pair_of(arm_b).parent_bone == bone, res_o)
             scene.ssf_xeno_group = "housing"
+    # saving hangs the piece on the bone that carries the skin under it, without moving it (2.5.116, his word)
+    eel = bring(scene, "Eel.gltf", "SwimmerA")
+    arm_e = addon.utils.find_armature_in_hierarchy(eel)
+    scene.ssf_xeno_group = "housing"
+    bpy.ops.scene_forge.xeno_add()
+    pair_e = xb.pair_of(arm_e)
+    head = {n: (arm_e.matrix_world @ arm_e.pose.bones[n].head) for n in ("C_spine5", "C_spine6", "C_spine8", "C_spine9")}
+
+    res_e = bpy.ops.scene_forge.xeno_save()
+    check("a piece saved where it started keeps its bone", res_e == {'FINISHED'} and pair_e.parent_bone == "C_spine8", pair_e.parent_bone)
+    m_e = pair_e.matrix_world.copy()
+    m_e.translation.y += head["C_spine6"].y - head["C_spine8"].y
+    pair_e.matrix_world = m_e
+    bpy.context.view_layer.update()
+    res_e = bpy.ops.scene_forge.xeno_save()
+    rec_e = xb.placements().get("Eel|housing") or {}
+    moved_e = max(abs(pair_e.matrix_world[r][c] - m_e[r][c]) for r in range(4) for c in range(4))
+    check("a piece moved up the body and saved is hung on a bone nearer to it", res_e == {'FINISHED'}
+          and pair_e.parent_bone in ("C_spine5", "C_spine6") and rec_e.get("bone") == pair_e.parent_bone, (pair_e.parent_bone, rec_e.get("bone")))
+    check("and it stays exactly where he put it", moved_e < 1e-5, moved_e)
+    bpy.ops.scene_forge.xeno_remove()
+    bpy.ops.scene_forge.xeno_add(saved=True)
+    back_e = xb.pair_of(arm_e)
+    off_e = (back_e.matrix_world.translation - m_e.translation).length
+    check("and loads back there, on that bone", back_e.parent_bone == rec_e.get("bone") and off_e < 1e-5, (back_e.parent_bone, off_e))
+    left = arm_e.pose.bones[next(b.name for b in arm_e.pose.bones if b.name.startswith("L_"))].name
+    check("a left or right bone never carries a middle piece", not xb._can_carry(left) and xb._can_carry("C_hips"), left)
     # a save names the bone that carries it (2.5.96): the pieces ride that bone, not the hip bone
     scene.ssf_export_target = other.name
     spine = next(b.name for b in arm2.pose.bones if "spine" in b.name.lower())
