@@ -149,6 +149,18 @@ class SkinTests(unittest.TestCase):
 
 
 class CoverMapTests(unittest.TestCase):
+    def test_a_skin_shine_picture_sits_beside_its_colour_picture(self):
+        folder = tempfile.mkdtemp(prefix="ssf_shine_")
+        try:
+            colour = os.path.join(folder, "octo_color.png")
+            open(colour, "wb").close()
+            self.assertEqual(xp.skin_rough(colour), "")
+            open(os.path.join(folder, "octo_rough.png"), "wb").close()
+            self.assertEqual(xp.skin_rough(colour), os.path.join(folder, "octo_rough.png"))
+            self.assertEqual(xp.skin_rough(os.path.join(folder, "other.png")), "")
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+
     def test_a_species_cover_maps_are_found_by_species_and_cover(self):
         folder = tempfile.mkdtemp(prefix="ssf_covers_")
         try:

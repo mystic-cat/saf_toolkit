@@ -931,6 +931,7 @@ def skin_is_on(top):
                for mat in (s.material for s in mesh.material_slots) if mat is not None)
 
 
+SKIN_ROUGH_NODE = "SSF Skin Shine"
 SKIN_METAL = "ssf_skin_metal"      # on a body material: its metal value from before the skin went on
 
 
@@ -942,6 +943,8 @@ def set_skin(context, top, on):
             mat = slot.material
             if mat is not None and mat.use_nodes and SKIN_NODE in mat.node_tree.nodes:
                 mat.node_tree.nodes.remove(mat.node_tree.nodes[SKIN_NODE])
+                if SKIN_ROUGH_NODE in mat.node_tree.nodes:      # the shader's own shine value comes back by itself
+                    mat.node_tree.nodes.remove(mat.node_tree.nodes[SKIN_ROUGH_NODE])
                 shader = next((n for n in mat.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'), None)
                 if shader is not None and SKIN_METAL in mat:
                     shader.inputs["Metallic"].default_value = mat[SKIN_METAL]
@@ -966,6 +969,16 @@ def set_skin(context, top, on):
         if not metal.is_linked and metal.default_value > 0.0:
             mat[SKIN_METAL] = metal.default_value
             metal.default_value = 0.0
+        # the creature's own shine, where its picture is beside the colour one (2.5.108, his word: the body's
+        # shine is matched to the creature's skin; without the picture the imported value stays)
+        rough = xenoparts.skin_rough(picture)
+        if rough and not shader.inputs["Roughness"].is_linked:
+            shine = nodes.new('ShaderNodeTexImage')
+            shine.name = shine.label = SKIN_ROUGH_NODE
+            shine.location = (shader.location.x - 320, shader.location.y - 300)
+            shine.image = bpy.data.images.load(rough, check_existing=True)
+            shine.image.colorspace_settings.name = 'Non-Color'
+            mat.node_tree.links.new(shine.outputs["Color"], shader.inputs["Roughness"])
         nodes.active = node            # what the viewport's Texture colour shows
         done += 1
     if done:

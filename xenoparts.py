@@ -143,6 +143,14 @@ def skin_for(material, table=None):
     return ""
 
 
+def skin_rough(picture):
+    """The shine picture that goes with a skin's colour picture (x_color.png -> x_rough.png), or "" when none."""
+    if not picture.lower().endswith("_color.png"):
+        return ""
+    path = picture[:-len("_color.png")] + "_rough.png"
+    return path if os.path.isfile(path) else ""
+
+
 # ---- a species' own cover textures (2.5.104): made from the game's skin, so read from his PC, never shipped ----
 COVERS_ENV = "SSF_XENO_COVERS"
 COVER_MAPS = {"colour": "bake_color.png", "rough": "bake_rough.png", "normal": "bake_normal.png"}
