@@ -148,5 +148,21 @@ class SkinTests(unittest.TestCase):
             shutil.rmtree(folder, ignore_errors=True)
 
 
+class CoverMapTests(unittest.TestCase):
+    def test_a_species_cover_maps_are_found_by_species_and_cover(self):
+        folder = tempfile.mkdtemp(prefix="ssf_covers_")
+        try:
+            where = os.path.join(folder, "Glider_(HexapodA)", "B5")
+            os.makedirs(where)
+            for name in ("bake_color.png", "bake_rough.png"):
+                open(os.path.join(where, name), "wb").close()
+            maps = xp.cover_maps("Glider (HexapodA)", "B5", folder)
+            self.assertEqual(sorted(maps), ["colour", "rough"])          # no relief map there: the library's own stays
+            self.assertEqual(xp.cover_maps("Glider (HexapodA)", "B4", folder), {})
+            self.assertEqual(xp.cover_maps("Dodo", "B5", folder), {})
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+
+
 if __name__ == "__main__":
     unittest.main()

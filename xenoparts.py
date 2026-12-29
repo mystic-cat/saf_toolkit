@@ -143,6 +143,23 @@ def skin_for(material, table=None):
     return ""
 
 
+# ---- a species' own cover textures (2.5.104): made from the game's skin, so read from his PC, never shipped ----
+COVERS_ENV = "SSF_XENO_COVERS"
+COVER_MAPS = {"colour": "bake_color.png", "rough": "bake_rough.png", "normal": "bake_normal.png"}
+
+
+def covers_dir(env=None):
+    env = os.environ if env is None else env
+    return env.get(COVERS_ENV) or os.path.join(os.path.dirname(placements_path(env)), "covers")
+
+
+def cover_maps(species, cover, folder=None):
+    """{"colour" / "rough" / "normal": picture path} for the maps this species has for this cover; {} when none."""
+    where = os.path.join(folder or covers_dir(), species.replace(" ", "_"), cover)
+    found = {kind: os.path.join(where, name) for kind, name in COVER_MAPS.items()}
+    return {kind: path for kind, path in found.items() if os.path.isfile(path)}
+
+
 _everything = {"stamp": None, "all": {}, "looked": 0.0, "gen": 0}
 LOOK_EVERY = 1.0      # seconds between looks at the files: the lists ask for every creature on every redraw (2.5.99)
 

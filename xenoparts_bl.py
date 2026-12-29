@@ -694,6 +694,8 @@ class SSF_OT_XenoAdd(bpy.types.Operator):
                     rig.matrix_basis = _matrix(rec[kind + "_local"])
                 have[kind] = rig
             context.view_layer.update()
+            if "cover" in have:
+                dress_cover(have["cover"], species)
             pose_pair(pair, scene.ssf_xeno_state)
             apply_tint(have.values(), scene.ssf_xeno_tint)
             if "cover" in have:
@@ -865,6 +867,38 @@ class SSF_OT_XenoSave(bpy.types.Operator):
             return {'CANCELLED'}
         self.report({'INFO'}, f"Saved as {species}'s {GROUP_LABEL[group].lower()} ({names_of(rec)}): {path}")
         return {'FINISHED'}
+
+
+def dress_cover(rig, species):
+    """Give a cover the species' own hide where its maps are on this PC (2.5.104, his word: the cover looked
+    light beside the body because every cover wore the library's Siren hide). The outer layer only: the flesh
+    inside is the same for every species. Returns how many pictures were put on."""
+    maps = xenoparts.cover_maps(species, rig.get(PIECE_KEY) or "")
+    done = 0
+    if not maps:
+        return 0
+    for mesh in meshes_of(rig):
+        if not utils._clean(mesh.name).endswith("_Cover"):
+            continue
+        for slot in mesh.material_slots:
+            mat = slot.material
+            if mat is None or not mat.use_nodes:
+                continue
+            for node in mat.node_tree.nodes:
+                if node.type != 'TEX_IMAGE' or not node.outputs[0].links:
+                    continue
+                to = node.outputs[0].links[0]
+                kind = {"Base Color": "colour", "Roughness": "rough"}.get(to.to_socket.name) or ("normal" if to.to_node.type == 'NORMAL_MAP' else "")
+                if kind not in maps:
+                    continue
+                space = node.image.colorspace_settings.name if node.image else ("sRGB" if kind == "colour" else "Non-Color")
+                try:
+                    node.image = bpy.data.images.load(maps[kind], check_existing=True)
+                    node.image.colorspace_settings.name = space
+                    done += 1
+                except RuntimeError:        # a picture that will not load leaves the library's own in place
+                    pass
+    return done
 
 
 # ---- the creature's own skin (2.5.100, his word: he could not pick a colour without seeing the species) ----
