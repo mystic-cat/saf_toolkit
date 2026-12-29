@@ -956,11 +956,13 @@ def set_skin(context, top, on):
         nodes.active = node            # what the viewport's Texture colour shows
         done += 1
     if done:
-        for area in (context.screen.areas if context.screen else ()):       # grey Solid view shows no pictures
+        # Solid view shows neither the skin nor the chosen colour of the parts: Material Preview shows both
+        # (2.5.106, his word; before, Solid was put into its texture mode, which showed the skin but no colour)
+        for area in (context.screen.areas if context.screen else ()):
             if area.type == 'VIEW_3D':
                 for space in area.spaces:
                     if space.type == 'VIEW_3D' and space.shading.type == 'SOLID':
-                        space.shading.color_type = 'TEXTURE'
+                        space.shading.type = 'MATERIAL'
     return done
 
 
