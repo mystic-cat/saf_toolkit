@@ -143,6 +143,8 @@ PART_OUT = {"B2": {"bend_deg": 35.0, "opening_along": 0.004}, "B4": {"bend_deg":
 # A cover the part never leaves (his 12-29 ruling): stowed, the part stays in view at this share of its length
 # and thickness, hangs by these degrees at each joint of its chain from the root outward, and the cover's
 # mouth closes to this share round it. "sway" is for the game kit: how loose the stowed part swings.
+# covers whose rim is a thin lip with an outside and an underside: the fit keeps the underside under the outside
+RIM_UNDER = ("B1", "B1p")
 PART_STOWED = {"B1p": {"length": 0.5, "thick": 0.7, "droop_deg": [0.0, 0.0, 18.0, 22.0, 22.0], "mouth": 0.7, "sway": "high"}}
 
 
@@ -227,7 +229,7 @@ def build(root, key, label, kind, source, maps, tmp):
     os.makedirs(OUT, exist_ok=True)
     path = os.path.join(OUT, key + ".blend")
     bpy.ops.wm.save_as_mainfile(filepath=path, compress=True, copy=True)
-    return {"key": key, "label": label, "kind": kind, "group": GROUP.get(key, ""), "part_out": PART_OUT.get(key), "part_stowed": PART_STOWED.get(key), "file": key + ".blend", "source": "library/" + source,
+    return {"key": key, "label": label, "kind": kind, "group": GROUP.get(key, ""), "part_out": PART_OUT.get(key), "part_stowed": PART_STOWED.get(key), "rim_under": key in RIM_UNDER, "file": key + ".blend", "source": "library/" + source,
             "bones": [b.name for b in rig.data.bones], "meshes": sorted(o.name for o in meshes),
             "points": sum(len(o.data.vertices) for o in meshes), "rim_points": rim,
             "tinted": sorted(n for n in done if any(k != "*" and n.startswith(k) for k in maps) or maps["*"][4])}

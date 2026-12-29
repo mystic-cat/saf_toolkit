@@ -33,6 +33,8 @@ FIT_SQUEEZE = 0.5            # the fit may lift the edge by this share of that w
 FIT_STRETCH = 1.0            # and pull it down by this many times that width, no more
 UNDER_ATTR = "ssf_fit_under"   # on the same points: how far below the unmoved part each hangs
 FIT_SHOULDER = 1.5
+LEAD_ATTR = "ssf_fit_lead"     # on a point of a rim's underside: the point of its outside it moves with
+LEAD_REACH = 0.03              # how far to the side that outside point may lie (piece units)
 FIT_TIP = 0.5        # a face the fit tips further than this (the cosine: 60 degrees) moves as one piece instead
 FIT_MARGIN, FIT_REACH = 0.06, 0.30  # the fit looks for the skin from this far outside where it was, this far in
 MOVE_ATTR, REST_ATTR = "ssf_fit_move", "ssf_fit_rest"   # written by the fit on the outer layer for the inner one
@@ -373,6 +375,30 @@ def _fit_room(mesh):
     for name, values in ((ROOM_ATTR, room), (UNDER_ATTR, under)):
         attr = attrs.get(name) or attrs.new(name, 'FLOAT', 'POINT')
         attr.data.foreach_set("value", values)
+    # A rim has an outside and an underside, a few millimetres apart. Each found its own move and its own
+    # limits, so on a steep body the underside travelled less than the outside over it and came through it:
+    # dark slivers at the rim (2.5.114, measured on the Akila Apex sheath: outside 45 mm, underside 26 to 37).
+    # A point of the underside moves exactly as the outside point over it does.
+    lead = list(range(len(weight)))
+    # only on a cover whose rim is such a lip (the sheaths): on a mound or dome the same rule tipped more
+    # faces than it saved (measured on his 106 fitted covers, 12-29)
+    piece = xenoparts.piece(library(), mesh.parent.get(PIECE_KEY) if mesh.parent is not None else "") or {}
+    tops = [(i, v) for i, v in enumerate(mesh.data.vertices) if weight[i] > 0.01 and v.normal.z > 0.2] if piece.get("rim_under") else []
+    if tops:
+        flat = KDTree(len(tops))
+        for k, (_i, v) in enumerate(tops):
+            flat.insert((v.co.x, v.co.y, 0.0), k)
+        flat.balance()
+        for i, v in enumerate(mesh.data.vertices):
+            if weight[i] <= 0.01 or v.normal.z > 0.2:
+                continue
+            for _co, k, dist in flat.find_n((v.co.x, v.co.y, 0.0), 6):
+                top = tops[k][1]
+                if dist <= LEAD_REACH and 0.0 < top.co.z - v.co.z <= LEAD_REACH:
+                    lead[i] = tops[k][0]
+                    break
+    attr = attrs.get(LEAD_ATTR) or attrs.new(LEAD_ATTR, 'INT', 'POINT')
+    attr.data.foreach_set("value", lead)
 
 
 def _fit_nodes(body):
@@ -491,6 +517,24 @@ def _fit_nodes(body):
     keep2.inputs["Name"].default_value = MOVE_ATTR
     link(put.outputs["Geometry"], keep2.inputs["Geometry"])
     link(flat, next(i for i in keep2.inputs if i.enabled and i.name == "Value"))
+    # last, the rim's underside never travels less far down than the outside point over it (see _fit_room):
+    # only the points that would have come through the outside are changed
+    leader = new('GeometryNodeInputNamedAttribute')
+    leader.data_type = 'INT'
+    leader.inputs["Name"].default_value = LEAD_ATTR
+    led = new('GeometryNodeSampleIndex')
+    led.data_type = 'FLOAT'
+    led.domain = 'POINT'
+    link(keep2.outputs["Geometry"], led.inputs["Geometry"])
+    link(named(MOVE_ATTR), next(i for i in led.inputs if i.enabled and i.name == "Value"))
+    link(next(o for o in leader.outputs if o.enabled and o.name == "Attribute"), led.inputs["Index"])
+    keep3 = new('GeometryNodeStoreNamedAttribute')
+    keep3.data_type = 'FLOAT'
+    keep3.inputs["Name"].default_value = MOVE_ATTR
+    link(keep2.outputs["Geometry"], keep3.inputs["Geometry"])
+    link(math('MINIMUM', named(MOVE_ATTR), next(o for o in led.outputs if o.enabled and o.name == "Value")),
+         next(i for i in keep3.inputs if i.enabled and i.name == "Value"))
+    keep2 = keep3
     rested = new('GeometryNodeInputNamedAttribute')
     rested.data_type = 'FLOAT_VECTOR'
     rested.inputs["Name"].default_value = REST_ATTR
