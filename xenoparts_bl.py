@@ -10,6 +10,7 @@ import json
 import math
 import os
 
+import re
 import bpy
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
@@ -184,6 +185,9 @@ def make_pair(context, top, arm, bone):
     pair.empty_display_type = 'ARROWS'
     pair.empty_display_size = 0.12
     pair[KEY] = "pair"
+    # 2.5.112: as three angles, a pair squared on the midline (the middle angle exactly a quarter turn) came
+    # back from a saved placement turned by up to 14 degrees: 158 of his 232 saves did
+    pair.rotation_mode = 'QUATERNION'
     (top.users_collection[0] if top.users_collection else context.scene.collection).objects.link(pair)
     pair.parent = arm
     pair.parent_type = 'BONE'
@@ -1189,6 +1193,80 @@ class SSF_OT_XenoHandles(bpy.types.Operator):
         rig.data.bones.active = rig.data.bones[HANDLES[-1][0]]
         self.report({'INFO'}, "Drag the tip or the middle handle with G. Key Part Pose saves the pose at this frame.")
         return {'FINISHED'}
+
+
+# ---- the part's motion inside the creature's clip (2.5.112, his word: one seamless export per scene) ----
+ROOT_TURN = Matrix.Rotation(-math.pi / 2.0, 4, 'X')
+
+
+def clip_rigs(top):
+    """The cover and part rigs on this creature whose motion belongs in its clip: those he has keyed."""
+    arm = utils.find_armature_in_hierarchy(top)
+    have = rigs_of(pair_of(arm))
+    keyed = [r for r in have.values() if r.animation_data is not None and r.animation_data.action is not None
+             and len(r.animation_data.action.fcurves)]
+    return (arm, have) if keyed else (arm, {})
+
+
+def _clip_bones(have):
+    """The bones of both rigs as the one model the game wears, and which rig poses each."""
+    bones, owner = {}, {}
+    for kind in ("part", "cover"):              # the part first: its anchor is the one the pair shares
+        rig = have.get(kind)
+        if rig is None:
+            continue
+        for b in rig.data.bones:
+            if b.name in bones or not b.name.startswith("XP"):      # the posing handles are his, not the game's
+                continue
+            bones[b.name] = {"parent": b.parent.name if b.parent else None,
+                             "rest": [list(row) for row in b.matrix_local], "tail": list(b.tail_local)}
+            owner[b.name] = rig
+    return bones, owner
+
+
+def add_to_clip(context, top, path, first_frame, fps):
+    """Write the keyed part and cover into the creature's clip just exported. Returns a note for the export
+    message ('' when there was nothing to add); raises xenoclip.XenoClipError naming what cannot be written."""
+    from . import xenoclip
+    arm, have = clip_rigs(top)
+    if not have:
+        return ""
+    pair = pair_of(arm)
+    for kind, rig in have.items():
+        if max(abs(a - b) for ra, rb in zip(rig.matrix_basis, Matrix.Identity(4)) for a, b in zip(ra, rb)) > 1e-4:
+            raise xenoclip.XenoClipError(
+                f"the {kind} is moved, turned or sized on its own (Cover Only or Part Only), and the game model has "
+                "no place for that yet; set it back to match the pair, or remove its keys")
+    bone = pair.parent_bone
+    bones, owner = _clip_bones(have)
+    rig = xenoclip.Rig(bones, 1.0)
+    rel = bone_world(arm, bone).inverted() @ pair.matrix_world          # where the pair sits on its bone, pose or no pose
+    # the game's space is the model's world as it came in: its top object stands turned a quarter about X,
+    # and wherever he has since moved the creature must not move the part on its bone
+    frame = ROOT_TURN @ top.matrix_world.inverted() @ arm.matrix_world @ arm.data.bones[bone].matrix_local @ rel
+    size = sum(abs(v) for v in frame.to_scale()) / 3.0
+    rig = xenoclip.Rig(bones, size)
+    with open(path, encoding="utf-8") as fh:
+        times = xenoclip.clip_times(json.load(fh))
+    if not times:
+        raise xenoclip.XenoClipError("the creature's clip has no frames")
+    keyed = [n for n in rig.nodes() if n in xenoclip.KEYED]
+    tracks = {n: [] for n in keyed}
+    scene = context.scene
+    was = (scene.frame_current, scene.frame_subframe)
+    try:
+        for t in times:
+            at = first_frame + (t - times[0]) * fps
+            scene.frame_set(int(math.floor(at)), subframe=at - math.floor(at))
+            context.view_layer.update()
+            pose = {n: [list(row) for row in owner[n].pose.bones[n].matrix] for n in bones}
+            for n in keyed:
+                tracks[n].append(rig.keys(pose, n))
+    finally:
+        scene.frame_set(was[0], subframe=was[1])
+    hang = re.sub(r'\.\d+', '', bone)
+    added = xenoclip.add_to_file(path, hang, rig, [list(row) for row in frame], tracks, times)
+    return f" (with the xeno part's own motion: {len(keyed)} bones under {hang}, {len(added)} added)"
 
 
 def dress_cover(rig, species):

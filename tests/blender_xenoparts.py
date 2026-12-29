@@ -607,6 +607,26 @@ def main():
           (res_r, apart(tails(), held)))
     bpy.ops.scene_forge.xeno_remove()
 
+    # a placement squared on the midline loads back exactly (2.5.112: as three angles it came back turned)
+    import math as _m
+    from mathutils import Euler
+    scene.ssf_xeno_cover, scene.ssf_xeno_part = "B1p", "P3"
+    bpy.ops.scene_forge.xeno_add()
+    pair_q = xb.pair_of(arm_o)
+    hard = xb.bone_world(arm_o, pair_q.parent_bone) @ Matrix.LocRotScale(Vector((0.0, 0.9, 0.1)), Euler((_m.radians(-62.6), _m.radians(90.0), _m.radians(14.1)), 'XYZ'), Vector((1.3, 1.3, 1.3)))
+    pair_q.matrix_world = hard
+    bpy.context.view_layer.update()
+    off_q = max(_m.degrees(hard.to_3x3().col[c].angle(pair_q.matrix_world.to_3x3().col[c])) for c in range(3))
+    bpy.ops.scene_forge.xeno_save()
+    bpy.ops.scene_forge.xeno_remove()
+    bpy.ops.scene_forge.xeno_add(saved=True)
+    pair_q = xb.pair_of(arm_o)
+    bpy.context.view_layer.update()
+    back_q = max(_m.degrees(hard.to_3x3().col[c].angle(pair_q.matrix_world.to_3x3().col[c])) for c in range(3))
+    check("a placement squared on the midline sits where it is put and loads back exactly", off_q < 0.01 and back_q < 0.01
+          and pair_q.rotation_mode == 'QUATERNION', (off_q, back_q))
+    bpy.ops.scene_forge.xeno_remove()
+
     addon.unregister()
     print(f"\n{sum(results)}/{len(results)} checks passed")
     sys.exit(0 if all(results) else 1)

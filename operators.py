@@ -563,6 +563,16 @@ def _write_clip(context, top_root, export_dir, stem):
         except ClipNotReady as err:
             raise ClipNotReady(f"{os.path.basename(export_path)} failed the clip check and was not written "
                                f"({'the clip from before is kept' if had else 'no file left'}): {err}")
+        # 2.5.112: a keyed xeno part or cover rides in the creature's own clip, under the bone it hangs from
+        from . import xenoclip
+        try:
+            act_now = _action_of(armature)
+            first = act_now.frame_range[0] if act_now is not None else context.scene.frame_start
+            note += xenoparts_bl.add_to_clip(context, top_root, export_path, first,
+                                             context.scene.render.fps / context.scene.render.fps_base)
+        except xenoclip.XenoClipError as err:
+            raise ClipNotReady(f"{os.path.basename(export_path)} was not written "
+                               f"({'the clip from before is kept' if had else 'no file left'}): the xeno part: {err}")
         done = True
     finally:
         settle_error = None
