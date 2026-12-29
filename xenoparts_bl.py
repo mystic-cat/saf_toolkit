@@ -554,10 +554,13 @@ class SSF_OT_XenoAdd(bpy.types.Operator):
             else:
                 fresh = pair is None
             if pair is None:
-                pair = make_pair(context, top, arm, bone)
+                pair = make_pair(context, top, arm, rec["bone"] if rec is not None else bone)
                 context.view_layer.update()
             if fresh:
                 if rec is not None:
+                    if pair.parent_bone != rec["bone"]:      # a save names the bone that carries it (2.5.96)
+                        pair.parent_bone = rec["bone"]
+                        context.view_layer.update()
                     pair.matrix_world = bone_world(arm, rec["bone"]) @ _matrix(rec["pair"])
                     fit = bool(rec.get("fit_edge"))
                     placed = how

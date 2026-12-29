@@ -430,7 +430,19 @@ def main():
         pair_b = xb.pair_of(arm_b)
         check(f"{model[:-5]} carries its pieces on {bone}", res_b == {'FINISHED'} and pair_b is not None and pair_b.parent_bone == bone,
               (res_b, pair_b and pair_b.parent_bone))
+    # a save names the bone that carries it (2.5.96): the pieces ride that bone, not the hip bone
     scene.ssf_export_target = other.name
+    spine = next(b.name for b in arm2.pose.bones if "spine" in b.name.lower())
+    seen = dict(xb.placements())
+    made = xp.record("Exorunner", "B2", "P4", spine, xb._flat(xb.bone_world(arm2, spine).inverted() @ pair2.matrix_world), xp.IDENTITY, xp.IDENTITY)
+    xp.save_placement(made)
+    spot = pair2.matrix_world.translation.copy()
+    bpy.ops.scene_forge.xeno_remove()
+    bpy.ops.scene_forge.xeno_add(saved=True)
+    pair3 = xb.pair_of(arm2)
+    check("a save that names another bone is carried by that bone, at the same spot",
+          pair3 is not None and pair3.parent_bone == spine and (pair3.matrix_world.translation - spot).length < 1e-4,
+          (pair3 and pair3.parent_bone, spine))
     # the model lists say what is placed (2.5.95, his word): this run saved the Siren's cover and part only
     scene.ssf_selected_race = "QuadrupedA"
     listed = {i[0]: i[1] for i in addon.utils.get_model_items(None, bpy.context)}
@@ -438,7 +450,7 @@ def main():
     saved_now = xp.saved_groups().get("Sirens", set())
     check("the model list marks a creature with what is saved for it and one with nothing as not placed",
           listed.get("Sirens.gltf") == "Sirens  (%s)" % xp.placed_mark(saved_now) and saved_now
-          and listed.get("Exorunner.gltf") == "Exorunner  (not placed)", (listed.get("Sirens.gltf"), listed.get("Exorunner.gltf"), saved_now))
+          and listed.get("Nailtail.gltf") == "Nailtail  (not placed)", (listed.get("Sirens.gltf"), listed.get("Nailtail.gltf"), saved_now))
     check("the race list counts the creatures that have both placements, and leaves the human alone",
           races.get("QuadrupedA", "").startswith("QuadrupedA  (") and races["QuadrupedA"].endswith(" placed)") and races.get("Human") == "Human",
           (races.get("QuadrupedA"), races.get("Human")))
