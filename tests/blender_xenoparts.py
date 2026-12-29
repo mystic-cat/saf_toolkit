@@ -544,6 +544,69 @@ def main():
           seen["B1p"] == (True, [0.7, 0.5, 0.7], [18, 22, 22], [0.7, 1.0, 0.7], True) and seen["B1p out"] == (True, [1.0, 1.0, 1.0]), seen)
     check("stowed in a slit sheath the part is still hidden", seen["B1"][0] is False and seen["B1 out"][0] is True, seen)
 
+    # posing handles on the part (2.5.111, his word: the part's bones were hard to position and animate)
+    scene.ssf_xeno_group = "housing"
+    scene.ssf_xeno_cover, scene.ssf_xeno_part = "B1p", "P3"
+    scene.ssf_xeno_state = "out"
+    bpy.ops.scene_forge.xeno_add()
+    pair_h = xb.pair_of(arm_o)
+    part_h = xb.rigs_of(pair_h)["part"]
+
+    def tails():
+        bpy.context.view_layer.update()
+        return [part_h.pose.bones[n].tail.copy() for n in xb.CHAIN]
+
+    def apart(a, b):
+        return max((x - y).length for x, y in zip(a, b))
+
+    scene.ssf_xeno_state = "stowed"
+    xb.pose_pair(pair_h, "stowed")
+    stowed_plain = tails()
+    scene.ssf_xeno_state = "out"
+    xb.pose_pair(pair_h, "out")
+    out_plain = tails()
+    check("a part has no handles until asked, and the panel offers them", not xb.has_handles(part_h)
+          and any(o[0] == "scene_forge.xeno_handles" and o[1] == "Add Posing Handles" for o in drawn(xb, scene)["ops"]),
+          [o for o in drawn(xb, scene)["ops"] if "handles" in o[0]])
+    res_h = bpy.ops.scene_forge.xeno_handles(do="pose")
+    if bpy.context.active_object and bpy.context.active_object.mode != 'OBJECT':
+        bpy.ops.object.mode_set(mode='OBJECT')
+    check("Add Posing Handles gives the part a middle and a tip handle and leaves its pose alone",
+          res_h == {'FINISHED'} and xb.has_handles(part_h) and apart(tails(), out_plain) < 0.001
+          and not any(part_h.data.bones[n].use_deform for n, _b, _c in xb.HANDLES), (res_h, apart(tails(), out_plain)))
+    tip = part_h.pose.bones["Handle_Part_Tip"]
+    side = Vector((0.04, -0.03, 0.02))
+    want_tip = part_h.pose.bones["XP1_Chain_05"].tail + side
+    m_tip = tip.matrix.copy(); m_tip.translation = tip.matrix.translation + side
+    tip.matrix = m_tip
+    moved = tails()
+    check("dragging the tip handle bends the part to it, and the first three bones stay with the middle handle",
+          (moved[4] - want_tip).length < 0.003 and (moved[2] - out_plain[2]).length < 0.003 and (moved[4] - out_plain[4]).length > 0.03,
+          ((moved[4] - want_tip).length, (moved[2] - out_plain[2]).length))
+    res_k = bpy.ops.scene_forge.xeno_handles(do="key")
+    act_h = part_h.animation_data.action if part_h.animation_data else None
+    keyed = sorted({fc.data_path.split('"')[1] for fc in act_h.fcurves}) if act_h else []
+    check("Key Part Pose keys the two handles and none of the part's own bones", res_k == {'FINISHED'} and keyed == ["Handle_Part_Middle", "Handle_Part_Tip"], keyed)
+    part_h.animation_data_clear()
+    scene.ssf_xeno_state = "stowed"
+    xb.pose_pair(pair_h, "stowed")
+    check("with handles on, Stowed still gives the stowed look, and the handles wait while it holds",
+          apart(tails(), stowed_plain) < 0.002 and xb.handles_held(part_h), apart(tails(), stowed_plain))
+    scene.ssf_xeno_state = "out"
+    xb.pose_pair(pair_h, "out")
+    check("and Out gives the out pose back with the handles working again", apart(tails(), out_plain) < 0.002 and not xb.handles_held(part_h), apart(tails(), out_plain))
+    m_tip = tip.matrix.copy(); m_tip.translation = tip.matrix.translation + side
+    tip.matrix = m_tip
+    held = tails()
+    flat = xb.baked_pose(bpy.context, part_h, list(xb.CHAIN))
+    res_r = bpy.ops.scene_forge.xeno_handles(do="remove")
+    check("Remove Handles takes both off and the part keeps its pose as plain bone turns",
+          res_r == {'FINISHED'} and not xb.has_handles(part_h) and apart(tails(), held) < 0.001
+          and not any(c.name == xb.HANDLE_IK for n in xb.CHAIN for c in part_h.pose.bones[n].constraints)
+          and all((part_h.pose.bones[n].matrix_basis.translation - flat[n].translation).length < 1e-5 for n in xb.CHAIN),
+          (res_r, apart(tails(), held)))
+    bpy.ops.scene_forge.xeno_remove()
+
     addon.unregister()
     print(f"\n{sum(results)}/{len(results)} checks passed")
     sys.exit(0 if all(results) else 1)

@@ -299,6 +299,10 @@ def pose_pair(pair, state):
     cover = xenoparts.piece(library(), have["cover"].get(PIECE_KEY)) if "cover" in have else None
     for rig in have.values():
         apply_state(rig, state, cover, "part" in have)
+    if has_handles(have.get("part")):
+        rig = have["part"]
+        _handle_ik(rig, False)      # the state's own pose first, then the handles go to where it left the chain
+        settle_handles(bpy.context, rig)
 
 
 def apply_tint(rigs, tint):
@@ -996,6 +1000,197 @@ class SSF_OT_XenoSave(bpy.types.Operator):
         return {'FINISHED'}
 
 
+# ---- posing handles (2.5.111, his word: the part's bones were hard to position and animate) ----
+# Two handle bones on the part's own rig: the first three chain bones reach for the middle handle, the last two
+# for the tip handle. He drags and keys the handles; the chain's own bones carry no keys until a clip is baked.
+HANDLE_GROUP = "SSF Xeno Handles"
+HANDLES = (("Handle_Part_Middle", "XP1_Chain_03", 2), ("Handle_Part_Tip", "XP1_Chain_05", 2))
+HANDLE_IK = "SSF Handle"
+HANDLE_PARENT = "XP1_Anchor"
+CHAIN = ("XP1_Chain_01", "XP1_Chain_02", "XP1_Chain_03", "XP1_Chain_04", "XP1_Chain_05")
+
+
+def has_handles(rig):
+    return rig is not None and rig.type == 'ARMATURE' and all(n in rig.pose.bones for n, _b, _c in HANDLES)
+
+
+def can_have_handles(rig):
+    return rig is not None and rig.get(KEY) == "part" and all(b in rig.pose.bones for _n, b, _c in HANDLES)
+
+
+def _handle_ik(rig, on):
+    for _name, bone, _count in HANDLES:
+        con = rig.pose.bones[bone].constraints.get(HANDLE_IK)
+        if con is not None:
+            con.mute = not on
+    rig.update_tag()                # a muted constraint is not noticed without this
+
+
+def settle_handles(context, rig):
+    """Put each handle where its chain bone ends now, so a pose set another way (Stowed, Out, a loaded pose)
+    is kept when the handles take over again."""
+    if not has_handles(rig):
+        return
+    _handle_ik(rig, False)
+    context.view_layer.update()
+    ends = {name: rig.pose.bones[bone].tail.copy() for name, bone, _c in HANDLES}
+    for name, _bone, _count in HANDLES:
+        pb = rig.pose.bones[name]
+        m = pb.bone.matrix_local.copy()
+        m.translation = ends[name]
+        pb.matrix = m
+        context.view_layer.update()
+    # a chain bone sized unevenly (the stowed look in a permanent sheath) cannot be solved toward a handle:
+    # the reach misses by centimetres. There the state's own pose holds and the handles wait beside it.
+    _handle_ik(rig, not _chain_sized(rig))
+    context.view_layer.update()
+
+
+def _chain_sized(rig):
+    return any(max(abs(v - 1.0) for v in rig.pose.bones[n].matrix_basis.to_scale()) > 1e-3 for n in CHAIN if n in rig.pose.bones)
+
+
+def handles_held(rig):
+    """True while the part's own pose holds and the handles do nothing (see settle_handles)."""
+    return has_handles(rig) and _chain_sized(rig)
+
+
+def add_handles(context, rig):
+    """Give a part its two posing handles. Returns how many were made (0 when it had them)."""
+    if not can_have_handles(rig) or has_handles(rig):
+        return 0
+    before = context.view_layer.objects.active
+    if before is not None and before.mode != 'OBJECT':
+        bpy.ops.object.mode_set(mode='OBJECT')
+    select_only(context, rig)
+    bpy.ops.object.mode_set(mode='EDIT')
+    ebones = rig.data.edit_bones
+    for name, bone, _count in HANDLES:
+        end = ebones[bone]
+        eb = ebones.new(name)
+        eb.head = end.tail
+        eb.tail = end.tail + (end.tail - end.head).normalized() * (end.length * 0.6)
+        eb.roll = end.roll
+        eb.parent = ebones.get(HANDLE_PARENT)
+        eb.use_connect = False
+        eb.use_deform = False
+    bpy.ops.object.mode_set(mode='OBJECT')
+    group = rig.pose.bone_groups.get(HANDLE_GROUP) or rig.pose.bone_groups.new(name=HANDLE_GROUP)
+    group.color_set = 'THEME02'
+    for name, bone, count in HANDLES:
+        pb = rig.pose.bones[name]
+        pb.bone_group = group
+        pb.rotation_mode = 'QUATERNION'
+        pb.lock_scale = (True, True, True)
+        con = rig.pose.bones[bone].constraints.new('IK')
+        con.name = HANDLE_IK
+        con.target, con.subtarget = rig, name
+        con.chain_count = count
+        con.use_tail = True
+        con.use_stretch = False
+        con.mute = True
+    rig["ssf_handles_front"] = bool(rig.show_in_front)
+    rig.show_in_front = True
+    settle_handles(context, rig)
+    return len(HANDLES)
+
+
+def baked_pose(context, rig, bones=None):
+    """{bone: its own matrix as posed now, constraints included, written as plain keys would hold it}."""
+    context.view_layer.update()
+    out = {}
+    for name in (bones or [b.name for b in rig.pose.bones if b.bone.use_deform]):
+        pb = rig.pose.bones[name]
+        out[name] = rig.convert_space(pose_bone=pb, matrix=pb.matrix, from_space='POSE', to_space='LOCAL')
+    return out
+
+
+def remove_handles(context, rig):
+    """Take the handles off and leave the chain posed as it stood."""
+    if not has_handles(rig):
+        return 0
+    keep = baked_pose(context, rig, [b for b in CHAIN if b in rig.pose.bones])
+    for _name, bone, _count in HANDLES:
+        pb = rig.pose.bones[bone]
+        con = pb.constraints.get(HANDLE_IK)
+        if con is not None:
+            pb.constraints.remove(con)
+    for bone, m in keep.items():
+        rig.pose.bones[bone].matrix_basis = m
+    before = context.view_layer.objects.active
+    if before is not None and before.mode != 'OBJECT':
+        bpy.ops.object.mode_set(mode='OBJECT')
+    select_only(context, rig)
+    bpy.ops.object.mode_set(mode='EDIT')
+    for name, _bone, _count in HANDLES:
+        eb = rig.data.edit_bones.get(name)
+        if eb is not None:
+            rig.data.edit_bones.remove(eb)
+    bpy.ops.object.mode_set(mode='OBJECT')
+    group = rig.pose.bone_groups.get(HANDLE_GROUP)
+    if group is not None:
+        rig.pose.bone_groups.remove(group)
+    rig.show_in_front = bool(rig.get("ssf_handles_front", False))
+    if "ssf_handles_front" in rig:
+        del rig["ssf_handles_front"]
+    context.view_layer.update()
+    return len(HANDLES)
+
+
+def key_handles(rig, frame):
+    """A key on both handles at this frame. Returns how many bones were keyed."""
+    done = 0
+    for name, _bone, _count in HANDLES:
+        pb = rig.pose.bones.get(name)
+        if pb is None:
+            continue
+        pb.keyframe_insert("location", frame=frame, group=name)
+        pb.keyframe_insert("rotation_quaternion", frame=frame, group=name)
+        done += 1
+    return done
+
+
+class SSF_OT_XenoHandles(bpy.types.Operator):
+    """Pose the part by dragging two handles, its middle and its tip, instead of turning its bones one at a time"""
+    bl_idname = "scene_forge.xeno_handles"
+    bl_label = "Posing Handles"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    do: bpy.props.EnumProperty(items=[("pose", "Pose", ""), ("key", "Key", ""), ("remove", "Remove", "")], default="pose")
+
+    def execute(self, context):
+        _top, arm = target(context)
+        rig = rigs_of(pair_of(arm)).get("part")
+        if not can_have_handles(rig):
+            self.report({'WARNING'}, "Put a part on the model first.")
+            return {'CANCELLED'}
+        if not rig.visible_get():
+            self.report({'WARNING'}, "The part is hidden. Pick Out, or unhide it, first.")
+            return {'CANCELLED'}
+        if self.do == "remove":
+            remove_handles(context, rig)
+            self.report({'INFO'}, "Handles removed. The part keeps the pose it had.")
+            return {'FINISHED'}
+        if self.do == "key":
+            if not has_handles(rig):
+                self.report({'WARNING'}, "Add the handles first.")
+                return {'CANCELLED'}
+            frame = context.scene.frame_current
+            key_handles(rig, frame)
+            self.report({'INFO'}, f"Part pose keyed at frame {frame}.")
+            return {'FINISHED'}
+        add_handles(context, rig)
+        if context.active_object is not None and context.active_object.mode != 'OBJECT':
+            bpy.ops.object.mode_set(mode='OBJECT')
+        select_only(context, rig)
+        bpy.ops.object.mode_set(mode='POSE')
+        for pb in rig.pose.bones:
+            pb.bone.select = pb.name == HANDLES[-1][0]
+        rig.data.bones.active = rig.data.bones[HANDLES[-1][0]]
+        self.report({'INFO'}, "Drag the tip or the middle handle with G. Key Part Pose saves the pose at this frame.")
+        return {'FINISHED'}
+
+
 def dress_cover(rig, species):
     """Give a cover the species' own hide where its maps are on this PC (2.5.104, his word: the cover looked
     light beside the body because every cover wore the library's Siren hide). The outer layer only: the flesh
@@ -1320,6 +1515,20 @@ def draw(layout, context):
         sizes.prop(scene, SIZE_PROPS["part"], text="Part Only", slider=True)
     else:
         sizes.prop(scene, SIZE_PROPS["pair"], text="Size", slider=True)
+    if can_have_handles(have.get("part")):
+        pose = look.group(body, "Pose the Part", 'POSE_HLT')
+        if has_handles(have["part"]):
+            row = look.buttons(pose)
+            row.operator("scene_forge.xeno_handles", text="Pose", icon='POSE_HLT').do = "pose"
+            row.operator("scene_forge.xeno_handles", text="Key Part Pose", icon='KEY_HLT').do = "key"
+            if handles_held(have["part"]):
+                look.tip(pose, context, "Stowed in this cover the part hangs on its own. The handles work when it is Out.")
+            else:
+                look.tip(pose, context, "Drag the tip or the middle handle with G. Key Part Pose saves the pose at this frame.")
+            look.button(pose, "scene_forge.xeno_handles", "Remove Handles", 'X').do = "remove"
+        else:
+            look.button(pose, "scene_forge.xeno_handles", "Add Posing Handles", 'POSE_HLT').do = "pose"
+            look.tip(pose, context, "Two handles, the middle and the tip. The part bends to follow them.")
     if "cover" in have:
         on = fit_is_on(have["cover"])
         row = look.buttons(body)
@@ -1332,4 +1541,4 @@ def draw(layout, context):
     look.button(body, "scene_forge.xeno_remove", "Remove from Model", 'TRASH')
 
 
-classes = (SSF_OT_XenoAdd, SSF_OT_XenoSelect, SSF_OT_XenoCentre, SSF_OT_XenoFit, SSF_OT_XenoSave, SSF_OT_XenoRemove)
+classes = (SSF_OT_XenoAdd, SSF_OT_XenoSelect, SSF_OT_XenoCentre, SSF_OT_XenoHandles, SSF_OT_XenoFit, SSF_OT_XenoSave, SSF_OT_XenoRemove)
