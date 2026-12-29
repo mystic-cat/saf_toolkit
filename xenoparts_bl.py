@@ -379,6 +379,7 @@ def _fit_nodes(body):
 
 FOLLOW_RINGS = (0.008, 0.018, 0.030)   # the move is averaged over rings of this reach round each point (piece units)
 FOLLOW_SPOKES = 8
+FOLLOW_FADE = 0.020    # and by this far from it the move is the smoothed one
 FOLLOW_HOLD = 0.004    # points this close to the outer layer (piece units, metres at size 1) keep its exact move
 
 
@@ -446,7 +447,7 @@ def _follow_nodes(lead):
     link(back.outputs["Geometry"], close.inputs["Target"])
     hold = new('ShaderNodeMapRange')
     hold.clamp = True
-    hold.inputs["From Min"].default_value, hold.inputs["From Max"].default_value = 0.0, FOLLOW_HOLD
+    hold.inputs["From Min"].default_value, hold.inputs["From Max"].default_value = FOLLOW_HOLD, FOLLOW_FADE
     hold.inputs["To Min"].default_value, hold.inputs["To Max"].default_value = 1.0, 0.0
     link(close.outputs["Distance"], hold.inputs["Value"])
     mix = new('ShaderNodeMix')

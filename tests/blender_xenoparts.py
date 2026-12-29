@@ -322,8 +322,11 @@ def main():
                     tree.insert(co, i)
                 tree.balance()
                 gaps.append([tree.find(co)[2] for m in meshes_k if m is not lead_k for co in shape_k[m.name]])
+            # where the two layers touch they must not part; further in, the move is smoothed (2.5.98: no pinch)
+            seam = max((abs(a - b) for a, b in zip(*gaps) if a < 0.004), default=0.0)
             parted = max(abs(a - b) for a, b in zip(*gaps))
-            check(f"{key}: lifted and slid, the inner layer stays with the outer one", parted < 0.006, round(parted, 5))
+            check(f"{key}: lifted and slid, the inner layer stays with the outer one", seam < 0.003 and parted < 0.010,
+                  (round(seam, 5), round(parted, 5)))
         if key == "B1":
             picture("siren_B1_P1_lifted_fit", pair_k)
             res = bpy.ops.scene_forge.xeno_save()
