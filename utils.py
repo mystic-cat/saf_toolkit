@@ -283,14 +283,26 @@ def xeno_mark(race, stem):
     return xenoparts.placed_mark(xenoparts.status_of(xenoparts.xeno_species(species_of_model(race, stem), race)))
 
 
+_COUNTS = {"gen": None, "at": 0.0, "by_race": {}}
+
+
 def _race_count(race):
-    """(creatures with both placements saved, creatures) over every model file of a race."""
+    """(creatures with both placements saved, creatures) over every model file of a race. Kept until the
+    placements change, and the folders are walked again at most every few seconds: the list is rebuilt on
+    every redraw, and walking every race's folder each time made the panel lag (2.5.99, his report)."""
+    import time
     from . import xenoparts
+    gen, now = xenoparts.placements_gen(), time.monotonic()
+    if _COUNTS["gen"] != gen or now - _COUNTS["at"] > 5.0:
+        _COUNTS.update(gen=gen, at=now, by_race={})
+    if race in _COUNTS["by_race"]:
+        return _COUNTS["by_race"][race]
     stems = set()
     for root in template_roots():
         for dirpath, _dirs, files in os.walk(os.path.join(root, race)):
             stems |= {os.path.splitext(f)[0] for f in files if f.lower().endswith((".gltf", ".glb"))}
     done = sum(1 for stem in stems if set(xenoparts.status_of(xenoparts.xeno_species(species_of_model(race, stem), race)).values()) == {"saved"})
+    _COUNTS["by_race"][race] = (done, len(stems))
     return done, len(stems)
 
 

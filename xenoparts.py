@@ -101,11 +101,22 @@ def saved_groups(path=None):
     return _saved["by_species"]
 
 
-_everything = {"stamp": None, "all": {}}
+_everything = {"stamp": None, "all": {}, "looked": 0.0, "gen": 0}
+LOOK_EVERY = 1.0      # seconds between looks at the files: the lists ask for every creature on every redraw (2.5.99)
+
+
+def forget_placements():
+    """Look at the files again on the next ask (after a save)."""
+    _everything["looked"] = 0.0
 
 
 def all_placements():
     """His saves over the add-on's suggestions, read again only when either file changes."""
+    import time
+    now = time.monotonic()
+    if _everything["stamp"] is not None and now - _everything["looked"] < LOOK_EVERY:
+        return _everything["all"]
+    _everything["looked"] = now
     files = (placements_path(), shipped_path())
     stamp = tuple((f, os.path.getmtime(f) if os.path.isfile(f) else 0) for f in files)
     if stamp != _everything["stamp"]:
@@ -113,8 +124,14 @@ def all_placements():
             found = load_placements()
         except (XenoError, OSError, ValueError):
             found = {}
-        _everything.update(stamp=stamp, all=found)
+        _everything.update(stamp=stamp, all=found, gen=_everything["gen"] + 1)
     return _everything["all"]
+
+
+def placements_gen():
+    """A number that changes whenever the placements are read afresh, for callers that keep their own answers."""
+    all_placements()
+    return _everything["gen"]
 
 
 def status_of(species, placements=None):
@@ -246,6 +263,7 @@ def save_placement(rec, path=None, lib=None):
     with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(text)
     os.replace(tmp, path)
+    forget_placements()
     return path
 
 
