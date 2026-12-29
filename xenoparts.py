@@ -129,18 +129,50 @@ def skin_table(folder=None):
     return _skins["map"]
 
 
-def skin_for(material, table=None):
-    """The picture for a material as Blender names it: Blender cuts names at 63 letters and may add .001."""
-    table = skin_table() if table is None else table
+def skin_base(material):
+    """A material's name without the .001 Blender adds to a second one of the same name, in small letters."""
     name = material.lower()
-    if len(name) > 4 and name[-4] == "." and name[-3:].isdigit():
-        name = name[:-4]
+    return name[:-4] if len(name) > 4 and name[-4] == "." and name[-3:].isdigit() else name
+
+
+def skin_choices(material, table=None):
+    """Every picture a material as Blender names it could mean, in the order of the game's own names. Blender
+    cuts names at 63 letters, so two of the game's materials that differ only after that (Sirens _01 and _02)
+    come in under one name, the second with .001."""
+    table = skin_table() if table is None else table
+    name = skin_base(material)
     if name in table:
-        return table[name]
-    for full, picture in table.items():
-        if len(full) > 63 and full[:len(name)] == name and len(name) >= 59:
-            return picture
-    return ""
+        return [table[name]]
+    if len(name) < 59:
+        return []
+    return [picture for full, picture in sorted(table.items()) if len(full) > 63 and full[:len(name)] == name]
+
+
+def skin_for(material, table=None, nth=0):
+    """The picture for a material as Blender names it; nth picks among materials whose cut names are the same."""
+    found = skin_choices(material, table)
+    return found[min(nth, len(found) - 1)] if found else ""
+
+
+def gltf_mesh_materials(path):
+    """{mesh name: [its materials' full names, one per material in the order its parts use them]} of a model
+    file. Blender cuts a material's name at 63 letters or fewer, so the full name is read here."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            doc = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    names = [m.get("name", "") for m in doc.get("materials", [])]
+    out = {}
+    for mesh in doc.get("meshes", []):
+        used = []
+        for part in mesh.get("primitives", []):
+            index = part.get("material")
+            name = names[index] if isinstance(index, int) and 0 <= index < len(names) else ""
+            if name not in used:
+                used.append(name)
+        out.setdefault(mesh.get("name", ""), used)
+    return out
 
 
 def skin_rough(picture):

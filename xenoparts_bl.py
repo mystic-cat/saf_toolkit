@@ -27,6 +27,12 @@ RIM_GROUP = "SSF_Rim"
 TINT_NODE = "SSF Tint"
 FIT_MOD = "SSF Fit Edge"
 FIT_ATTR = "ssf_fit_h"         # on a cover's points: the height above the skin it was shaped on (the library tool writes it)
+ROOM_ATTR = "ssf_fit_room"   # on the outer layer's points: how wide the band the fit works in is there (piece units)
+FIT_SQUEEZE = 0.5            # the fit may lift the edge by this share of that width, no more
+FIT_STRETCH = 1.0            # and pull it down by this many times that width, no more
+UNDER_ATTR = "ssf_fit_under"   # on the same points: how far below the unmoved part each hangs
+FIT_SHOULDER = 1.5
+FIT_TIP = 0.5        # a face the fit tips further than this (the cosine: 60 degrees) moves as one piece instead
 FIT_MARGIN, FIT_REACH = 0.06, 0.30  # the fit looks for the skin from this far outside where it was, this far in
 MOVE_ATTR, REST_ATTR = "ssf_fit_move", "ssf_fit_rest"   # written by the fit on the outer layer for the inner one
 GROUP_KEY = "ssf_xeno_group"   # on the pair: which of the species' two placements it is
@@ -301,6 +307,36 @@ def fit_body(mesh):
     return nodes["Body"].inputs[0].default_value if "Body" in nodes else None
 
 
+def _fit_room(mesh):
+    """Store on a cover's points how wide the band the fit works in is where each lies: the distance to the
+    nearest point the fit never moves, plus the distance to the nearest point of the edge itself. Found once,
+    when the fit is switched on."""
+    from mathutils.kdtree import KDTree
+    index = mesh.vertex_groups[RIM_GROUP].index
+    weight = [next((g.weight for g in v.groups if g.group == index), 0.0) for v in mesh.data.vertices]
+
+    def tree_of(points):
+        tree = KDTree(len(points))
+        for i, co in enumerate(points):
+            tree.insert(co, i)
+        tree.balance()
+        return tree
+    still = [v.co for v, w in zip(mesh.data.vertices, weight) if w <= 0.01]
+    edge = [v.co for v, w in zip(mesh.data.vertices, weight) if w >= 0.99]
+    room = [1.0] * len(weight)          # a cover the fit moves all of has nothing to hold on to
+    under = [1.0] * len(weight)
+    if still and edge:
+        calm, rim = tree_of(still), tree_of(edge)
+        for i, v in enumerate(mesh.data.vertices):
+            near = calm.find(v.co)
+            room[i] = near[2] + rim.find(v.co)[2]
+            under[i] = max(0.0, near[0].z - v.co.z)      # how far below the unmoved part it hangs
+    attrs = mesh.data.attributes
+    for name, values in ((ROOM_ATTR, room), (UNDER_ATTR, under)):
+        attr = attrs.get(name) or attrs.new(name, 'FLOAT', 'POINT')
+        attr.data.foreach_set("value", values)
+
+
 def _fit_nodes(body):
     """The fit as nodes. For each point: from a little outside where the skin it was shaped on lay, look in along
     the cover's own axis for this body's skin; the difference is how far the point should move. Where no skin is
@@ -357,12 +393,27 @@ def _fit_nodes(body):
     found = math('MULTIPLY', found, math('LESS_THAN', height, 1.0))                                     # and only points that had skin under them
     move = math('MULTIPLY', math('SUBTRACT', FIT_MARGIN, ray.outputs["Hit Distance"]), found)
     move = math('DIVIDE', blur(move), math('MAXIMUM', blur(found), 0.05))
+    # How far the edge travels is held to the width of the band the fit works in there (_fit_room). Where the
+    # edge runs close under the flaps the band is narrow: dragging the edge far down to reach the body pulled the
+    # wall beside the flaps down with it, a dent the part stuck through (his 12-29 report, Rock Crab); lifting
+    # it far out of a body it was sunk into folded the wall over (2.5.109).
+    move = math('MINIMUM', move, math('MULTIPLY', named(ROOM_ATTR), FIT_SQUEEZE))
+    move = math('MAXIMUM', move, math('MULTIPLY', named(ROOM_ATTR), -FIT_STRETCH))
     move = math('MULTIPLY', move, named(RIM_GROUP))
+    # and a point of the wall level with the unmoved part (the dome's shoulder beside its flaps) is pulled down
+    # by no more than FIT_SHOULDER times how far below that part it hangs; the edge itself is not held
+    free = math('MULTIPLY', math('POWER', named(RIM_GROUP), 8.0), FIT_REACH)
+    move = math('MAXIMUM', move, math('MULTIPLY', math('ADD', math('MULTIPLY', named(UNDER_ATTR), FIT_SHOULDER), free), -1.0))
     # kept on the points, with where each point was, so the cover's other layers can move exactly as this one does
+    was = new('GeometryNodeCaptureAttribute')          # which way each face looked before the fit, for the check below
+    was.data_type = 'FLOAT_VECTOR'
+    was.domain = 'FACE'
+    link(gin.outputs[0], was.inputs["Geometry"])
+    link(new('GeometryNodeInputNormal').outputs[0], next(i for i in was.inputs if i.enabled and i.name == "Value"))
     keep = new('GeometryNodeStoreNamedAttribute')
     keep.data_type = 'FLOAT'
     keep.inputs["Name"].default_value = MOVE_ATTR
-    link(gin.outputs[0], keep.inputs["Geometry"])
+    link(was.outputs["Geometry"], keep.inputs["Geometry"])
     link(move, next(i for i in keep.inputs if i.enabled and i.name == "Value"))
     rest = new('GeometryNodeStoreNamedAttribute')
     rest.data_type = 'FLOAT_VECTOR'
@@ -374,7 +425,47 @@ def _fit_nodes(body):
     put = new('GeometryNodeSetPosition')
     link(rest.outputs["Geometry"], put.inputs["Geometry"])
     link(offset.outputs[0], put.inputs["Offset"])
-    link(put.outputs["Geometry"], gout.inputs[0])
+    # Where the skin is steep against the cover's axis, the two rows of a thin lip get moves further apart than
+    # the lip is tall, and its faces turn over: black slivers at the rim (2.5.109, found on the Akila Apex and
+    # Trihorn sheaths). Every face the fit has tipped past FIT_TIP moves as one piece instead, by the mean of
+    # its own points, so it keeps the shape it was made with.
+    def on_faces(value):
+        node = new('GeometryNodeFieldOnDomain')
+        node.data_type = 'FLOAT'
+        node.domain = 'FACE'
+        link(value, next(i for i in node.inputs if i.enabled and i.name == "Value"))
+        return next(o for o in node.outputs if o.enabled and o.name == "Value")
+
+    same = new('ShaderNodeVectorMath')
+    same.operation = 'DOT_PRODUCT'
+    link(new('GeometryNodeInputNormal').outputs[0], same.inputs[0])
+    link(next(o for o in was.outputs if o.enabled and o.name == "Attribute"), same.inputs[1])
+    tipped = math('LESS_THAN', same.outputs["Value"], FIT_TIP)
+    moved = named(MOVE_ATTR)
+    share = on_faces(tipped)                                   # at a point: the share of its faces that tipped
+    whole = math('DIVIDE', on_faces(math('MULTIPLY', tipped, moved)), math('MAXIMUM', share, 1e-6))
+    mine = math('MULTIPLY', math('GREATER_THAN', share, 0.0), math('GREATER_THAN', named(RIM_GROUP), 0.01))   # never a point the fit leaves alone
+    flat = math('ADD', moved, math('MULTIPLY', mine, math('SUBTRACT', whole, moved)))
+    flat = math('MAXIMUM', flat, math('MULTIPLY', math('ADD', math('MULTIPLY', named(UNDER_ATTR), FIT_SHOULDER),
+                                                       math('MULTIPLY', math('POWER', named(RIM_GROUP), 8.0), FIT_REACH)), -1.0))   # the shoulder stays held
+    keep2 = new('GeometryNodeStoreNamedAttribute')
+    keep2.data_type = 'FLOAT'
+    keep2.inputs["Name"].default_value = MOVE_ATTR
+    link(put.outputs["Geometry"], keep2.inputs["Geometry"])
+    link(flat, next(i for i in keep2.inputs if i.enabled and i.name == "Value"))
+    rested = new('GeometryNodeInputNamedAttribute')
+    rested.data_type = 'FLOAT_VECTOR'
+    rested.inputs["Name"].default_value = REST_ATTR
+    offset2 = new('ShaderNodeCombineXYZ')
+    link(named(MOVE_ATTR), offset2.inputs["Z"])
+    there = new('ShaderNodeVectorMath')
+    there.operation = 'ADD'
+    link(next(o for o in rested.outputs if o.enabled and o.name == "Attribute"), there.inputs[0])
+    link(offset2.outputs[0], there.inputs[1])
+    put2 = new('GeometryNodeSetPosition')
+    link(keep2.outputs["Geometry"], put2.inputs["Geometry"])
+    link(there.outputs[0], put2.inputs["Position"])
+    link(put2.outputs["Geometry"], gout.inputs[0])
     return nt
 
 
@@ -520,6 +611,7 @@ def set_fit(top, rig, on):
             raise xenoparts.XenoError("the model has no body mesh to fit the edge to")
         mod = mesh.modifiers.new(FIT_MOD, 'NODES')
         if mesh is lead or not fit_is_on(rig) or FIT_MOD not in lead.modifiers:
+            _fit_room(mesh)
             mod.node_group = _fit_nodes(body)
         else:
             _follow_prepare(mesh, lead)
@@ -910,6 +1002,29 @@ def dress_cover(rig, species):
 SKIN_NODE = "SSF Skin"
 
 
+GAME_MATERIAL = "ssf_game_material"     # on a material: its full name in the game, which Blender's own name cuts short
+
+
+def stamp_materials(filepath, objects):
+    """Write on each material of a model just brought in its full name from the model file. Two of the game's
+    materials that differ only at the end of a long name (Sirens _01 and _02) come in under names cut to the
+    same letters, and both halves of the body wore the first one's skin (2.5.109, his report)."""
+    table = xenoparts.gltf_mesh_materials(filepath)
+    for obj in objects:
+        if obj.type != 'MESH':
+            continue
+        name = obj.data.name
+        if name not in table and len(name) > 4 and name[-4] == "." and name[-3:].isdigit():
+            name = name[:-4]            # a second model with a mesh of the same name: Blender added .001
+        names = table.get(name)
+        if not names or len(names) != len(obj.material_slots):
+            continue
+        for slot, full in zip(obj.material_slots, names):
+            cut = xenoparts.skin_base(slot.material.name) if slot.material is not None else ""
+            if cut and full.lower().startswith(cut[:55]):       # the same material, by what is left of its name
+                slot.material[GAME_MATERIAL] = full
+
+
 def skin_pictures(top):
     """[(material, picture path)] for the body materials of a model that have a skin picture on this PC."""
     table = xenoparts.skin_table()
@@ -920,7 +1035,7 @@ def skin_pictures(top):
             if mat is None or mat.name in seen:
                 continue
             seen.add(mat.name)
-            picture = xenoparts.skin_for(mat.name, table)
+            picture = xenoparts.skin_for(mat.get(GAME_MATERIAL) or mat.name, table)
             if picture and os.path.isfile(picture):
                 out.append((mat, picture))
     return out

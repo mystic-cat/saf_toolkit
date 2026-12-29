@@ -148,6 +148,23 @@ class SkinTests(unittest.TestCase):
             shutil.rmtree(folder, ignore_errors=True)
 
 
+class CutNameTests(unittest.TestCase):
+    def test_a_model_file_gives_each_mesh_its_materials_full_names(self):
+        folder = tempfile.mkdtemp(prefix="ssf_gltf_")
+        try:
+            path = os.path.join(folder, "m.gltf")
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump({"materials": [{"name": "Default"}, {"name": "A/Long_01"}, {"name": "A/Long_02"}],
+                           "meshes": [{"name": "Body:0", "primitives": [{"material": 1}]},
+                                      {"name": "Body:1", "primitives": [{"material": 2}, {"material": 2}, {"material": 1}]},
+                                      {"name": "Bare", "primitives": [{}]}]}, fh)
+            got = xp.gltf_mesh_materials(path)
+            self.assertEqual(got, {"Body:0": ["A/Long_01"], "Body:1": ["A/Long_02", "A/Long_01"], "Bare": [""]})
+            self.assertEqual(xp.gltf_mesh_materials(os.path.join(folder, "none.gltf")), {})
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+
+
 class CoverMapTests(unittest.TestCase):
     def test_a_skin_shine_picture_sits_beside_its_colour_picture(self):
         folder = tempfile.mkdtemp(prefix="ssf_shine_")

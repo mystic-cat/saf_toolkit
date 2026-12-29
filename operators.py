@@ -169,6 +169,7 @@ def import_template(context, race, subfolder, filename):
         guess_original_bind_pose=False,
         bone_heuristic='BLENDER'
     )
+    xenoparts_bl.stamp_materials(filepath, [o for o in bpy.data.objects if o not in before])
     tops = []
     for obj in [o for o in bpy.data.objects if o not in before]:
         if obj.parent is None:
