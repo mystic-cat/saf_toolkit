@@ -61,17 +61,31 @@ class XenoPartsTests(unittest.TestCase):
         self.assertEqual(got["Sirens|B1|P1"]["pair"][3], 0.3)
         self.assertFalse(os.path.exists(self.path + ".tmp"))
 
-    def test_find_falls_back_within_the_species_only(self):
+    def test_find_keeps_sheaths_and_mounds_apart(self):
+        lib = xp.load_library()
+        self.assertEqual([xp.family_of(lib, k) for k in ("B1", "B1p", "B2", "B4", "B5", xp.NONE)],
+                         ["sheath", "sheath", "mound", "mound", "mound", ""])
         got = {}
-        for r in (self.rec("Sirens", "B1", "P1", 0.1), self.rec("Sirens", "B5", "P3", 0.2), self.rec("Exorunner", "B2", "P4", 0.3)):
+        start = self.rec("Sirens", xp.NONE, xp.NONE, 0.9)
+        start["proposed"] = True
+        for r in (self.rec("Sirens", "B1", "P1", 0.1), self.rec("Exorunner", "B2", "P4", 0.3), start):
             got[xp.key_of(r["species"], r["cover"], r["part"])] = r
-        self.assertEqual(xp.find(got, "Sirens", "B1", "P1")[1], "exact")
-        r, how = xp.find(got, "Sirens", "B5", "P1")
-        self.assertEqual((how, r["pair"][3]), ("cover", 0.2))
-        r, how = xp.find(got, "Sirens", "B2", "P1")
-        self.assertEqual((how, r["pair"][3]), ("part", 0.1))
-        self.assertEqual(xp.find(got, "Sirens", "B2", "P5")[1], "species")
-        self.assertEqual(xp.find(got, "Horned Lizard", "B2", "P4"), (None, ""))
+        self.assertEqual(xp.find(got, "Sirens", "B1", "P1", lib)[1], "exact")
+        r, how = xp.find(got, "Sirens", "B1", "P3", lib)
+        self.assertEqual((how, r["pair"][3]), ("cover", 0.1))
+        r, how = xp.find(got, "Sirens", "B1p", "P3", lib)          # the other sheath: the sheath's place
+        self.assertEqual((how, r["pair"][3]), ("kind", 0.1))
+        r, how = xp.find(got, "Sirens", "B5", "P1", lib)           # a mound never takes the sheath's place
+        self.assertEqual((how, r["pair"][3]), ("species", 0.9))
+        got["Sirens|B4|P2a"] = self.rec("Sirens", "B4", "P2a", 0.2)
+        r, how = xp.find(got, "Sirens", "B5", "P1", lib)           # once a mound is saved, mounds share it
+        self.assertEqual((how, r["pair"][3]), ("kind", 0.2))
+        r, how = xp.find(got, "Sirens", "B1p", "P1", lib)
+        self.assertEqual((how, r["pair"][3]), ("kind", 0.1))
+        del got["Sirens|NONE|NONE"], got["Sirens|B4|P2a"]
+        r, how = xp.find(got, "Sirens", "B5", "P1", lib)           # nothing better: a start only, and said so
+        self.assertEqual((how, r["pair"][3]), ("other", 0.1))
+        self.assertEqual(xp.find(got, "Horned Lizard", "B2", "P4", lib), (None, ""))
 
     def test_his_own_placement_beats_the_starting_set(self):
         shipped = os.path.join(self.tmp, "shipped.json")

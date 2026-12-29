@@ -121,14 +121,14 @@ def main():
             dg = bpy.context.evaluated_depsgraph_get()
             near_skin = held = 0
             for mesh in xb.meshes_of(rig):
-                if xb.FULL_GROUP not in mesh.vertex_groups or xb.FIT_MOD not in mesh.modifiers:
+                body = xb.fit_body(mesh)
+                if body is None:
                     continue
-                body = mesh.modifiers[xb.FIT_MOD].target
                 inv = body.matrix_world.inverted()
-                full = mesh.vertex_groups[xb.FULL_GROUP].index
+                full = mesh.vertex_groups[xb.RIM_GROUP].index
                 ev = mesh.evaluated_get(dg)
                 for v in mesh.data.vertices:
-                    if any(g.group == full for g in v.groups):
+                    if any(g.group == full and g.weight > 0.99 for g in v.groups):
                         w = mesh.matrix_world @ ev.data.vertices[v.index].co
                         at = inv @ w
                         _ok, near, _n, _f = body.closest_point_on_mesh(at)

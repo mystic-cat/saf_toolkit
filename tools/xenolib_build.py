@@ -1,4 +1,4 @@
-"""Build the add-on's xeno parts library (xenoparts/) from the working library (2.5.87).
+"""Build the add-on's xeno parts library (xenoparts/) from the working library (2.5.89).
 Blender 3.6, no window. One slim .blend per piece: its rig and meshes, small preview maps packed inside,
 the stowed and out poses kept on the rig, and on a cover the edge group Fit Edge to Body pulls.
 The working files are only read.
@@ -132,45 +132,38 @@ def poses(rig):
     return out
 
 
-AXES = [Vector(d) for d in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1))]
-
-
-def buried(tree, point):
-    """True when the point is inside the body: looking out along the six axes, most views meet the skin's
-    inside. (The nearest face's side alone is wrong in the folds between leg and belly.)"""
-    inside = 0
-    for d in AXES:
-        hit = tree.ray_cast(point, d)
-        if hit[0] is not None and d.dot(hit[1]) > 0.0:
-            inside += 1
-    return inside >= 4
+FIT_ABOVE, FIT_REACH = 0.20, 0.30    # the fit looks for the skin from this far outside each point, this far in
+FIT_ATTR = "ssf_fit_t"               # per point: how far along that look the skin it was shaped on lies
+FAMILY = {"B1": "sheath", "B1p": "sheath", "B2": "mound", "B4": "mound", "B5": "mound"}
 
 
 def rim_group(mesh_obj, body):
-    """Fit Edge to Body's pull: 1 where the cover lies on or under the body's skin, fading to 0 a little way
-    off it, and nothing on points outside the body that the opening, lips, flaps or sac move (2.5.88: the
-    pull stretched the opening, and the buried skirt showed as shards)."""
+    """What Fit Edge to Body needs (2.5.89): per point, where the skin the cover was shaped on lies along the
+    cover's own in-and-out axis, and how much of the body's change the point follows: all of it on or under
+    the skin, fading to none a little way off it. On the body it was shaped on, the fit moves nothing."""
     dg = bpy.context.evaluated_depsgraph_get()
-    tree = BVHTree.FromObject(body, dg)
-    inv = body.matrix_world.inverted()
-    names = {g.index: g.name for g in mesh_obj.vertex_groups}
+    ev = body.evaluated_get(dg)
+    me = ev.to_mesh()
+    to_local = mesh_obj.matrix_world.inverted() @ ev.matrix_world
+    tree = BVHTree.FromPolygons([to_local @ v.co for v in me.vertices], [list(p.vertices) for p in me.polygons])
+    ev.to_mesh_clear()
     group = mesh_obj.vertex_groups.new(name=RIM_GROUP)
-    n = 0
+    attr = mesh_obj.data.attributes.new(FIT_ATTR, 'FLOAT', 'POINT')
+    down = Vector((0.0, 0.0, -1.0))
+    n, far = 0, []
     for v in mesh_obj.data.vertices:
-        hit = tree.find_nearest(inv @ (mesh_obj.matrix_world @ v.co))
-        if hit[0] is None:
+        hit = tree.ray_cast(v.co + Vector((0.0, 0.0, FIT_ABOVE)), down, FIT_ABOVE + FIT_REACH)
+        if hit[0] is None or hit[1].z <= 0.0:
             continue
-        total = sum(g.weight for g in v.groups if g.group in names)
-        still = sum(g.weight for g in v.groups if names.get(g.group, "").endswith("_Anchor"))
-        share = (still / total) if total > 1e-6 else 0.0
-        held = max(0.0, (share - 0.9) / 0.1)      # only points the anchor alone holds: the opening, lips, flaps and sac keep their shape
-        if buried(tree, inv @ (mesh_obj.matrix_world @ v.co)):
-            w = held    # under the skin: all of it follows, or the buried skirt shows as shards once the cover is lifted
-        else:
-            w = min(1.0, 1.0 - (hit[3] - RIM_NEAR) / (RIM_FAR - RIM_NEAR)) * held
+        height = hit[3] - FIT_ABOVE          # above the skin; under it when negative
+        w = max(0.0, min(1.0, 1.0 - (height - RIM_NEAR) / (RIM_FAR - RIM_NEAR)))
+        attr.data[v.index].value = hit[3]
         if w > 0.01:
             group.add([v.index], w, 'REPLACE')
             n += 1
+            far.append(height)
+    print("XENOLIB fit", mesh_obj.name, "points", len(mesh_obj.data.vertices), "following", n,
+          "deepest_mm", round(min(far) * 1000, 1) if far else "")
     return n
 
 
@@ -183,9 +176,8 @@ def build(root, key, label, kind, source, maps, tmp):
     body = next((o for o in bpy.data.objects if o.name.startswith("REF_")), None)
     rim = 0
     if kind == "cover" and body is not None:
-        for o in meshes:
-            if o.name.endswith("_Cover"):
-                rim += rim_group(o, body)
+        for o in meshes:     # the flesh inside the flaps too: it has to go with the skin round it
+            rim += rim_group(o, body)
     both = poses(rig)
     for o in list(bpy.data.objects):
         if o is not rig and o not in meshes:
@@ -215,7 +207,7 @@ def build(root, key, label, kind, source, maps, tmp):
     os.makedirs(OUT, exist_ok=True)
     path = os.path.join(OUT, key + ".blend")
     bpy.ops.wm.save_as_mainfile(filepath=path, compress=True, copy=True)
-    return {"key": key, "label": label, "kind": kind, "file": key + ".blend", "source": "library/" + source,
+    return {"key": key, "label": label, "kind": kind, "family": FAMILY.get(key, ""), "file": key + ".blend", "source": "library/" + source,
             "bones": [b.name for b in rig.data.bones], "meshes": sorted(o.name for o in meshes),
             "points": sum(len(o.data.vertices) for o in meshes), "rim_points": rim,
             "tinted": sorted(n for n in done if any(k != "*" and n.startswith(k) for k in maps) or maps["*"][4])}

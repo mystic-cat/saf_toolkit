@@ -1,4 +1,4 @@
-"""Xeno parts in Blender (2.5.87): put a cover and a part from the add-on's library on the creature being
+"""Xeno parts in Blender (2.5.89): put a cover and a part from the add-on's library on the creature being
 worked on, place and size them by hand, and save that placement for the species and the combination.
 
 In the scene: one empty, the pair's handle, rides the creature's hip bone; the cover's rig and the part's
@@ -25,9 +25,8 @@ TINT_KEY = "ssf_xeno_tint"     # on the pair
 RIM_GROUP = "SSF_Rim"
 TINT_NODE = "SSF Tint"
 FIT_MOD = "SSF Fit Edge"
-FIT_DEPTH = 0.003              # metres the fitted edge sits under the body's skin
-TUCK_MOD = "SSF Fit Tuck"       # second step of the fit: any fully held point still outside the skin goes under it
-FULL_GROUP = "SSF_RimFull"
+FIT_ATTR = "ssf_fit_t"         # on a cover's points: how far in the skin it was shaped on lies (the library tool writes it)
+FIT_ABOVE, FIT_REACH = 0.20, 0.30   # the same two numbers the library tool used
 KINDS = ("cover", "part")
 FORWARD_BONES = ("C_Chest", "C_chest", "C_Spine2", "C_spine2", "C_Spine1", "C_spine1", "C_Spine", "C_spine",
                  "C_Neck", "C_neck", "C_Head", "C_head")
@@ -215,6 +214,11 @@ def apply_state(rig, state):
         poses = {}
     for pb in rig.pose.bones:
         pb.matrix_basis = _matrix(poses[pb.name]) if pb.name in poses else Matrix.Identity(4)
+    if rig.get(KEY) == "part":
+        # 2.5.89: the part's stowed pose was shaped for the slit sheath and poked out of every other cover;
+        # in game the stowed model keeps the part inside the body, so here it is simply not drawn
+        for mesh in meshes_of(rig):
+            mesh.hide_viewport = mesh.hide_render = (state == "stowed")
 
 
 def apply_tint(rigs, tint):
@@ -244,44 +248,90 @@ def nearest_body(top, point):
     return best
 
 
+def fit_body(mesh):
+    """The body a fitted cover mesh follows, or None."""
+    mod = mesh.modifiers.get(FIT_MOD)
+    node = mod.node_group.nodes.get("Body") if mod is not None and mod.node_group is not None else None
+    return node.inputs[0].default_value if node is not None else None
+
+
+def _fit_nodes(body):
+    """The fit as nodes: from a little outside each point, look in along the cover's own axis for the skin;
+    move the point by how much nearer or farther that skin is than the skin the cover was shaped on."""
+    nt = bpy.data.node_groups.new(FIT_MOD, 'GeometryNodeTree')
+    nt.inputs.new('NodeSocketGeometry', "Geometry")
+    nt.outputs.new('NodeSocketGeometry', "Geometry")
+    new, link = nt.nodes.new, nt.links.new
+    gin, gout = new('NodeGroupInput'), new('NodeGroupOutput')
+    info = new('GeometryNodeObjectInfo')
+    info.name = "Body"
+    info.transform_space = 'RELATIVE'
+    info.inputs[0].default_value = body
+    start = new('ShaderNodeVectorMath')
+    start.operation = 'ADD'
+    link(new('GeometryNodeInputPosition').outputs[0], start.inputs[0])
+    start.inputs[1].default_value = (0.0, 0.0, FIT_ABOVE)
+    ray = new('GeometryNodeRaycast')
+    link(info.outputs["Geometry"], ray.inputs["Target Geometry"])
+    link(start.outputs[0], ray.inputs["Source Position"])
+    ray.inputs["Ray Direction"].default_value = (0.0, 0.0, -1.0)
+    ray.inputs["Ray Length"].default_value = FIT_ABOVE + FIT_REACH
+
+    def named(name):
+        node = new('GeometryNodeInputNamedAttribute')
+        node.data_type = 'FLOAT'
+        node.inputs["Name"].default_value = name
+        return next(o for o in node.outputs if o.enabled and o.name == "Attribute")
+
+    def math(op, a, b):
+        node = new('ShaderNodeMath')
+        node.operation = op
+        for socket, value in zip(node.inputs, (a, b)):
+            if isinstance(value, float):
+                socket.default_value = value
+            else:
+                link(value, socket)
+        return node.outputs[0]
+
+    facing = new('ShaderNodeSeparateXYZ')
+    link(ray.outputs["Hit Normal"], facing.inputs[0])
+    move = math('SUBTRACT', named(FIT_ATTR), ray.outputs["Hit Distance"])
+    move = math('MULTIPLY', move, named(RIM_GROUP))
+    move = math('MULTIPLY', move, ray.outputs["Is Hit"])
+    move = math('MULTIPLY', move, math('GREATER_THAN', facing.outputs["Z"], 0.0))   # the skin's outside only
+    offset = new('ShaderNodeCombineXYZ')
+    link(move, offset.inputs["Z"])
+    put = new('GeometryNodeSetPosition')
+    link(gin.outputs[0], put.inputs["Geometry"])
+    link(offset.outputs[0], put.inputs["Offset"])
+    link(put.outputs["Geometry"], gout.inputs[0])
+    return nt
+
+
 def set_fit(top, rig, on):
-    """Pull the cover's edge onto the body's skin (a live modifier, so it follows his moves), or stop."""
+    """Make the cover's edge follow the body's skin (live, so it follows his moves), or stop.
+    2.5.89: the edge is no longer pulled onto the skin. Each point near the edge moves in or out by how
+    much the skin under it differs from the skin the cover was shaped on, so on that body nothing moves,
+    the opening and flaps go with their surroundings, and nothing tears. It works on the cover's rest
+    shape, before its bones pose it."""
     done = 0
     for mesh in meshes_of(rig):
-        for name in (FIT_MOD, TUCK_MOD):
+        for name in (FIT_MOD, "SSF Fit Tuck"):
             old = mesh.modifiers.get(name)
             if old is not None:
+                group = getattr(old, "node_group", None)
                 mesh.modifiers.remove(old)
-        if not on or RIM_GROUP not in mesh.vertex_groups:
+                if group is not None and group.users == 0:
+                    bpy.data.node_groups.remove(group)
+        if not on or RIM_GROUP not in mesh.vertex_groups or FIT_ATTR not in mesh.data.attributes:
             continue
         body = nearest_body(top, rig.matrix_world.translation)
         if body is None:
             raise xenoparts.XenoError("the model has no body mesh to fit the edge to")
-        mod = mesh.modifiers.new(FIT_MOD, 'SHRINKWRAP')
-        mod.target = body
-        # 2.5.88: straight along the cover's own in-and-out axis, not to the nearest skin: the nearest skin
-        # pulled the edge sideways into folds and tore the doubled walls apart
-        mod.wrap_method = 'PROJECT'
-        mod.use_project_x = mod.use_project_y = False
-        mod.use_project_z = True
-        mod.use_negative_direction = True      # toward the body only: an edge already under the skin stays there
-        mod.use_positive_direction = False
-        mod.cull_face = 'BACK'                  # never onto the skin's inside: that dragged tucked points deep in
-        mod.project_limit = 0.30                # a cover held well clear of the body still reaches it
-        mod.offset = -FIT_DEPTH                 # just under the skin: an edge lying in the skin flickers through it
-        mod.vertex_group = RIM_GROUP
-        # where the skin is steep (the fold beside a leg) the straight pull leaves specks poking out: the
-        # fully held points that are still outside go to the nearest skin, a move of a millimetre or two
-        rim = mesh.vertex_groups[RIM_GROUP].index
-        full = mesh.vertex_groups.get(FULL_GROUP) or mesh.vertex_groups.new(name=FULL_GROUP)
-        full.remove([v.index for v in mesh.data.vertices])
-        full.add([v.index for v in mesh.data.vertices if any(g.group == rim and g.weight > 0.99 for g in v.groups)], 1.0, 'REPLACE')
-        tuck = mesh.modifiers.new(TUCK_MOD, 'SHRINKWRAP')
-        tuck.target = body
-        tuck.wrap_method = 'NEAREST_SURFACEPOINT'
-        tuck.wrap_mode = 'INSIDE'
-        tuck.offset = FIT_DEPTH
-        tuck.vertex_group = FULL_GROUP
+        mod = mesh.modifiers.new(FIT_MOD, 'NODES')
+        mod.node_group = _fit_nodes(body)
+        while mesh.modifiers.find(FIT_MOD) > 0:
+            mesh.modifiers.move(mesh.modifiers.find(FIT_MOD), mesh.modifiers.find(FIT_MOD) - 1)
         done += 1
     return done
 
@@ -337,7 +387,7 @@ class SSF_OT_XenoAdd(bpy.types.Operator):
             if pair is None:
                 pair = make_pair(context, top, arm, bone)
                 context.view_layer.update()
-                rec, how = xenoparts.find(xenoparts.load_placements(), species_of(top), want["cover"], want["part"])
+                rec, how = xenoparts.find(xenoparts.load_placements(), species_of(top), want["cover"], want["part"], lib)
                 if rec and rec.get("bone") in arm.pose.bones:
                     pair.matrix_world = bone_world(arm, rec["bone"]) @ _matrix(rec["pair"])
                     fit = bool(rec.get("fit_edge"))
@@ -347,10 +397,25 @@ class SSF_OT_XenoAdd(bpy.types.Operator):
             else:
                 have = rigs_of(pair)
                 fit = fit_is_on(have.get("cover"))
-                for kind, rig in have.items():
-                    kept[kind] = rig.matrix_basis.copy()
-                    if rig.get(PIECE_KEY) != want[kind]:
-                        remove_rig(rig)
+                was = have["cover"].get(PIECE_KEY) if "cover" in have else xenoparts.NONE
+                saved = (None, "")
+                if want["cover"] not in (was, xenoparts.NONE):
+                    # 2.5.89: another cover with a place of its own saved on this species goes there
+                    saved = xenoparts.find(xenoparts.load_placements(), species_of(top), want["cover"], want["part"], lib)
+                if saved[0] and saved[1] in ("exact", "cover", "kind") and saved[0].get("bone") in arm.pose.bones:
+                    rec, how = saved
+                    pair.matrix_world = bone_world(arm, rec["bone"]) @ _matrix(rec["pair"])
+                    fit = bool(rec.get("fit_edge"))
+                    for kind, rig in have.items():
+                        if rig.get(PIECE_KEY) != want[kind]:
+                            remove_rig(rig)
+                        else:
+                            rig.matrix_basis = _matrix(rec[kind + "_local"])
+                else:
+                    for kind, rig in have.items():
+                        kept[kind] = rig.matrix_basis.copy()
+                        if rig.get(PIECE_KEY) != want[kind]:
+                            remove_rig(rig)
             have = rigs_of(pair)
             for kind in KINDS:
                 if want[kind] == xenoparts.NONE or kind in have:
@@ -373,11 +438,15 @@ class SSF_OT_XenoAdd(bpy.types.Operator):
         pair[STATE_KEY] = scene.ssf_xeno_state
         pair[TINT_KEY] = scene.ssf_xeno_tint
         select_only(context, pair)
+        kind = xenoparts.family_of(lib, want["cover"])
         if kept:
-            self.report({'INFO'}, "Swapped; your placement is kept.")
+            self.report({'INFO'}, "Swapped; where you have it now is kept. Save Placement keeps it for this cover.")
+        elif rec is not None and how in ("exact", "cover", "kind", "part"):
+            said = {"exact": "this cover and part", "cover": "this cover", "kind": f"a {kind} cover", "part": "this part"}[how]
+            self.report({'INFO'}, f"Placed where {said} is saved on {species_of(top)}.")
         elif rec is not None:
-            said = {"exact": "this combination", "cover": "this cover", "part": "this part", "species": "this species"}[how]
-            self.report({'INFO'}, f"Placed where you saved {said} on {species_of(top)}.")
+            what = f"{kind} cover" if kind else "part"
+            self.report({'INFO'}, f"No {what} is saved on {species_of(top)} yet: placed at a starting spot. Move it, then Save Placement.")
         else:
             self.report({'INFO'}, f"No saved placement for {species_of(top)} yet: placed under the hips. Move it, then Save Placement.")
         return {'FINISHED'}

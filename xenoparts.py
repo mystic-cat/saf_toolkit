@@ -93,20 +93,40 @@ def key_of(species, cover, part):
     return "|".join((species or "?", cover or NONE, part or NONE))
 
 
-def find(placements, species, cover, part):
-    """(record, how exact): this species with this cover and part, else with this cover, else with
-    this part, else any of this species. (None, '') when the species has none."""
+def family_of(lib, cover):
+    """A cover's kind: "sheath" (it holds the part along the belly) or "mound" (an opening the part comes
+    out of). Covers of one kind share a placement on a species; the two kinds never borrow each other's."""
+    return (piece(lib, cover) or {}).get("family", "") if cover and cover != NONE else ""
+
+
+def find(placements, species, cover, part, lib=None):
+    """(record, how exact) for a species: this cover and part; else this cover; else a cover of the same
+    kind (2.5.89: a sheath and a mound sit and turn differently, so each kind has its own); else this
+    part with no cover; else the species' general starting place; else whatever it has, as a start only.
+    (None, '') when the species has none."""
     exact = placements.get(key_of(species, cover, part))
     if exact:
         return exact, "exact"
     mine = [r for r in placements.values() if isinstance(r, dict) and r.get("species") == species]
-    mine.sort(key=lambda r: r.get("saved", ""), reverse=True)
-    for field, want, how in (("cover", cover, "cover"), ("part", part, "part")):
-        if want and want != NONE:
+    mine.sort(key=lambda r: (not r.get("proposed"), r.get("saved", "")), reverse=True)
+    has_cover = bool(cover) and cover != NONE
+    if has_cover:
+        for r in mine:
+            if r.get("cover") == cover:
+                return r, "cover"
+        kind = family_of(lib, cover) if lib else ""
+        if kind:
             for r in mine:
-                if r.get(field) == want:
-                    return r, how
-    return (mine[0], "species") if mine else (None, "")
+                if family_of(lib, r.get("cover")) == kind:
+                    return r, "kind"
+    elif part and part != NONE:
+        for r in mine:
+            if r.get("part") == part and r.get("cover", NONE) == NONE:
+                return r, "part"
+    for r in mine:
+        if r.get("cover", NONE) == NONE:
+            return r, "species"
+    return (mine[0], "other") if mine else (None, "")
 
 
 def record(species, cover, part, bone, pair, cover_local, part_local, *, fit=False, tint="default",

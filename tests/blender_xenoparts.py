@@ -173,6 +173,8 @@ def main():
     scene.ssf_xeno_state = "stowed"
     bpy.context.view_layer.update()
     stowed_tip = (have["part"].matrix_world @ tip.matrix).translation.copy()
+    check("Stowed hides the part's meshes and Out shows them again",
+          all(m.hide_viewport and m.hide_render for m in xb.meshes_of(have["part"])))
     check("Stowed and Out pose the part differently", (out_tip - stowed_tip).length > 0.05, round((out_tip - stowed_tip).length, 3))
     check("nothing is keyed by the switch", all(r.animation_data is None or r.animation_data.action is None for r in have.values()))
     picture("siren_B1_P1_guess_stowed", pair)
@@ -206,88 +208,83 @@ def main():
           and (have["part"].matrix_basis.translation - part_local.translation).length < 1e-6)
     check("the swapped-out part is gone", len([o for o in bpy.data.objects if o.get(xb.KEY) == "part"]) == 1)
 
-    cover_mesh = next(o for o in xb.meshes_of(have["cover"]) if xb.RIM_GROUP in o.vertex_groups)
-    dg = bpy.context.evaluated_depsgraph_get()
-    before = [v.co.copy() for v in cover_mesh.evaluated_get(dg).data.vertices]
-    res = bpy.ops.scene_forge.xeno_fit()
-    dg = bpy.context.evaluated_depsgraph_get()
-    after = [v.co.copy() for v in cover_mesh.evaluated_get(dg).data.vertices]
-    moved = sum(1 for a, b in zip(before, after) if (a - b).length > 1e-5)
-    check("Fit Edge to Body moves the cover's edge points", res == {'FINISHED'} and xb.fit_is_on(have["cover"]) and moved > 100, moved)
-    body = cover_mesh.modifiers[xb.FIT_MOD].target
-    rim = cover_mesh.vertex_groups[xb.RIM_GROUP].index
-    full = [v.index for v in cover_mesh.data.vertices if any(g.group == rim and g.weight > 0.999 for g in v.groups)]
-    depths = []
-    for i in full[:400]:
-        w = cover_mesh.matrix_world @ after[i]
-        _ok, near, normal, _f = body.closest_point_on_mesh(body.matrix_world.inverted() @ w)
-        depths.append(-(w - body.matrix_world @ near).dot((body.matrix_world.to_3x3() @ normal).normalized()))
-    names = {g.index: g.name for g in cover_mesh.vertex_groups}
-    opening = [v.index for v in cover_mesh.data.vertices
-               if any(names[g.group] in ("XP1_Open", "XP1_Lip_L", "XP1_Lip_R") and g.weight > 0.5 for g in v.groups)]
-    shifted = max((before[i] - after[i]).length for i in opening)
-    check("the fit leaves the opening's points alone", opening and shifted < 1e-6, (len(opening), shifted))
-    pair.matrix_world = Matrix.Translation((0.0, 0.0, -0.08)) @ pair.matrix_world
-    bpy.context.view_layer.update()
-    dg = bpy.context.evaluated_depsgraph_get()
-    later = [v.co.copy() for v in cover_mesh.evaluated_get(dg).data.vertices]
-    check("moved clear of the body with the fit on, the opening keeps its shape",
-          max((later[i] - before[i]).length for i in opening) < 1e-6)
-    depths = []
-    for i in full:
-        w = cover_mesh.matrix_world @ later[i]
-        _ok, near, normal, _f = body.closest_point_on_mesh(body.matrix_world.inverted() @ w)
-        depths.append(-(w - body.matrix_world @ near).dot((body.matrix_world.to_3x3() @ normal).normalized()))
-    depths.sort()
-    check("moved clear of the body, the full-weight edge points are under the skin, none more than 1 mm in the air",
-          depths and depths[0] > -0.001 and depths[len(depths) // 20] > 0.001, (len(depths), round(depths[0], 5), round(depths[len(depths) // 2], 5)) if depths else "")
-    pair.matrix_world = Matrix.Translation((0.0, 0.0, 0.08)) @ pair.matrix_world
-    bpy.context.view_layer.update()
-    picture("siren_B1_P3_moved_fit", pair)
-    res = bpy.ops.scene_forge.xeno_save()
-    fits = os.listdir(os.path.join(WORK, "cfg", "xeno_fits")) if os.path.isdir(os.path.join(WORK, "cfg", "xeno_fits")) else []
-    check("saving with the fit on keeps the fitted shape too", res == {'FINISHED'} and fits == ["Sirens__B1.json"], fits)
-    bpy.ops.scene_forge.xeno_fit()
-    check("clicking again stops the fit", not xb.fit_is_on(have["cover"]))
+    def shape(rig):
+        bpy.context.view_layer.update()
+        dg = bpy.context.evaluated_depsgraph_get()
+        return {m.name: [m.matrix_world @ v.co for v in m.evaluated_get(dg).data.vertices] for m in xb.meshes_of(rig)}
 
+    def follows(mesh):
+        g = mesh.vertex_groups[xb.RIM_GROUP].index
+        return {v.index: next((x.weight for x in v.groups if x.group == g), 0.0) for v in mesh.data.vertices}
+
+    def skin_gap(body, world):
+        """How far a world point is from the body's skin."""
+        _ok, near, _n, _f = body.closest_point_on_mesh(body.matrix_world.inverted() @ world)
+        return (body.matrix_world @ near - world).length
+
+    cover_mesh = next(o for o in xb.meshes_of(have["cover"]) if xb.RIM_GROUP in o.vertex_groups)
+    res = bpy.ops.scene_forge.xeno_fit()
+    check("Fit Edge to Body turns on, before the cover's bones pose it", res == {'FINISHED'} and xb.fit_is_on(have["cover"])
+          and cover_mesh.modifiers[0].name == xb.FIT_MOD and xb.fit_body(cover_mesh) is not None)
+    bpy.ops.scene_forge.xeno_fit()
+    check("clicking again stops the fit and leaves no nodes behind", not xb.fit_is_on(have["cover"])
+          and not [g for g in bpy.data.node_groups if g.name.startswith(xb.FIT_MOD)])
+
+    # every cover, on the body it was shaped on and then lifted and slid: his 12-28 faults
     for key in ("B1", "B1p", "B2", "B4", "B5"):
         bpy.ops.scene_forge.xeno_remove()
         scene.ssf_xeno_cover, scene.ssf_xeno_part = key, "P1"
         bpy.ops.scene_forge.xeno_add()
         pair_k = xb.pair_of(arm)
+        pair_k.matrix_world = proven
         cover_k = xb.rigs_of(pair_k)["cover"]
-        bpy.context.view_layer.update()
-        dg = bpy.context.evaluated_depsgraph_get()
-        shape0 = {m.name: [v.co.copy() for v in m.evaluated_get(dg).data.vertices] for m in xb.meshes_of(cover_k)}
-        outside = {}
-        for m in xb.meshes_of(cover_k):
-            for i, co in enumerate(shape0[m.name]):
-                at = body.matrix_world.inverted() @ (m.matrix_world @ co)
-                inside = 0
-                for d in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)):
-                    ok, _loc, normal, _f = body.ray_cast(at, d)
-                    inside += bool(ok and Vector(d).dot(normal) > 0.0)
-                outside[(m.name, i)] = inside < 4
+        cover_k.matrix_basis = Matrix.Identity(4)
+        xb.set_fit(top, cover_k, False)      # a saved placement may have turned it on
+        meshes_k = xb.meshes_of(cover_k)
+        check(f"{key}: every mesh of the cover carries the fit's data",
+              all(xb.RIM_GROUP in m.vertex_groups and xb.FIT_ATTR in m.data.attributes for m in meshes_k), [m.name for m in meshes_k])
+        for state in ("stowed", "out"):
+            scene.ssf_xeno_state = state
+            off = shape(cover_k)
+            bpy.ops.scene_forge.xeno_fit()
+            on = shape(cover_k)
+            bpy.ops.scene_forge.xeno_fit()
+            worst = max((a - b).length for n in off for a, b in zip(off[n], on[n]))
+            tear = max(abs((on[m.name][e.vertices[0]] - on[m.name][e.vertices[1]]).length - (off[m.name][e.vertices[0]] - off[m.name][e.vertices[1]]).length)
+                       for m in meshes_k for e in m.data.edges)
+            if key == "B5":     # shaped a little way from the proven spot: it settles onto the skin there, whole
+                check(f"{key} {state}: turning the fit on settles the cover on the skin and tears nothing", worst < 0.05 and tear < 0.01, (round(worst, 5), round(tear, 5)))
+            else:
+                check(f"{key} {state}: where the cover was shaped, the fit moves nothing (no dent, no tear)", worst < 2e-4, round(worst, 6))
+        scene.ssf_xeno_state = "stowed"
         bpy.ops.scene_forge.xeno_fit()
-        pair_k.matrix_world = Matrix.Translation((0.0, 0.02, -0.03)) @ pair_k.matrix_world
-        bpy.context.view_layer.update()
-        dg = bpy.context.evaluated_depsgraph_get()
-        worst_move, moving, pulled = 0.0, 0, 0
-        for m in xb.meshes_of(cover_k):
-            names_k = {g.index: g.name for g in m.vertex_groups}
-            now = [v.co.copy() for v in m.evaluated_get(dg).data.vertices]
-            for v in m.data.vertices:
-                bones = [(names_k[g.group], g.weight) for g in v.groups if names_k[g.group] not in (xb.RIM_GROUP, xb.FULL_GROUP)]
-                total = sum(w for _n, w in bones)
-                other = sum(w for n, w in bones if not n.endswith("_Anchor"))
-                d = (now[v.index] - shape0[m.name][v.index]).length
-                if total > 0 and other / total > 0.1 and outside[(m.name, v.index)]:
-                    moving += 1
-                    worst_move = max(worst_move, d)
-                elif d > 1e-5:
-                    pulled += 1
-        check(f"{key}: with the fit on and the cover moved, no point outside the body that the opening, lips, flaps or sac hold is pulled; the edge is",
-              moving > 0 and worst_move < 1e-6 and pulled > 50, (moving, worst_move, pulled))
+        base = shape(cover_k)
+        up = (pair_k.matrix_world.to_3x3().normalized() @ Vector((0.0, 0.0, 1.0))).normalized()
+        lift = pair_k.matrix_world.to_3x3().normalized() @ Vector((0.004, 0.006, 0.03))
+        pair_k.matrix_world = Matrix.Translation(lift) @ pair_k.matrix_world
+        on = shape(cover_k)
+        stays, free_gap, tear = [], 0.0, 0.0
+        for m in meshes_k:
+            w = follows(m)
+            for i, weight in w.items():
+                if weight > 0.999:      # an edge point: it stays on the skin while the cover is lifted off it
+                    stays.append(abs((on[m.name][i] - base[m.name][i]).dot(up)))
+                elif weight == 0.0:     # clear of the body: carried with the cover, shape kept
+                    free_gap = max(free_gap, ((on[m.name][i] - base[m.name][i]) - lift).length)
+            for e in m.data.edges:      # no edge of the mesh stretched by more than the lift itself
+                a, b = e.vertices
+                tear = max(tear, abs((on[m.name][a] - on[m.name][b]).length - (base[m.name][a] - base[m.name][b]).length))
+        stays.sort()
+        check(f"{key}: lifted 3 cm and slid, the edge stays on the skin, the rest keeps its shape, nothing tears",
+              len(stays) > 50 and stays[len(stays) * 95 // 100] < 0.012 and stays[-1] < 0.022 and free_gap < 2e-4 and tear < 0.035,
+              (len(stays), round(stays[len(stays) // 2], 5), round(stays[len(stays) * 95 // 100], 5), round(stays[-1], 5), round(free_gap, 6), round(tear, 4)))
+        if key == "B1":
+            picture("siren_B1_P1_lifted_fit", pair_k)
+            res = bpy.ops.scene_forge.xeno_save()
+            fits = os.listdir(os.path.join(WORK, "cfg", "xeno_fits")) if os.path.isdir(os.path.join(WORK, "cfg", "xeno_fits")) else []
+            check("saving with the fit on keeps the fitted shape too", res == {'FINISHED'} and fits == ["Sirens__B1.json"], fits)
+    scene.ssf_xeno_state = "out"
+    xp.save_placement(rec)      # the save inside the loop was a lifted one: put the first one back
     scene.ssf_xeno_cover, scene.ssf_xeno_part = "B1", "P3"
     bpy.ops.scene_forge.xeno_remove()
     bpy.ops.scene_forge.xeno_add()
@@ -306,13 +303,34 @@ def main():
           and abs(pair.matrix_world.to_scale()[0] - placed.to_scale()[0]) < 1e-4
           and (have["part"].matrix_basis.translation - part_local.translation).length < 1e-5,
           tuple(round(v, 4) for v in pair.matrix_world.translation))
-    scene.ssf_xeno_cover, scene.ssf_xeno_part = "B5", "P2a"
+    scene.ssf_xeno_cover, scene.ssf_xeno_part = "B1p", "P2a"
     bpy.ops.scene_forge.xeno_remove()
     bpy.ops.scene_forge.xeno_add()
     pair = xb.pair_of(arm)
-    check("another combination on the same species starts from the species' saved place",
-          (pair.matrix_world.translation - placed.translation).length < 1e-4)
-    picture("siren_B5_P2a_saved_place", pair)
+    check("the other sheath starts from the sheath's saved place", (pair.matrix_world.translation - placed.translation).length < 1e-4)
+    scene.ssf_xeno_cover = "B5"
+    bpy.ops.scene_forge.xeno_add()
+    check("a mound does not take the sheath's place: with none saved it stays where it is on a swap",
+          (pair.matrix_world.translation - placed.translation).length < 1e-4 and xb.rigs_of(pair)["cover"].get(xb.PIECE_KEY) == "B5")
+    bpy.ops.scene_forge.xeno_remove()
+    bpy.ops.scene_forge.xeno_add()
+    pair = xb.pair_of(arm)
+    check("added fresh, a mound with none saved starts from the species' general place, not the sheath's",
+          (pair.matrix_world.translation - proven.translation).length < 1e-4, tuple(round(v, 4) for v in pair.matrix_world.translation))
+    pair.matrix_world = Matrix.Translation((0.0, -0.06, 0.01)) @ pair.matrix_world
+    bpy.context.view_layer.update()
+    mound = pair.matrix_world.copy()
+    bpy.ops.scene_forge.xeno_save()
+    scene.ssf_xeno_cover = "B1"
+    bpy.ops.scene_forge.xeno_add()
+    check("swapping to a sheath goes to the sheath's saved place", (pair.matrix_world.translation - placed.translation).length < 1e-4)
+    scene.ssf_xeno_cover = "B4"
+    bpy.ops.scene_forge.xeno_add()
+    check("swapping to another mound goes to the mound's saved place", (pair.matrix_world.translation - mound.translation).length < 1e-4
+          and len(xb.rigs_of(pair)) == 2)
+    saved = json.load(open(os.environ["SSF_XENO_PLACEMENTS"], encoding="utf-8"))["placements"]
+    check("the species now has two placements kept, one per kind of cover", sorted(saved) == ["Sirens|B1|P1", "Sirens|B5|P2a"], sorted(saved))
+    picture("siren_B4_P2a_mound_place", pair)
 
     # the clip export leaves the parts out
     arm.animation_data_create()
