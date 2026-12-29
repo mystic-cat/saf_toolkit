@@ -6,6 +6,8 @@ Run after tools/xeno_learn_starts.py. For each creature with suggestions in xeno
   - the skin: how far the placement's centre sits from the body's skin, against its size. His own saved
     placements are measured the same way first; a suggestion further out or deeper than any of his is moved
     straight along the skin's own direction to his middle value;
+  - the middle: every suggestion is put exactly on the body's midline and squared to it, and stays there
+    through the step onto the skin (2.5.102, his word: an off-centre Y mound is not for him to fix by eye);
   - the bone: which bones carry the skin under the placement. When the anchor bone carries under a quarter of
     it and one spine, hip, tail or body bone carries over half, the suggestion is moved onto that bone, staying
     where it is. The bone it was first worked out on is kept as "guess_bone" so the learning can run again.
@@ -14,11 +16,12 @@ His own saved placements are only read.
 import importlib.util
 import json
 import os
+import math
 import statistics
 import sys
 
 import bpy
-from mathutils import Matrix
+from mathutils import Matrix, Vector
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 spec = importlib.util.spec_from_file_location("scene_forge", os.path.join(REPO, "__init__.py"), submodule_search_locations=[REPO])
@@ -99,6 +102,32 @@ def shares(top, world):
     return {n: w / total for n, w in share.items()}
 
 
+def midline(arm):
+    """(the body's sideways direction, where its middle is along it): from the centre bones."""
+    side = (arm.matrix_world.to_3x3() @ Vector((1.0, 0.0, 0.0))).normalized()
+    mids = sorted((arm.matrix_world @ b.head).dot(side) for b in arm.pose.bones if b.name.startswith("C_"))
+    return side, (mids[len(mids) // 2] if mids else (arm.matrix_world.translation).dot(side))
+
+
+def centred(world, side, mid):
+    """The placement put exactly on the body's midline and squared to it: no sideways shift, no lean.
+    Returns (the new placement, how far sideways it was in metres, how much it leaned in degrees)."""
+    loc, rot, scale = world.decompose()
+    off = loc.dot(side) - mid
+    basis = rot.to_matrix()
+    x, z = basis.col[0].normalized(), basis.col[2].normalized()
+    lean = math.degrees(math.acos(min(1.0, abs(x.dot(side)))))
+    new_x = side if x.dot(side) >= 0 else -side
+    new_z = z - side * z.dot(side)
+    if new_z.length < 1e-6:          # it pointed straight sideways: nothing sensible to square it to
+        return world, off, lean
+    new_z.normalize()
+    new_y = new_z.cross(new_x).normalized()
+    turn = Matrix((new_x, new_y, new_z)).transposed().to_4x4()
+    out = Matrix.Translation(loc - side * off) @ turn @ Matrix.Diagonal(scale).to_4x4()
+    return out, off, lean
+
+
 def carries(name):
     low = name.lower()
     return low.startswith("c_") and any(w in low for w in ("hip", "spine", "tail", "body", "belly", "abdomen", "thorax", "pelvis"))
@@ -137,7 +166,7 @@ for group, values in depth.items():
     print("CHECK his %s placements sit %.3f to %.3f of their size from the skin, middle %.3f (%d measured)" % (
         group, values[0], values[-1], want[group][1], len(values)))
 
-moved = anchored = seen = 0
+moved = anchored = seen = centred_n = 0
 report = []
 for species in sorted({r["species"] for r in placed.values() if r.get("suggested")}):
     if species not in MODELS or (ONLY and MODELS[species][0] not in ONLY):
@@ -152,13 +181,19 @@ for species in sorted({r["species"] for r in placed.values() if r.get("suggested
             world = xb.bone_world(arm, rec["bone"]) @ xb._matrix(rec["pair"])
             size = size_of(world)
             note = []
+            side, middle = midline(arm)
+            world, off, lean = centred(world, side, middle)     # his word 12-29: off centre is not for him to eyeball
+            if abs(off) > 0.0005 or lean > 0.1:
+                note.append("centred on the body (was %.1f mm to one side, leaning %.1f deg)" % (1000 * abs(off), lean))
+                centred_n += 1
             found = skin(top, world)
             lo, mid, hi = want[group]
             if found and not (lo <= found[0] / size <= hi):
                 again = found
-                for _try in range(8):         # the skin curves: step to it until it holds
+                for _try in range(8):         # the skin curves: step to it until it holds, never leaving the midline
                     world = world.copy()
-                    world.translation = again[2] + again[1] * (mid * size)
+                    goal = again[2] + again[1] * (mid * size)
+                    world.translation = goal - side * (goal.dot(side) - middle)
                     again = skin(top, world)
                     if again is None or lo <= again[0] / size <= hi:
                         break
@@ -183,4 +218,4 @@ for species in sorted({r["species"] for r in placed.values() if r.get("suggested
         print("CHECK", species, "failed:", type(err).__name__, err)
 with open(xp.shipped_path(), "w", encoding="utf-8", newline="\n") as fh:
     fh.write(json.dumps(doc, indent=1) + "\n")
-print("CHECK DONE: %d suggestions looked at, %d moved onto the skin, %d given a better anchor bone" % (seen, moved, anchored))
+print("CHECK DONE: %d suggestions looked at, %d centred, %d moved onto the skin, %d given a better anchor bone" % (seen, centred_n, moved, anchored))
