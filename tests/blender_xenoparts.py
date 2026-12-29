@@ -15,6 +15,7 @@ import os
 import sys
 import tempfile
 
+import math
 import bpy
 from mathutils import Matrix, Vector
 from types import SimpleNamespace
@@ -513,6 +514,35 @@ def main():
     check("the Y mound button says what will load", [xb.y_button_text(h) for h in ("saved", "proposed", "")] == ["Load Saved Y Mound", "Load Suggested Y Mound", "Add Y Mound"])
     check("the first creature keeps its own pair", xb.pair_of(arm) is not None and xb.pair_of(arm) != pair2)
     picture("exorunner_B2_P4_guess", pair2)
+
+    # the permanent sheath's part stays in view when stowed (2.5.110, his ruling): shorter, thinner, hanging
+    arm_o = addon.utils.find_armature_in_hierarchy(other)
+    scene.ssf_xeno_group = "housing"
+    if xb.pair_of(arm_o) is not None:
+        bpy.ops.scene_forge.xeno_remove()
+    seen = {}
+    for key in ("B1p", "B1"):
+        scene.ssf_xeno_cover, scene.ssf_xeno_part = key, "P1"
+        scene.ssf_xeno_state = "out"
+        bpy.ops.scene_forge.xeno_add()
+        pair_o = xb.pair_of(arm_o)
+        scene.ssf_xeno_state = "stowed"
+        xb.pose_pair(pair_o, "stowed")
+        rigs_o = xb.rigs_of(pair_o)
+        part_o, cover_o = rigs_o["part"], rigs_o["cover"]
+        first = part_o.pose.bones["XP1_Chain_01"].matrix_basis.to_scale()
+        bent = [round(math.degrees(part_o.pose.bones[n].matrix_basis.to_quaternion().angle)) for n in ("XP1_Chain_03", "XP1_Chain_04", "XP1_Chain_05")]
+        bpy.context.view_layer.update()
+        tip = (part_o.matrix_world @ part_o.pose.bones["XP1_Chain_05"].tail).z - (part_o.matrix_world @ part_o.pose.bones["XP1_Chain_01"].head).z
+        seen[key] = (all(not m.hide_viewport for m in xb.meshes_of(part_o)), [round(v, 2) for v in first], bent,
+                     [round(v, 2) for v in cover_o.pose.bones["XP1_Open"].matrix_basis.to_scale()], tip < 0)
+        scene.ssf_xeno_state = "out"
+        xb.pose_pair(pair_o, "out")
+        seen[key + " out"] = (all(not m.hide_viewport for m in xb.meshes_of(part_o)), [round(v, 2) for v in part_o.pose.bones["XP1_Chain_01"].matrix_basis.to_scale()])
+        bpy.ops.scene_forge.xeno_remove()
+    check("stowed in a permanent sheath the part stays in view at half length and 70% thickness, hangs down, and the mouth closes round it; out it is whole again",
+          seen["B1p"] == (True, [0.7, 0.5, 0.7], [18, 22, 22], [0.7, 1.0, 0.7], True) and seen["B1p out"] == (True, [1.0, 1.0, 1.0]), seen)
+    check("stowed in a slit sheath the part is still hidden", seen["B1"][0] is False and seen["B1 out"][0] is True, seen)
 
     addon.unregister()
     print(f"\n{sum(results)}/{len(results)} checks passed")

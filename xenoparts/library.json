@@ -23,7 +23,8 @@
    ],
    "points": 14076,
    "rim_points": 3814,
-   "tinted": []
+   "tinted": [],
+   "part_stowed": null
   },
   {
    "key": "B1p",
@@ -44,7 +45,20 @@
    ],
    "points": 14038,
    "rim_points": 3996,
-   "tinted": []
+   "tinted": [],
+   "part_stowed": {
+    "length": 0.5,
+    "thick": 0.7,
+    "droop_deg": [
+     0.0,
+     0.0,
+     18.0,
+     22.0,
+     22.0
+    ],
+    "mouth": 0.7,
+    "sway": "high"
+   }
   },
   {
    "key": "B2",
@@ -68,7 +82,8 @@
    ],
    "points": 5171,
    "rim_points": 2163,
-   "tinted": []
+   "tinted": [],
+   "part_stowed": null
   },
   {
    "key": "B4",
@@ -98,7 +113,8 @@
    "rim_points": 4947,
    "tinted": [
     "XP1_Flesh"
-   ]
+   ],
+   "part_stowed": null
   },
   {
    "key": "B5",
@@ -122,7 +138,8 @@
    "rim_points": 17043,
    "tinted": [
     "XP2_Flesh"
-   ]
+   ],
+   "part_stowed": null
   },
   {
    "key": "P1",
@@ -149,7 +166,8 @@
    "rim_points": 0,
    "tinted": [
     "XP1_Part"
-   ]
+   ],
+   "part_stowed": null
   },
   {
    "key": "P2a",
@@ -175,7 +193,8 @@
    "rim_points": 0,
    "tinted": [
     "XP1_Part"
-   ]
+   ],
+   "part_stowed": null
   },
   {
    "key": "P2b",
@@ -201,7 +220,8 @@
    "rim_points": 0,
    "tinted": [
     "XP1_Part"
-   ]
+   ],
+   "part_stowed": null
   },
   {
    "key": "P3",
@@ -227,7 +247,8 @@
    "rim_points": 0,
    "tinted": [
     "XP1_Part"
-   ]
+   ],
+   "part_stowed": null
   },
   {
    "key": "P4",
@@ -253,7 +274,8 @@
    "rim_points": 0,
    "tinted": [
     "XP1_Part"
-   ]
+   ],
+   "part_stowed": null
   },
   {
    "key": "P5",
@@ -279,7 +301,8 @@
    "rim_points": 0,
    "tinted": [
     "XP1_Part"
-   ]
+   ],
+   "part_stowed": null
   }
  ],
  "tints": {

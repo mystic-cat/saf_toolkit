@@ -228,7 +228,29 @@ def remove_rig(rig):
             (bpy.data.meshes if isinstance(data, bpy.types.Mesh) else bpy.data.armatures).remove(data)
 
 
-def apply_state(rig, state, cover=None):
+def _stow_in_view(rig, kept):
+    """A part its cover never hides, stowed: shorter and thinner, and hanging down in a curve (2.5.110, his
+    ruling on the permanent sheath: the part reduces by about half in length and 30% in thickness and droops)."""
+    for mesh in meshes_of(rig):
+        mesh.hide_viewport = mesh.hide_render = False
+    chain = [n for n in ("XP1_Chain_01", "XP1_Chain_02", "XP1_Chain_03", "XP1_Chain_04", "XP1_Chain_05") if n in rig.pose.bones]
+    if not chain:
+        return
+    down = rig.matrix_world.to_3x3().inverted() @ Vector((0.0, 0.0, -1.0))      # which way it hangs, in the part's own space
+    droop = list(kept.get("droop_deg", ())) + [0.0] * len(chain)
+    shrink = Matrix.Diagonal((float(kept.get("thick", 1.0)), float(kept.get("length", 1.0)), float(kept.get("thick", 1.0)), 1.0))
+    for n, name in enumerate(chain):
+        bone = rig.data.bones[name]
+        rest = bone.matrix_local.to_3x3()
+        along = rest.col[1].normalized()
+        axis = along.cross(down)
+        turn = Matrix.Identity(4)
+        if axis.length > 1e-4 and droop[n]:
+            turn = (rest.inverted() @ Matrix.Rotation(math.radians(droop[n]), 3, axis.normalized()) @ rest).to_4x4()
+        rig.pose.bones[name].matrix_basis = turn @ shrink if n == 0 else turn
+
+
+def apply_state(rig, state, cover=None, housed=True):
     """Stowed or out: each bone's own move from rest, as the library keeps it. Nothing is keyed.
     cover: the library entry of the cover a part is housed in. Under a mound the part leaves the opening
     straight down and bends to the front (2.5.90: it ran straight on through the mound's side)."""
@@ -238,7 +260,15 @@ def apply_state(rig, state, cover=None):
         poses = {}
     for pb in rig.pose.bones:
         pb.matrix_basis = _matrix(poses[pb.name]) if pb.name in poses else Matrix.Identity(4)
+    kept = (cover or {}).get("part_stowed") if state == "stowed" else None
     if rig.get(KEY) != "part":
+        # a cover its part never leaves closes its mouth round the smaller part (2.5.110, his ruling)
+        if kept and housed and "XP1_Open" in rig.pose.bones:
+            m = float(kept.get("mouth", 1.0))
+            rig.pose.bones["XP1_Open"].matrix_basis = Matrix.Diagonal((m, 1.0, m, 1.0))
+        return
+    if kept:
+        _stow_in_view(rig, kept)
         return
     # the part's stowed pose was shaped for the slit sheath and poked out of every other cover; in game the
     # stowed model keeps the part inside the body, so here it is simply not drawn
@@ -268,7 +298,7 @@ def pose_pair(pair, state):
     have = rigs_of(pair)
     cover = xenoparts.piece(library(), have["cover"].get(PIECE_KEY)) if "cover" in have else None
     for rig in have.values():
-        apply_state(rig, state, cover)
+        apply_state(rig, state, cover, "part" in have)
 
 
 def apply_tint(rigs, tint):

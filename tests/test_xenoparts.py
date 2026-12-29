@@ -56,6 +56,7 @@ class XenoPartsTests(unittest.TestCase):
         lib = xp.load_library()
         self.assertEqual([xp.group_of(lib, k) for k in ("B1", "B1p", "B2", "B4", "B5", xp.NONE)],
                          ["housing", "housing", "housing", "housing", "opening", "housing"])
+        self.assertEqual([bool(xp.piece(lib, k).get("part_stowed")) for k in ("B1", "B1p", "B2", "B4", "B5")], [False, True, False, False, False])
         self.assertEqual([bool(xp.piece(lib, k).get("part_out")) for k in ("B1", "B1p", "B2", "B4", "B5")],
                          [False, False, True, True, False])
 
