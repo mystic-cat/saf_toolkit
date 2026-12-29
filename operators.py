@@ -53,6 +53,8 @@ class SSF_OT_ImportModel(bpy.types.Operator):
             return {'CANCELLED'}
         if tops and tops[0].name in context.scene.objects:
             scene.ssf_export_target = tops[0].name      # 2.5.82 (review): as a VCO import does
+        from . import xenoparts_bl
+        xenoparts_bl.skin_after_import(context, tops)      # the creature's own skin, when its picture is on this PC
         self.report({'INFO'}, f"Imported {filename} as {', '.join(t.name for t in tops)}; it is the Target now.")
         return {'FINISHED'}
 

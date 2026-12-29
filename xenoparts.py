@@ -101,6 +101,48 @@ def saved_groups(path=None):
     return _saved["by_species"]
 
 
+# ---- the creature's own skin, to look at while placing (2.5.100) ----
+# The game's skin pictures are the game's art: they are read from a folder on his PC, never shipped.
+SKINS_ENV = "SSF_XENO_SKINS"
+_skins = {"stamp": None, "map": {}}
+
+
+def skins_dir(env=None):
+    env = os.environ if env is None else env
+    return env.get(SKINS_ENV) or os.path.join(os.path.dirname(placements_path(env)), "skins")
+
+
+def skin_table(folder=None):
+    """{material name as the model file has it, lower case: full path of its colour picture}, from skins.json."""
+    folder = folder or skins_dir()
+    index = os.path.join(folder, "skins.json")
+    stamp = (index, os.path.getmtime(index) if os.path.isfile(index) else 0)
+    if stamp != _skins["stamp"]:
+        found = {}
+        try:
+            with open(index, encoding="utf-8") as fh:
+                for name, picture in (json.load(fh).get("skins") or {}).items():
+                    found[str(name).lower()] = os.path.join(folder, str(picture))
+        except (OSError, ValueError, AttributeError):
+            found = {}
+        _skins.update(stamp=stamp, map=found)
+    return _skins["map"]
+
+
+def skin_for(material, table=None):
+    """The picture for a material as Blender names it: Blender cuts names at 63 letters and may add .001."""
+    table = skin_table() if table is None else table
+    name = material.lower()
+    if len(name) > 4 and name[-4] == "." and name[-3:].isdigit():
+        name = name[:-4]
+    if name in table:
+        return table[name]
+    for full, picture in table.items():
+        if len(full) > 63 and full[:len(name)] == name and len(name) >= 59:
+            return picture
+    return ""
+
+
 _everything = {"stamp": None, "all": {}, "looked": 0.0, "gen": 0}
 LOOK_EVERY = 1.0      # seconds between looks at the files: the lists ask for every creature on every redraw (2.5.99)
 

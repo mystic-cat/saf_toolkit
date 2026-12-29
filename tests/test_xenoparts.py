@@ -131,5 +131,22 @@ class XenoPartsTests(unittest.TestCase):
         self.assertEqual(os.path.dirname(os.path.dirname(out)), os.path.dirname(self.path))
 
 
+class SkinTests(unittest.TestCase):
+    def test_skin_picture_is_found_by_the_name_blender_gives_the_material(self):
+        folder = tempfile.mkdtemp(prefix="ssf_skins_")
+        try:
+            long = "Materials/Actors/Octopedea/Octopedea_Octohorse/Octopedea_Octohorse"
+            with open(os.path.join(folder, "skins.json"), "w", encoding="utf-8") as fh:
+                json.dump({"schema": 1, "skins": {long: "octo.png", "Materials/Actors/Bipeda/Bipeda_Dodo/Bipeda_Dodo_01": "dodo.png"}}, fh)
+            table = xp.skin_table(folder)
+            self.assertTrue(xp.skin_for(long[:63], table).endswith("octo.png"))          # Blender cuts names at 63 letters
+            self.assertTrue(xp.skin_for("Materials/Actors/Bipeda/Bipeda_Dodo/Bipeda_Dodo_01.001", table).endswith("dodo.png"))
+            self.assertEqual(xp.skin_for("Materials/Actors/Bipeda/Bipeda_Dodo/Bipeda_Dodo", table), "")   # a shorter name is another material
+            self.assertEqual(xp.skin_for("Default", table), "")
+            self.assertEqual(xp.skin_table(os.path.join(folder, "none")), {})           # no folder: nothing to show, no error
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -8,6 +8,7 @@ I can position, place, size, etc. That way I have drop down choosers for the who
 """
 import json
 import math
+import os
 
 import bpy
 from mathutils import Matrix, Vector
@@ -779,6 +780,81 @@ class SSF_OT_XenoSave(bpy.types.Operator):
         return {'FINISHED'}
 
 
+# ---- the creature's own skin (2.5.100, his word: he could not pick a colour without seeing the species) ----
+SKIN_NODE = "SSF Skin"
+
+
+def skin_pictures(top):
+    """[(material, picture path)] for the body materials of a model that have a skin picture on this PC."""
+    table = xenoparts.skin_table()
+    out, seen = [], set()
+    for mesh in body_meshes(top):
+        for slot in mesh.material_slots:
+            mat = slot.material
+            if mat is None or mat.name in seen:
+                continue
+            seen.add(mat.name)
+            picture = xenoparts.skin_for(mat.name, table)
+            if picture and os.path.isfile(picture):
+                out.append((mat, picture))
+    return out
+
+
+def skin_is_on(top):
+    return any(mat.use_nodes and SKIN_NODE in mat.node_tree.nodes for mesh in body_meshes(top)
+               for mat in (s.material for s in mesh.material_slots) if mat is not None)
+
+
+def set_skin(context, top, on):
+    """Put the creature's own skin picture on its body, or take it off again. Returns how many materials have it."""
+    done = 0
+    for mesh in body_meshes(top):
+        for slot in mesh.material_slots:
+            mat = slot.material
+            if mat is not None and mat.use_nodes and SKIN_NODE in mat.node_tree.nodes:
+                mat.node_tree.nodes.remove(mat.node_tree.nodes[SKIN_NODE])
+    if not on:
+        return 0
+    for mat, picture in skin_pictures(top):
+        mat.use_nodes = True
+        nodes = mat.node_tree.nodes
+        shader = next((n for n in nodes if n.type == 'BSDF_PRINCIPLED'), None)
+        if shader is None:
+            continue
+        node = nodes.new('ShaderNodeTexImage')
+        node.name = node.label = SKIN_NODE
+        node.location = (shader.location.x - 320, shader.location.y)
+        node.image = bpy.data.images.load(picture, check_existing=True)
+        node.image.alpha_mode = 'NONE'
+        mat.node_tree.links.new(node.outputs["Color"], shader.inputs["Base Color"])
+        nodes.active = node            # what the viewport's Texture colour shows
+        done += 1
+    if done:
+        for area in (context.screen.areas if context.screen else ()):       # grey Solid view shows no pictures
+            if area.type == 'VIEW_3D':
+                for space in area.spaces:
+                    if space.type == 'VIEW_3D' and space.shading.type == 'SOLID':
+                        space.shading.color_type = 'TEXTURE'
+    return done
+
+
+def skin_after_import(context, tops):
+    """Called when a model is brought in: its skin goes on when Show Skin is ticked."""
+    if not getattr(context.scene, "ssf_show_skin", False):
+        return
+    for top in tops:
+        try:
+            set_skin(context, top, True)
+        except (RuntimeError, OSError):     # a picture that will not load must not stop the import
+            pass
+
+
+def _skin_changed(self, context):
+    top, _arm = target(context)
+    if top is not None:
+        set_skin(context, top, self.ssf_show_skin)
+
+
 class SSF_OT_XenoRemove(bpy.types.Operator):
     """Take the cover and part off this model. Saved placements are kept"""
     bl_idname = "scene_forge.xeno_remove"
@@ -866,6 +942,9 @@ def register_props():
         name="Shown", items=[("stowed", "Stowed", "The part hidden inside, the cover shut"),
                              ("out", "Out", "The part out, the cover open")],
         default="out", update=_state_changed)
+    S.ssf_show_skin = bpy.props.BoolProperty(
+        name="Show Skin", default=True, update=_skin_changed,
+        description="Show the creature's own skin on its body, from the skin pictures on this PC, so you can see what it looks like")
     _register_sizes()
 
 
@@ -878,7 +957,7 @@ def _register_sizes():
 
 def unregister_props():
     S = bpy.types.Scene
-    for name in ("ssf_xeno_group", "ssf_xeno_cover", "ssf_xeno_part", "ssf_xeno_tint", "ssf_xeno_state", *SIZE_PROPS.values()):
+    for name in ("ssf_xeno_group", "ssf_xeno_cover", "ssf_xeno_part", "ssf_xeno_tint", "ssf_xeno_state", "ssf_show_skin", *SIZE_PROPS.values()):
         if hasattr(S, name):
             delattr(S, name)
 
@@ -897,6 +976,8 @@ def draw(layout, context):
         return
     pair = pair_of(arm)
     have = rigs_of(pair)
+    if skin_pictures(top):
+        look.fields(body).prop(scene, "ssf_show_skin", text="Show Skin")
     row = look.fields(body).row(align=True)
     row.prop(scene, "ssf_xeno_group", expand=True)
     group, want = wanted(scene)
