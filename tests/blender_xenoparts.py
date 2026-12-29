@@ -405,6 +405,7 @@ def main():
     check("a species with nothing saved gets them under its own hips",
           res == {'FINISHED'} and pair2 is not None and abs(pair2.matrix_world.translation.y - hips2.y) < 0.05
           and pair2.matrix_world.translation.z < hips2.z, tuple(round(v, 3) for v in pair2.matrix_world.translation))
+    check("the Y mound button says when a saved one will load", xb.y_button_text("saved") == "Load Saved Y Mound" and xb.y_button_text("proposed") == "Add Y Mound" and xb.y_button_text("") == "Add Y Mound")
     check("the first creature keeps its own pair", xb.pair_of(arm) is not None and xb.pair_of(arm) != pair2)
     picture("exorunner_B2_P4_guess", pair2)
 

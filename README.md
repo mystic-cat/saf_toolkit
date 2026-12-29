@@ -781,7 +781,7 @@ What it does not do yet: the clip export leaves these pieces out, so a clip made
 
 Rebuilding the library from the working files: `tools/xenolib_build.py` and `tools/xeno_siren_place.py` (see each file's header).
 
-Tested without the game: `tests/blender_xenoparts.py` (63 checks), `tests/test_xenoparts.py` (11 tests). Not tested: in a Blender window by hand, and any of it in game.
+Tested without the game: `tests/blender_xenoparts.py` (64 checks), `tests/test_xenoparts.py` (11 tests). Not tested: in a Blender window by hand, and any of it in game.
 
 ## Folder structure
 

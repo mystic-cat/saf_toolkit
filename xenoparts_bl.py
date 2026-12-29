@@ -479,6 +479,11 @@ def wanted(scene):
     return group, {"cover": scene.ssf_xeno_cover, "part": scene.ssf_xeno_part}
 
 
+def y_button_text(how):
+    """The Y mound side has one button; it says so when the species has a saved Y mound (2.5.92, his word)."""
+    return "Load Saved Y Mound" if how == "saved" else "Add Y Mound"
+
+
 def names_of(rec):
     lib = library()
     return " + ".join((xenoparts.piece(lib, rec.get(k)) or {}).get("label", "") for k in KINDS
@@ -766,7 +771,7 @@ def draw(layout, context):
     species = species_of(top)
     rec, how = xenoparts.find(placements(), species, group)
     if not same:
-        text = "Swap to These" if on_model else ("Add to Model" if group == "housing" else "Add Y Mound")
+        text = "Swap to These" if on_model else ("Add to Model" if group == "housing" else y_button_text(how))
         look.button(body, "scene_forge.xeno_add", text, 'IMPORT', main=True)
     if how == "saved" and group == "housing" and rec.get("cover", xenoparts.NONE) != xenoparts.NONE \
             and not (on_model and all((have[k].get(PIECE_KEY) if k in have else xenoparts.NONE) == rec.get(k) for k in KINDS)):
