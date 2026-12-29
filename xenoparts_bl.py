@@ -82,7 +82,18 @@ def hip_bone(arm):
         if name in arm.pose.bones:
             return name
     low = {b.name.lower(): b.name for b in arm.pose.bones}
-    return next((low[n] for n in sorted(low) if "hips" in n), "")
+    found = next((low[n] for n in sorted(low) if "hips" in n), "")
+    return found or next((n for n in xenoparts.OTHER_ANCHORS if n in arm.pose.bones), "")
+
+
+def anchor_point(arm, bone):
+    """Where on the creature the anchor bone's starting spot is looked for: the bone's head, or for a body
+    bone picked as 'between two bones', half way to the next one."""
+    at = arm.matrix_world @ arm.pose.bones[bone].head
+    other = xenoparts.MID_ANCHORS.get(bone)
+    if other and other in arm.pose.bones:
+        at = (at + arm.matrix_world @ arm.pose.bones[other].head) / 2.0
+    return at
 
 
 def pair_of(arm):
@@ -125,7 +136,7 @@ def _matrix(values):
 def guess_place(context, top, arm, bone):
     """Where a pair goes on a species nobody has placed yet: on the underside straight below the
     hips, the part pointing down and its front to the creature's head."""
-    hips = (arm.matrix_world @ arm.pose.bones[bone].head)
+    hips = anchor_point(arm, bone)
     fwd = None
     for name in FORWARD_BONES:
         if name in arm.pose.bones:
@@ -507,7 +518,7 @@ class SSF_OT_XenoAdd(bpy.types.Operator):
             return {'CANCELLED'}
         bone = hip_bone(arm)
         if not bone:
-            self.report({'WARNING'}, f"{top.name} has no hip bone to carry the parts.")
+            self.report({'WARNING'}, f"{top.name} has no bone chosen to carry the parts yet.")
             return {'CANCELLED'}
         lib = library()
         group = scene.ssf_xeno_group

@@ -13,6 +13,10 @@ PLACEMENTS_ENV = "SSF_XENO_PLACEMENTS"
 NONE = "NONE"
 IDENTITY = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
 HIP_BONES = ("C_hips", "C_Hips", "C_hips1", "C_Hips1")
+# skeletons with no hip bone (his word, 12-29): the manta carries its pieces on a tail bone, the parasite
+# (Heatleech) on the body bone that runs from C_body4 to C_body5, starting at its middle. Swimmers: left out for now.
+OTHER_ANCHORS = ("C_tail4", "C_body4")
+MID_ANCHORS = {"C_body4": "C_body5"}      # start half way to this bone instead of at the anchor's own head
 
 
 class XenoError(ValueError):

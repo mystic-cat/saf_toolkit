@@ -105,7 +105,7 @@ def main():
                 report.append((race, model, species, "skipped: no hip bone"))
                 continue
             bpy.context.view_layer.update()
-            hips = arm.matrix_world @ arm.pose.bones[bone].head
+            hips = xb.anchor_point(arm, bone)
             low = min((m.matrix_world @ Vector(c)).z for m in xb.body_meshes(top) for c in m.bound_box)
             height = hips.z - low
             size = max(0.3, min(2.5, height / SIREN_HIP_HEIGHT))

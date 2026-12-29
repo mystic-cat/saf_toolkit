@@ -78,8 +78,8 @@ def drawn(xb, scene):
     return log.log
 
 
-def bring(scene, model):
-    scene.ssf_selected_race = "QuadrupedA"
+def bring(scene, model, race="QuadrupedA"):
+    scene.ssf_selected_race = race
     scene.ssf_selected_model = model
     before = set(bpy.data.objects)
     bpy.ops.scene_forge.import_model()
@@ -419,8 +419,18 @@ def main():
     pair2 = xb.pair_of(arm2)
     hips2 = arm2.matrix_world @ arm2.pose.bones[pair2.parent_bone].head
     check("a species with nothing saved gets them under its own hips",
-          res == {'FINISHED'} and pair2 is not None and abs(pair2.matrix_world.translation.y - hips2.y) < 0.05
+          res == {'FINISHED'} and pair2 is not None and abs(pair2.matrix_world.translation.y - hips2.y) < 0.6      # the starting spot leans toward the tail, as he places them (2.5.94)
           and pair2.matrix_world.translation.z < hips2.z, tuple(round(v, 3) for v in pair2.matrix_world.translation))
+    # creatures with no hip bone ride another bone (2.5.94, his word): the manta its tail, the Heatleech its body
+    for race, model, bone in (("MantaA", "Stingray.gltf", "C_tail4"), ("ParasiteA", "Heatleech.gltf", "C_body4")):
+        beast = bring(scene, model, race)
+        arm_b = addon.utils.find_armature_in_hierarchy(beast)
+        scene.ssf_xeno_group = "housing"
+        res_b = bpy.ops.scene_forge.xeno_add()
+        pair_b = xb.pair_of(arm_b)
+        check(f"{model[:-5]} carries its pieces on {bone}", res_b == {'FINISHED'} and pair_b is not None and pair_b.parent_bone == bone,
+              (res_b, pair_b and pair_b.parent_bone))
+    scene.ssf_export_target = other.name
     check("the Y mound button says when a saved one will load", xb.y_button_text("saved") == "Load Saved Y Mound" and xb.y_button_text("proposed") == "Add Y Mound" and xb.y_button_text("") == "Add Y Mound")
     check("the first creature keeps its own pair", xb.pair_of(arm) is not None and xb.pair_of(arm) != pair2)
     picture("exorunner_B2_P4_guess", pair2)
