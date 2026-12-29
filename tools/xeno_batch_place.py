@@ -17,6 +17,9 @@ from mathutils import Matrix, Vector
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKIP_RACES = ("Human",)
 AXES = [Vector(d) for d in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1))]
+# the Y mound was shaped on the Siren's rear: its place seen from the cover and part's place (the two working
+# files' bodies compared, 2.5.91)
+Y_FROM_HOUSING = Matrix(((-1.0, 0.0, 0.0, 0.0), (0.0, -0.8065215, -0.5912048, -0.4447554), (0.0, -0.5912048, 0.8065215, -0.1882515), (0.0, 0.0, 0.0, 1.0))).inverted()
 SIREN_HIP_HEIGHT = 1.314       # metres, the toolkit's Siren at rest: the size every piece was made at
 
 
@@ -149,8 +152,8 @@ def main():
             rec["proposed"] = True
             placed[key] = rec
             y = json.loads(json.dumps(rec))      # the Y mound starts at the same spot: only one is on a model at a time
-            y.update(group="opening", cover="B5")
-            y["readable"]["note"] = "starting spot for the Y mound: the same spot as the species' cover and part; nobody has looked at it"
+            y.update(group="opening", cover="B5", pair=xb._flat(rel @ Y_FROM_HOUSING))
+            y["readable"] = {"note": "starting spot for the Y mound: on the rear, set against the species' cover and part as on the Siren; nobody has looked at it"}
             placed.setdefault(xp.key_of(species, "opening"), y)
             cam = lights(scene)
             at = pair.matrix_world.translation

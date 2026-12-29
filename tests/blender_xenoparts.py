@@ -163,6 +163,8 @@ def main():
           and all(any(m.type == 'ARMATURE' and m.object == r for m in o.modifiers) for r in have.values() for o in xb.meshes_of(r)))
     shipped = json.load(open(xp.shipped_path(), encoding="utf-8"))["placements"]["Sirens|housing"]
     proven = xb.bone_world(arm, "C_hips") @ xb._matrix(shipped["pair"])
+    y_start = json.load(open(xp.shipped_path(), encoding="utf-8"))["placements"]["Sirens|opening"]
+    y_spot = xb.bone_world(arm, "C_hips") @ xb._matrix(y_start["pair"])      # the rear, where the Y mound was shaped
     gap = max(abs(a - b) for ra, rb in zip(pair.matrix_world, proven) for a, b in zip(ra, rb))
     check("the Siren gets the placement that passed in game, from the add-on's starting set", gap < 1e-5, gap)
     picture("siren_B1_P1_guess_out", pair)
@@ -255,7 +257,7 @@ def main():
                 moved = [pb.name for pb in cov_k.pose.bones if max(abs(a - b) for ra, rb in zip(pb.matrix_basis, opened[pb.name]) for a, b in zip(ra, rb)) > 0.02]
                 check(f"{key}: the cover is posed open on Out and shut on Stowed", len(moved) >= 1, moved)
             scene.ssf_xeno_state = "stowed"
-        pair_k.matrix_world = proven
+        pair_k.matrix_world = y_spot if key == "B5" else proven
         cover_k = xb.rigs_of(pair_k)["cover"]
         cover_k.matrix_basis = Matrix.Identity(4)
         xb.set_fit(top, cover_k, False)      # a saved placement may have turned it on
@@ -271,10 +273,7 @@ def main():
             worst = max((a - b).length for n in off for a, b in zip(off[n], on[n]))
             tear = max(abs((on[m.name][e.vertices[0]] - on[m.name][e.vertices[1]]).length - (off[m.name][e.vertices[0]] - off[m.name][e.vertices[1]]).length)
                        for m in meshes_k for e in m.data.edges)
-            if key == "B5":     # shaped a little way from the proven spot: it settles onto the skin there, whole
-                check(f"{key} {state}: turning the fit on settles the cover on the skin and tears nothing", worst < 0.05 and tear < 0.01, (round(worst, 5), round(tear, 5)))
-            else:
-                check(f"{key} {state}: where the cover was shaped, the fit moves nothing (no dent, no tear)", worst < 2e-4, round(worst, 6))
+            check(f"{key} {state}: where the cover was shaped, the fit moves nothing (no dent, no tear)", worst < 2e-4, round(worst, 6))
         scene.ssf_xeno_state = "stowed"
         bpy.ops.scene_forge.xeno_fit()
         base = shape(cover_k)
@@ -286,9 +285,9 @@ def main():
         for m in meshes_k:
             w = follows(m)
             for i, weight in w.items():
-                if weight > 0.999:      # an edge point: it stays on the skin while the cover is lifted off it
+                if weight > 0.999 and m.name.split(".")[0].endswith("_Cover"):      # an edge point of the outer layer: it stays on the skin while the cover is lifted off it
                     stays.append(abs((on[m.name][i] - base[m.name][i]).dot(up)))
-                elif weight == 0.0:     # clear of the body: carried with the cover, shape kept
+                elif weight == 0.0 and m.name.split(".")[0].endswith("_Cover"):     # clear of the body: carried with the cover, shape kept
                     free_gap = max(free_gap, ((on[m.name][i] - base[m.name][i]) - lift).length)
             for e in m.data.edges:      # no edge of the mesh stretched by more than the lift itself
                 a, b = e.vertices
@@ -297,6 +296,18 @@ def main():
         check(f"{key}: lifted 3 cm and slid, the edge stays on the skin, the rest keeps its shape, nothing tears",
               len(stays) > 50 and stays[len(stays) * 95 // 100] < 0.012 and stays[-1] < 0.022 and free_gap < 2e-4 and tear < 0.035,
               (len(stays), round(stays[len(stays) // 2], 5), round(stays[len(stays) * 95 // 100], 5), round(stays[-1], 5), round(free_gap, 6), round(tear, 4)))
+        if len(meshes_k) > 1:      # the flesh inside stays with the skin round it: his 12-28 report on the Y mound
+            from mathutils.kdtree import KDTree
+            lead_k = next(m for m in meshes_k if m.name.split(".")[0].endswith("_Cover"))
+            gaps = []
+            for shape_k in (base, on):
+                tree = KDTree(len(shape_k[lead_k.name]))
+                for i, co in enumerate(shape_k[lead_k.name]):
+                    tree.insert(co, i)
+                tree.balance()
+                gaps.append([tree.find(co)[2] for m in meshes_k if m is not lead_k for co in shape_k[m.name]])
+            parted = max(abs(a - b) for a, b in zip(*gaps))
+            check(f"{key}: lifted and slid, the inner layer stays with the outer one", parted < 0.006, round(parted, 5))
         if key == "B1":
             picture("siren_B1_P1_lifted_fit", pair_k)
             res = bpy.ops.scene_forge.xeno_save()
@@ -339,7 +350,8 @@ def main():
     have = xb.rigs_of(pair)
     check("adding the Y mound takes the cover and part off: one at a time, and never a part with it",
           list(have) == ["cover"] and have["cover"].get(xb.PIECE_KEY) == "B5" and len([o for o in bpy.data.objects if o.get(xb.KEY) in xb.KINDS]) == 1)
-    check("with none saved the Y mound starts at the species' starting spot", (pair.matrix_world.translation - proven.translation).length < 1e-4,
+    check("with none saved the Y mound starts on the rear, where it was shaped", (pair.matrix_world.translation - y_spot.translation).length < 1e-4
+          and (pair.matrix_world.translation - proven.translation).length > 0.3,
           tuple(round(v, 4) for v in pair.matrix_world.translation))
     pair.matrix_world = Matrix.Translation((0.0, -0.06, 0.01)) @ pair.matrix_world
     bpy.context.view_layer.update()

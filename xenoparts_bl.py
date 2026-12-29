@@ -27,6 +27,7 @@ TINT_NODE = "SSF Tint"
 FIT_MOD = "SSF Fit Edge"
 FIT_ATTR = "ssf_fit_h"         # on a cover's points: the height above the skin it was shaped on (the library tool writes it)
 FIT_MARGIN, FIT_REACH = 0.06, 0.30  # the fit looks for the skin from this far outside where it was, this far in
+MOVE_ATTR, REST_ATTR = "ssf_fit_move", "ssf_fit_rest"   # written by the fit on the outer layer for the inner one
 GROUP_KEY = "ssf_xeno_group"   # on the pair: which of the species' two placements it is
 GROUP_LABEL = {"housing": "Cover and Part", "opening": "Y Mound"}
 KINDS = ("cover", "part")
@@ -282,8 +283,10 @@ def nearest_body(top, point):
 def fit_body(mesh):
     """The body a fitted cover mesh follows, or None."""
     mod = mesh.modifiers.get(FIT_MOD)
-    node = mod.node_group.nodes.get("Body") if mod is not None and mod.node_group is not None else None
-    return node.inputs[0].default_value if node is not None else None
+    nodes = mod.node_group.nodes if mod is not None and mod.node_group is not None else {}
+    if "Lead" in nodes:
+        return fit_body(nodes["Lead"].inputs[0].default_value)
+    return nodes["Body"].inputs[0].default_value if "Body" in nodes else None
 
 
 def _fit_nodes(body):
@@ -343,8 +346,55 @@ def _fit_nodes(body):
     move = math('MULTIPLY', math('SUBTRACT', FIT_MARGIN, ray.outputs["Hit Distance"]), found)
     move = math('DIVIDE', blur(move), math('MAXIMUM', blur(found), 0.05))
     move = math('MULTIPLY', move, named(RIM_GROUP))
+    # kept on the points, with where each point was, so the cover's other layers can move exactly as this one does
+    keep = new('GeometryNodeStoreNamedAttribute')
+    keep.data_type = 'FLOAT'
+    keep.inputs["Name"].default_value = MOVE_ATTR
+    link(gin.outputs[0], keep.inputs["Geometry"])
+    link(move, next(i for i in keep.inputs if i.enabled and i.name == "Value"))
+    rest = new('GeometryNodeStoreNamedAttribute')
+    rest.data_type = 'FLOAT_VECTOR'
+    rest.inputs["Name"].default_value = REST_ATTR
+    link(keep.outputs["Geometry"], rest.inputs["Geometry"])
+    link(new('GeometryNodeInputPosition').outputs[0], next(i for i in rest.inputs if i.enabled and i.name == "Value"))
     offset = new('ShaderNodeCombineXYZ')
     link(move, offset.inputs["Z"])
+    put = new('GeometryNodeSetPosition')
+    link(rest.outputs["Geometry"], put.inputs["Geometry"])
+    link(offset.outputs[0], put.inputs["Offset"])
+    link(put.outputs["Geometry"], gout.inputs[0])
+    return nt
+
+
+def _follow_nodes(lead):
+    """The fit for a cover's second layer (the flesh inside a flap dome or a Y mound): each point moves as the
+    outer layer does at the nearest place on it, so the two layers never part (2.5.91, his 12-28 report: the
+    Y mound's inner pad came away from its ring)."""
+    nt = bpy.data.node_groups.new(FIT_MOD, 'GeometryNodeTree')
+    nt.inputs.new('NodeSocketGeometry', "Geometry")
+    nt.outputs.new('NodeSocketGeometry', "Geometry")
+    new, link = nt.nodes.new, nt.links.new
+    gin, gout = new('NodeGroupInput'), new('NodeGroupOutput')
+    info = new('GeometryNodeObjectInfo')
+    info.name = "Lead"
+    info.transform_space = 'RELATIVE'
+    info.inputs[0].default_value = lead
+
+    def named(name, kind):
+        node = new('GeometryNodeInputNamedAttribute')
+        node.data_type = kind
+        node.inputs["Name"].default_value = name
+        return next(o for o in node.outputs if o.enabled and o.name == "Attribute")
+
+    back = new('GeometryNodeSetPosition')          # the outer layer as it was before its fit and its bones moved it
+    link(info.outputs["Geometry"], back.inputs["Geometry"])
+    link(named(REST_ATTR, 'FLOAT_VECTOR'), back.inputs["Position"])
+    near = new('GeometryNodeSampleNearestSurface')
+    near.data_type = 'FLOAT'
+    link(back.outputs["Geometry"], near.inputs["Mesh"])
+    link(named(MOVE_ATTR, 'FLOAT'), next(i for i in near.inputs if i.enabled and i.name == "Value"))
+    offset = new('ShaderNodeCombineXYZ')
+    link(next(o for o in near.outputs if o.enabled and o.name == "Value"), offset.inputs["Z"])
     put = new('GeometryNodeSetPosition')
     link(gin.outputs[0], put.inputs["Geometry"])
     link(offset.outputs[0], put.inputs["Offset"])
@@ -359,7 +409,9 @@ def set_fit(top, rig, on):
     the opening and flaps go with their surroundings, and nothing tears. It works on the cover's rest
     shape, before its bones pose it."""
     done = 0
-    for mesh in meshes_of(rig):
+    every = meshes_of(rig)
+    lead = next((m for m in every if utils._clean(m.name).endswith("_Cover")), every[0] if every else None)
+    for mesh in sorted(every, key=lambda m: m is not lead):
         for name in (FIT_MOD, "SSF Fit Tuck"):
             old = mesh.modifiers.get(name)
             if old is not None:
@@ -373,7 +425,7 @@ def set_fit(top, rig, on):
         if body is None:
             raise xenoparts.XenoError("the model has no body mesh to fit the edge to")
         mod = mesh.modifiers.new(FIT_MOD, 'NODES')
-        mod.node_group = _fit_nodes(body)
+        mod.node_group = _fit_nodes(body) if mesh is lead or not fit_is_on(rig) or FIT_MOD not in lead.modifiers else _follow_nodes(lead)
         while mesh.modifiers.find(FIT_MOD) > 0:
             mesh.modifiers.move(mesh.modifiers.find(FIT_MOD), mesh.modifiers.find(FIT_MOD) - 1)
         done += 1
