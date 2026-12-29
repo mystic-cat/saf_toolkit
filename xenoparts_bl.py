@@ -378,16 +378,58 @@ def _fit_nodes(body):
     return nt
 
 
-FOLLOW_RINGS = (0.008, 0.018, 0.030)   # the move is averaged over rings of this reach round each point (piece units)
+FOLLOW_RINGS = (0.008, 0.019, 0.030)   # the move is averaged over rings of this reach round each point (piece units)
 FOLLOW_SPOKES = 8
-FOLLOW_FADE = 0.020    # and by this far from it the move is the smoothed one
+FOLLOW_PLACES = len(FOLLOW_RINGS) * FOLLOW_SPOKES
+FOLLOW_FADE = 0.020    # by this far from the outer layer the move is the averaged one
 FOLLOW_HOLD = 0.004    # points this close to the outer layer (piece units, metres at size 1) keep its exact move
+FOLLOW_ATTR = "ssf_follow_"
+
+
+def _follow_prepare(mesh, lead):
+    """Store on the inner layer, per point: the outer layer's points nearest to the ring places round it (three
+    to a vector, as whole numbers) and how firmly it holds to the outer layer's exact move (1 touching, 0 away)."""
+    from mathutils.kdtree import KDTree
+    to = mesh.matrix_world.inverted() @ lead.matrix_world
+    outer = [to @ v.co for v in lead.data.vertices]
+    tree = KDTree(len(outer))
+    for i, co in enumerate(outer):
+        tree.insert(co, i)
+    tree.balance()
+    faces = BVHTree.FromPolygons(outer, [tuple(p.vertices) for p in lead.data.polygons])
+    rings = [Vector((r * math.cos((k + 0.5 * n) * 2.0 * math.pi / FOLLOW_SPOKES), r * math.sin((k + 0.5 * n) * 2.0 * math.pi / FOLLOW_SPOKES), 0.0))
+             for n, r in enumerate(FOLLOW_RINGS) for k in range(FOLLOW_SPOKES)]
+    count = len(mesh.data.vertices)
+    places = [[0.0] * (count * 3) for _ in range(FOLLOW_PLACES // 3)]
+    hold = [0.0] * count
+    for i, v in enumerate(mesh.data.vertices):
+        for n, aside in enumerate(rings):
+            places[n // 3][i * 3 + n % 3] = float(tree.find(v.co + aside)[1])
+        found = faces.find_nearest(v.co)
+        gap = found[3] if found[0] is not None else FOLLOW_FADE
+        hold[i] = min(1.0, max(0.0, (FOLLOW_FADE - gap) / (FOLLOW_FADE - FOLLOW_HOLD)))
+    attrs = mesh.data.attributes
+    for n, values in enumerate(places):
+        name = f"{FOLLOW_ATTR}{n}"
+        attr = attrs.get(name) or attrs.new(name, 'FLOAT_VECTOR', 'POINT')
+        attr.data.foreach_set("vector", values)
+    attr = attrs.get(FOLLOW_ATTR + "hold") or attrs.new(FOLLOW_ATTR + "hold", 'FLOAT', 'POINT')
+    attr.data.foreach_set("value", hold)
 
 
 def _follow_nodes(lead):
     """The fit for a cover's second layer (the flesh inside a flap dome or a Y mound): each point moves as the
     outer layer does at the nearest place on it, so the two layers never part (2.5.91, his 12-28 report: the
-    Y mound's inner pad came away from its ring)."""
+    Y mound's inner pad came away from its ring).
+
+    Away from the outer layer the nearest place on it jumps from one side to the other, and neighbouring points
+    got moves millimetres apart: a pinch in the cushion (his 12-29 report, Octohorse). So the move is averaged
+    over rings of places round each point, by place and not along the mesh (the layer is loose pieces whose
+    touching points must agree), and only points that touch the outer layer keep its exact move (2.5.98).
+
+    Which places those are never changes, so they are found once when the fit is switched on (_follow_prepare)
+    and each step only reads the outer layer's move at them (2.5.101): finding them on every step made moving
+    the cover ten to twenty times slower (his report: rotating was stuttery)."""
     nt = bpy.data.node_groups.new(FIT_MOD, 'GeometryNodeTree')
     nt.inputs.new('NodeSocketGeometry', "Geometry")
     nt.outputs.new('NodeSocketGeometry', "Geometry")
@@ -404,60 +446,49 @@ def _follow_nodes(lead):
         node.inputs["Name"].default_value = name
         return next(o for o in node.outputs if o.enabled and o.name == "Attribute")
 
+    def math_(op, a, b=None):
+        node = new('ShaderNodeMath')
+        node.operation = op
+        for socket, value in zip(node.inputs, (a, b)):
+            if value is None:
+                continue
+            if isinstance(value, (int, float)):
+                socket.default_value = value
+            else:
+                link(value, socket)
+        return node.outputs[0]
+
+    def out(node, name):
+        return next(o for o in node.outputs if o.enabled and o.name == name)
+
+    def inp(node, name):
+        return next(i for i in node.inputs if i.enabled and i.name == name)
+
     back = new('GeometryNodeSetPosition')          # the outer layer as it was before its fit and its bones moved it
     link(info.outputs["Geometry"], back.inputs["Geometry"])
     link(named(REST_ATTR, 'FLOAT_VECTOR'), back.inputs["Position"])
-    near = new('GeometryNodeSampleNearestSurface')
+    near = new('GeometryNodeSampleNearestSurface')         # the one question put to the outer layer each step
     near.data_type = 'FLOAT'
     link(back.outputs["Geometry"], near.inputs["Mesh"])
-    link(named(MOVE_ATTR, 'FLOAT'), next(i for i in near.inputs if i.enabled and i.name == "Value"))
-    exact = next(o for o in near.outputs if o.enabled and o.name == "Value")
-    # Away from the outer layer the nearest place on it jumps from one side to the other, and neighbouring
-    # points got moves millimetres apart: a pinch in the cushion (his 12-29 report, Octohorse). So the move is
-    # smoothed over the layer, and only the points that touch the outer layer keep its exact move (2.5.98).
-    # smoothed by place, not along the mesh: the layer is several loose pieces whose touching points must agree
-    here = new('GeometryNodeInputPosition')
+    link(named(MOVE_ATTR, 'FLOAT'), inp(near, "Value"))
     total = None
-    for ring, radius in enumerate(FOLLOW_RINGS):
-        for k in range(FOLLOW_SPOKES):
-            turn = (k + 0.5 * ring) * 2.0 * math.pi / FOLLOW_SPOKES
-            at = new('ShaderNodeVectorMath')
-            at.operation = 'ADD'
-            at.inputs[1].default_value = (radius * math.cos(turn), radius * math.sin(turn), 0.0)
-            link(here.outputs[0], at.inputs[0])
-            beside = new('GeometryNodeSampleNearestSurface')
-            beside.data_type = 'FLOAT'
-            link(back.outputs["Geometry"], beside.inputs["Mesh"])
-            link(named(MOVE_ATTR, 'FLOAT'), next(i for i in beside.inputs if i.enabled and i.name == "Value"))
-            link(at.outputs[0], beside.inputs["Sample Position"])
-            value = next(o for o in beside.outputs if o.enabled and o.name == "Value")
-            if total is None:
-                total = value
-            else:
-                add = new('ShaderNodeMath')
-                add.operation = 'ADD'
-                link(total, add.inputs[0])
-                link(value, add.inputs[1])
-                total = add.outputs[0]
-    mean = new('ShaderNodeMath')
-    mean.operation = 'DIVIDE'
-    link(total, mean.inputs[0])
-    mean.inputs[1].default_value = float(len(FOLLOW_RINGS) * FOLLOW_SPOKES)
-    close = new('GeometryNodeProximity')
-    close.target_element = 'FACES'
-    link(back.outputs["Geometry"], close.inputs["Target"])
-    hold = new('ShaderNodeMapRange')
-    hold.clamp = True
-    hold.inputs["From Min"].default_value, hold.inputs["From Max"].default_value = FOLLOW_HOLD, FOLLOW_FADE
-    hold.inputs["To Min"].default_value, hold.inputs["To Max"].default_value = 1.0, 0.0
-    link(close.outputs["Distance"], hold.inputs["Value"])
+    for n in range(FOLLOW_PLACES // 3):                    # the places found once, by _follow_prepare
+        apart = new('ShaderNodeSeparateXYZ')
+        link(named(f"{FOLLOW_ATTR}{n}", 'FLOAT_VECTOR'), apart.inputs[0])
+        for axis in apart.outputs:
+            at = new('GeometryNodeSampleIndex')
+            at.data_type, at.domain = 'FLOAT', 'POINT'
+            link(info.outputs["Geometry"], at.inputs["Geometry"])
+            link(named(MOVE_ATTR, 'FLOAT'), inp(at, "Value"))
+            link(axis, at.inputs["Index"])
+            total = out(at, "Value") if total is None else math_('ADD', total, out(at, "Value"))
     mix = new('ShaderNodeMix')
     mix.data_type = 'FLOAT'
-    link(hold.outputs["Result"], mix.inputs["Factor"])
-    link(mean.outputs[0], mix.inputs["A"])
-    link(exact, mix.inputs["B"])
+    link(named(FOLLOW_ATTR + "hold", 'FLOAT'), mix.inputs["Factor"])
+    link(math_('DIVIDE', total, float(FOLLOW_PLACES)), mix.inputs["A"])
+    link(out(near, "Value"), mix.inputs["B"])
     offset = new('ShaderNodeCombineXYZ')
-    link(next(o for o in mix.outputs if o.enabled and o.name == "Result"), offset.inputs["Z"])
+    link(out(mix, "Result"), offset.inputs["Z"])
     put = new('GeometryNodeSetPosition')
     link(gin.outputs[0], put.inputs["Geometry"])
     link(offset.outputs[0], put.inputs["Offset"])
@@ -488,7 +519,11 @@ def set_fit(top, rig, on):
         if body is None:
             raise xenoparts.XenoError("the model has no body mesh to fit the edge to")
         mod = mesh.modifiers.new(FIT_MOD, 'NODES')
-        mod.node_group = _fit_nodes(body) if mesh is lead or not fit_is_on(rig) or FIT_MOD not in lead.modifiers else _follow_nodes(lead)
+        if mesh is lead or not fit_is_on(rig) or FIT_MOD not in lead.modifiers:
+            mod.node_group = _fit_nodes(body)
+        else:
+            _follow_prepare(mesh, lead)
+            mod.node_group = _follow_nodes(lead)
         while mesh.modifiers.find(FIT_MOD) > 0:
             mesh.modifiers.move(mesh.modifiers.find(FIT_MOD), mesh.modifiers.find(FIT_MOD) - 1)
         done += 1
