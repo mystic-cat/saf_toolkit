@@ -750,6 +750,58 @@ class SSF_OT_XenoSelect(bpy.types.Operator):
         return {'FINISHED'}
 
 
+def midline(arm):
+    """(the body's sideways direction, where its middle is along it): from the centre bones."""
+    side = (arm.matrix_world.to_3x3() @ Vector((1.0, 0.0, 0.0))).normalized()
+    mids = sorted((arm.matrix_world @ b.head).dot(side) for b in arm.pose.bones if b.name.startswith("C_"))
+    return side, (mids[len(mids) // 2] if mids else arm.matrix_world.translation.dot(side))
+
+
+def centred(world, side, mid):
+    """A placement put exactly on the body's midline and squared to it: no sideways shift, no lean. Its place
+    along the body, its tilt and its size are kept. Returns (the new placement, metres it was to one side,
+    degrees it leaned)."""
+    loc, rot, scale = world.decompose()
+    off = loc.dot(side) - mid
+    basis = rot.to_matrix()
+    x, z = basis.col[0].normalized(), basis.col[2].normalized()
+    lean = math.degrees(math.acos(min(1.0, abs(x.dot(side)))))
+    new_z = z - side * z.dot(side)
+    if new_z.length < 1e-6:          # it points straight sideways: nothing sensible to square it to
+        return Matrix.Translation(-side * off) @ world, off, lean
+    new_x = side if x.dot(side) >= 0 else -side
+    new_z.normalize()
+    new_y = new_z.cross(new_x).normalized()
+    turn = Matrix((new_x, new_y, new_z)).transposed().to_4x4()
+    return Matrix.Translation(loc - side * off) @ turn @ Matrix.Diagonal(scale).to_4x4(), off, lean
+
+
+class SSF_OT_XenoCentre(bpy.types.Operator):
+    """Put what is on the model exactly on the middle of the body and square it up, so nothing sits to one side or leans. Where it is along the body, its tilt and its size are kept"""
+    bl_idname = "scene_forge.xeno_centre"
+    bl_label = "Centre on Body"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    def execute(self, context):
+        _top, arm = target(context)
+        pair = pair_of(arm) if arm is not None else None
+        if pair is None or not rigs_of(pair):
+            self.report({'WARNING'}, "Add a cover or a part to the model first.")
+            return {'CANCELLED'}
+        if context.active_object is not None and context.active_object.mode != 'OBJECT':
+            bpy.ops.object.mode_set(mode='OBJECT')
+        context.view_layer.update()
+        side, mid = midline(arm)
+        new, off, lean = centred(pair.matrix_world, side, mid)
+        pair.matrix_world = new
+        context.view_layer.update()
+        for rig in rigs_of(pair).values():          # a piece he moved on its own comes back to the middle too
+            rig.matrix_world = centred(rig.matrix_world, side, mid)[0]
+        context.view_layer.update()
+        self.report({'INFO'}, "Centred: it was %.1f mm to one side and leaning %.1f degrees." % (1000.0 * abs(off), lean))
+        return {'FINISHED'}
+
+
 class SSF_OT_XenoFit(bpy.types.Operator):
     """Pull the cover's edge onto the body's skin, so it sits flush on a body it was not shaped for. It follows the cover as you move it. Click again to stop"""
     bl_idname = "scene_forge.xeno_fit"
@@ -1048,6 +1100,7 @@ def draw(layout, context):
     if "part" in have:
         row.operator("scene_forge.xeno_select", text="Part").which = "part"
     look.tip(sub, context, "Pick what to move, then G to move, R to turn, S to size.")
+    look.button(sub, "scene_forge.xeno_centre", "Centre on Body", 'ALIGN_CENTER')
     sizes = look.fields(sub)
     if "part" in have:
         sizes.prop(scene, SIZE_PROPS["pair"], text="Size, Both", slider=True)
@@ -1067,4 +1120,4 @@ def draw(layout, context):
     look.button(body, "scene_forge.xeno_remove", "Remove from Model", 'TRASH')
 
 
-classes = (SSF_OT_XenoAdd, SSF_OT_XenoSelect, SSF_OT_XenoFit, SSF_OT_XenoSave, SSF_OT_XenoRemove)
+classes = (SSF_OT_XenoAdd, SSF_OT_XenoSelect, SSF_OT_XenoCentre, SSF_OT_XenoFit, SSF_OT_XenoSave, SSF_OT_XenoRemove)

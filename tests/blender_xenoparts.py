@@ -474,6 +474,22 @@ def main():
           how_n == "proposed" and res_n == {'FINISHED'} and xb.rigs_of(pair_n)["cover"].get(xb.PIECE_KEY) == rec_n["cover"]
           and xb.untouched(arm_n, pair_n, rec_n) and any(o[1].startswith("Approve Cover and Part for Nailtail") for o in got_n["ops"]),
           (how_n, res_n, [o for o in got_n["ops"] if o[0] == "scene_forge.xeno_save"]))
+    # Centre on Body (2.5.103, his word: centring by eye is not accurate): on the midline, squared, the rest kept
+    import math as _math
+    from mathutils import Matrix as _M
+    before_c = pair_n.matrix_world.copy()
+    pair_n.matrix_world = _M.Translation((0.03, 0.0, 0.0)) @ before_c @ _M.Rotation(_math.radians(6.0), 4, 'Y') @ _M.Rotation(_math.radians(5.0), 4, 'Z')
+    bpy.context.view_layer.update()
+    res_c = bpy.ops.scene_forge.xeno_centre()
+    bpy.context.view_layer.update()
+    side_c, mid_c = xb.midline(arm_n)
+    _again, off_c, lean_c = xb.centred(pair_n.matrix_world, side_c, mid_c)
+    drift = (pair_n.matrix_world.translation - before_c.translation)
+    check("Centre on Body puts it on the midline and squares it, without sliding it along the body or resizing it",
+          res_c == {'FINISHED'} and abs(off_c) < 1e-5 and lean_c < 0.01 and (drift - side_c * drift.dot(side_c)).length < 1e-4
+          and abs(xb.size_of(pair_n) - sum(abs(v) for v in before_c.to_scale()) / 3.0) < 1e-4
+          and any(o[0] == "scene_forge.xeno_centre" for o in drawn(xb, scene)["ops"]),
+          (res_c, off_c, lean_c, tuple(drift)))
     pair_n.location.x += 0.01
     bpy.context.view_layer.update()
     got_n = drawn(xb, scene)
