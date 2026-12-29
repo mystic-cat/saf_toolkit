@@ -931,6 +931,9 @@ def skin_is_on(top):
                for mat in (s.material for s in mesh.material_slots) if mat is not None)
 
 
+SKIN_METAL = "ssf_skin_metal"      # on a body material: its metal value from before the skin went on
+
+
 def set_skin(context, top, on):
     """Put the creature's own skin picture on its body, or take it off again. Returns how many materials have it."""
     done = 0
@@ -939,6 +942,10 @@ def set_skin(context, top, on):
             mat = slot.material
             if mat is not None and mat.use_nodes and SKIN_NODE in mat.node_tree.nodes:
                 mat.node_tree.nodes.remove(mat.node_tree.nodes[SKIN_NODE])
+                shader = next((n for n in mat.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'), None)
+                if shader is not None and SKIN_METAL in mat:
+                    shader.inputs["Metallic"].default_value = mat[SKIN_METAL]
+                    del mat[SKIN_METAL]
     if not on:
         return 0
     for mat, picture in skin_pictures(top):
@@ -953,6 +960,12 @@ def set_skin(context, top, on):
         node.image = bpy.data.images.load(picture, check_existing=True)
         node.image.alpha_mode = 'NONE'
         mat.node_tree.links.new(node.outputs["Color"], shader.inputs["Base Color"])
+        # The model files give no metal value, so the importer makes the body full metal, and metal draws its
+        # colour dark and saturated: the Octohorse came out dark red-brown, not its own tan (2.5.107).
+        metal = shader.inputs["Metallic"]
+        if not metal.is_linked and metal.default_value > 0.0:
+            mat[SKIN_METAL] = metal.default_value
+            metal.default_value = 0.0
         nodes.active = node            # what the viewport's Texture colour shows
         done += 1
     if done:
