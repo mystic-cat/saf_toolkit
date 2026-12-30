@@ -40,6 +40,8 @@ class SSF_PT_Panel(bpy.types.Panel):
             if utils.race_has_subfolders(scene.ssf_selected_race):
                 col.prop(scene, "ssf_selected_subfolder", text="Variant")
             col.prop(scene, "ssf_selected_model", text="Model")
+            if xenoparts_bl.import_gender_options(scene):
+                col.prop(scene, "ssf_import_xeno_gender", text="Gender")
             look.button(body, "scene_forge.import_model", "Import Model", 'IMPORT', main=True)
             look.button(body, "scene_forge.add_own_model", "Add Your Own Model...", 'FILE_FOLDER')
             look.button(body, "scene_forge.switch_rig_to_vco", "Switch Rig to VCO...", 'ARMATURE_DATA')

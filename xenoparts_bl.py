@@ -9,8 +9,10 @@ I can position, place, size, etc. That way I have drop down choosers for the who
 import json
 import math
 import os
-
 import re
+import shutil
+import subprocess
+
 import bpy
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
@@ -30,7 +32,6 @@ FIT_MOD = "SSF Fit Edge"
 FIT_ATTR = "ssf_fit_h"         # on a cover's points: the height above the skin it was shaped on (the library tool writes it)
 ROOM_ATTR = "ssf_fit_room"   # on the outer layer's points: how wide the band the fit works in is there (piece units)
 FIT_SQUEEZE = 0.5            # the fit may lift the edge by this share of that width, no more
-FIT_STRETCH = 1.0            # and pull it down by this many times that width, no more
 UNDER_ATTR = "ssf_fit_under"   # on the same points: how far below the unmoved part each hangs
 FIT_SHOULDER = 1.5
 LEAD_ATTR = "ssf_fit_lead"     # on a point of a rim's underside: the point of its outside it moves with
@@ -52,7 +53,7 @@ FORWARD_BONES = ("C_Chest", "C_chest", "C_Spine2", "C_spine2", "C_Spine1", "C_sp
                  "C_Neck", "C_neck", "C_Head", "C_head")
 
 _lib = None
-_items = {"cover": [], "part": [], "tint": []}   # Blender needs the enum strings kept alive
+_items = {"cover": [], "part": [], "tint": [], "gender": []}   # Blender needs the enum strings kept alive
 
 
 def library():
@@ -582,12 +583,12 @@ def _fit_nodes(body):
     found = math('MULTIPLY', found, math('LESS_THAN', height, 1.0))                                     # and only points that had skin under them
     move = math('MULTIPLY', math('SUBTRACT', FIT_MARGIN, ray.outputs["Hit Distance"]), found)
     move = math('DIVIDE', blur(move), math('MAXIMUM', blur(found), 0.05))
-    # How far the edge travels is held to the width of the band the fit works in there (_fit_room). Where the
-    # edge runs close under the flaps the band is narrow: dragging the edge far down to reach the body pulled the
-    # wall beside the flaps down with it, a dent the part stuck through (his 12-29 report, Rock Crab); lifting
-    # it far out of a body it was sunk into folded the wall over (2.5.109).
+    # How far the edge is lifted is held to the width of the band the fit works in there (_fit_room): lifting it
+    # far out of a body it was sunk into folded the wall over (2.5.109). How far it is pulled DOWN to the body is
+    # not held (2.5.117): 2.5.109 to 2.5.116 held that too, and on 36 covers he had already placed the edge then
+    # stopped short of the skin, torn off and jagged (his report, Trapmaw). The dent beside a dome's flaps, which
+    # that was meant to cure, is kept away by the shoulder rule below.
     move = math('MINIMUM', move, math('MULTIPLY', named(ROOM_ATTR), FIT_SQUEEZE))
-    move = math('MAXIMUM', move, math('MULTIPLY', named(ROOM_ATTR), -FIT_STRETCH))
     move = math('MULTIPLY', move, named(RIM_GROUP))
     # and a point of the wall level with the unmoved part (the dome's shoulder beside its flaps) is pulled down
     # by no more than FIT_SHOULDER times how far below that part it hangs; the edge itself is not held
@@ -1509,7 +1510,7 @@ def add_to_clip(context, top, path, first_frame, fps):
     return f" (with the xeno part's own motion: {len(keyed)} bones under {hang}, {len(added)} added)"
 
 
-def dress_cover(rig, species):
+def dress_cover(rig, species, reload=False):
     """Give a cover the species' own hide where its maps are on this PC (2.5.104, his word: the cover looked
     light beside the body because every cover wore the library's Siren hide). The outer layer only: the flesh
     inside is the same for every species. Returns how many pictures were put on."""
@@ -1533,7 +1534,10 @@ def dress_cover(rig, species):
                     continue
                 space = node.image.colorspace_settings.name if node.image else ("sRGB" if kind == "colour" else "Non-Color")
                 try:
-                    node.image = bpy.data.images.load(maps[kind], check_existing=True)
+                    img = bpy.data.images.load(maps[kind], check_existing=True)
+                    if reload:
+                        img.reload()
+                    node.image = img
                     node.image.colorspace_settings.name = space
                     done += 1
                 except RuntimeError:        # a picture that will not load leaves the library's own in place
@@ -1667,6 +1671,124 @@ def _skin_changed(self, context):
         set_skin(context, top, self.ssf_show_skin)
 
 
+COVER_BATCH_SCRIPT = r"D:\Dev\Starfield\scratch\xeno-parts\tool\xeno_covers_batch.py"
+_cover_bake = {"proc": None, "species": ""}
+
+
+def _cover_bake_running():
+    proc = _cover_bake.get("proc")
+    return proc is not None and proc.poll() is None
+
+
+def _reload_species_covers(context, species):
+    """Reload any cover images on disk for this species and refresh the active cover in the viewport."""
+    stem = species.replace(" ", "_")
+    marker = os.path.normcase(os.path.join("covers", stem))
+    for img in bpy.data.images:
+        fp = bpy.path.abspath(img.filepath) if img.filepath else ""
+        if fp and marker in os.path.normcase(fp) and os.path.isfile(fp):
+            try:
+                img.reload()
+            except RuntimeError:
+                pass
+    top, arm = target(context)
+    if top is not None and arm is not None and species_of(top) == species:
+        have = rigs_of(pair_of(arm))
+        if "cover" in have:
+            dress_cover(have["cover"], species, reload=True)
+    if context.screen:
+        for area in context.screen.areas:
+            if area.type == 'VIEW_3D':
+                area.tag_redraw()
+
+
+class SSF_OT_XenoRebuildCover(bpy.types.Operator):
+    """Save this placement, rebuild this species' cover textures in the background, and reload them in Blender"""
+    bl_idname = "scene_forge.xeno_rebuild_cover"
+    bl_label = "Rebuild Cover Skin"
+
+    _timer = None
+    _species = ""
+
+    def invoke(self, context, event):
+        if _cover_bake_running():
+            self.report({'WARNING'}, f"Already rebuilding cover skin for {_cover_bake.get('species')}.")
+            return {'CANCELLED'}
+        if not os.path.isfile(COVER_BATCH_SCRIPT):
+            self.report({'ERROR'}, f"Cover batch script not found: {COVER_BATCH_SCRIPT}")
+            return {'CANCELLED'}
+        py = shutil.which("python") or shutil.which("py")
+        if not py:
+            self.report({'ERROR'}, "System Python not found on PATH.")
+            return {'CANCELLED'}
+        top, arm = target(context)
+        if top is None or arm is None:
+            self.report({'WARNING'}, "Pick a creature first.")
+            return {'CANCELLED'}
+        have = rigs_of(pair_of(arm))
+        if "cover" not in have:
+            self.report({'WARNING'}, "Add a cover to the model first.")
+            return {'CANCELLED'}
+        # Save latest placement and fitted cover shape so the batch script bakes the current state
+        if bpy.ops.scene_forge.xeno_save() != {'FINISHED'}:
+            return {'CANCELLED'}
+        species = species_of(top)
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        try:
+            proc = subprocess.Popen(
+                [py, COVER_BATCH_SCRIPT, species, "--with-sheaths"],
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, creationflags=flags)
+        except OSError as err:
+            self.report({'ERROR'}, f"Could not start cover rebuild: {err}")
+            return {'CANCELLED'}
+        _cover_bake["proc"] = proc
+        _cover_bake["species"] = species
+        self._species = species
+        self._timer = context.window_manager.event_timer_add(0.5, window=context.window)
+        context.window_manager.modal_handler_add(self)
+        self.report({'INFO'}, f"Rebuilding cover skin for {species} in the background...")
+        return {'RUNNING_MODAL'}
+
+    def modal(self, context, event):
+        if event.type != 'TIMER':
+            return {'PASS_THROUGH'}
+        proc = _cover_bake.get("proc")
+        if proc is None:
+            self._finish(context)
+            return {'CANCELLED'}
+        rc = proc.poll()
+        if rc is None:
+            return {'PASS_THROUGH'}
+        out = ""
+        try:
+            out, _ = proc.communicate(timeout=1)
+        except Exception:
+            pass
+        species = self._species
+        self._finish(context)
+        if rc == 0:
+            _reload_species_covers(context, species)
+            summary = [ln.strip() for ln in (out or "").splitlines() if ln.strip().startswith(("DONE", "END", "FAIL", "HELD"))]
+            tail = summary[-1] if summary else "done"
+            self.report({'INFO'}, f"Rebuilt cover skin for {species} ({tail}).")
+        else:
+            lines = [ln.strip() for ln in (out or "").splitlines() if ln.strip()]
+            tail = lines[-1][:180] if lines else f"exit code {rc}"
+            self.report({'ERROR'}, f"Cover rebuild failed for {species}: {tail}")
+        return {'FINISHED'}
+
+    def _finish(self, context):
+        if self._timer is not None:
+            context.window_manager.event_timer_remove(self._timer)
+            self._timer = None
+        _cover_bake["proc"] = None
+        _cover_bake["species"] = ""
+        if context.screen:
+            for area in context.screen.areas:
+                if area.type == 'VIEW_3D':
+                    area.tag_redraw()
+
+
 class SSF_OT_XenoRemove(bpy.types.Operator):
     """Take the cover and part off this model. Saved placements are kept"""
     bl_idname = "scene_forge.xeno_remove"
@@ -1741,6 +1863,54 @@ def _size_prop(which, name, description):
 SIZE_PROPS = {"pair": "ssf_xeno_size", "cover": "ssf_xeno_cover_size", "part": "ssf_xeno_part_size"}
 
 
+def import_gender_options(scene):
+    """Saved gender options for the currently selected Race/Model in Bring In a Model."""
+    race = getattr(scene, "ssf_selected_race", "NONE")
+    filename = getattr(scene, "ssf_selected_model", "NONE")
+    if race in ("", "NONE", "Human") or filename in ("", "NONE") or filename.startswith(utils.VCO_MODEL_PREFIX):
+        return ()
+    if not library()["pieces"]:
+        return ()
+    species = xenoparts.xeno_species(utils.species_of_model(race, os.path.splitext(filename)[0]), race)
+    data = placements()
+    opts = []
+    rec_m, how_m = xenoparts.find(data, species, "housing")
+    if rec_m is not None and how_m == "saved" and rec_m.get("cover", xenoparts.NONE) != xenoparts.NONE:
+        opts.append(("MALE", "Male", f"Import with saved Cover and Part for {species}"))
+    rec_f, how_f = xenoparts.find(data, species, "opening")
+    if rec_f is not None and how_f == "saved" and rec_f.get("cover", xenoparts.NONE) != xenoparts.NONE:
+        opts.append(("FEMALE", "Female", f"Import with saved Y Mound for {species}"))
+    if not opts:
+        return ()
+    return (("NONE", "None", "Import creature body only"),) + tuple(opts)
+
+
+def _gender_items(self, context):
+    scene = context.scene if context else None
+    opts = import_gender_options(scene) if scene else ()
+    _items["gender"] = list(opts) if opts else [("NONE", "None", "Import creature body only")]
+    return _items["gender"]
+
+
+def attach_after_import(context, tops):
+    """Attach the selected Male or Female saved placement right after Import Model."""
+    scene = context.scene
+    choice = getattr(scene, "ssf_import_xeno_gender", "NONE")
+    if choice not in ("MALE", "FEMALE") or not tops:
+        return
+    if not import_gender_options(scene):
+        return
+    group = "housing" if choice == "MALE" else "opening"
+    valid_ids = {o[0] for o in import_gender_options(scene)}
+    if choice not in valid_ids:
+        return
+    scene.ssf_xeno_group = group
+    try:
+        bpy.ops.scene_forge.xeno_add(saved=True)
+    except Exception:
+        pass
+
+
 def register_props():
     S = bpy.types.Scene
     if autokey_part_handles not in bpy.app.handlers.depsgraph_update_post:
@@ -1754,6 +1924,9 @@ def register_props():
                                               description="What the part rests in: a sheath or a mound")
     S.ssf_xeno_part = bpy.props.EnumProperty(name="Part", items=_piece_items("part"), description="The part itself")
     S.ssf_xeno_tint = bpy.props.EnumProperty(name="Colour", items=_tint_items, update=_tint_changed)
+    S.ssf_import_xeno_gender = bpy.props.EnumProperty(
+        name="Gender", items=_gender_items,
+        description="Attach this species' saved Male (Cover and Part) or Female (Y Mound) piece on import")
     S.ssf_xeno_state = bpy.props.EnumProperty(
         name="Shown", items=[("stowed", "Stowed", "The part hidden inside, the cover shut"),
                              ("out", "Out", "The part out, the cover open")],
@@ -1777,7 +1950,7 @@ def unregister_props():
         for h in list(lst):
             if getattr(h, "__name__", "") == name:
                 lst.remove(h)
-    for name in ("ssf_xeno_group", "ssf_xeno_cover", "ssf_xeno_part", "ssf_xeno_tint", "ssf_xeno_state", "ssf_show_skin", *SIZE_PROPS.values()):
+    for name in ("ssf_xeno_group", "ssf_xeno_cover", "ssf_xeno_part", "ssf_xeno_tint", "ssf_xeno_state", "ssf_show_skin", "ssf_import_xeno_gender", *SIZE_PROPS.values()):
         if hasattr(S, name):
             delattr(S, name)
 
@@ -1864,7 +2037,14 @@ def draw(layout, context):
         look.button(body, "scene_forge.xeno_save", f"Approve {GROUP_LABEL[group]} for {species}", 'CHECKMARK', main=True)
     else:
         look.button(body, "scene_forge.xeno_save", f"Save {GROUP_LABEL[group]} for {species}", 'FILE_TICK', main=True)
+    if "cover" in have and os.path.isfile(COVER_BATCH_SCRIPT):
+        row = look.buttons(body)
+        if _cover_bake_running():
+            row.enabled = False
+            row.operator("scene_forge.xeno_rebuild_cover", text=f"Rebuilding {_cover_bake.get('species', '')}...", icon='TIME')
+        else:
+            row.operator("scene_forge.xeno_rebuild_cover", text="Rebuild Cover Skin", icon='IMAGE_RGB')
     look.button(body, "scene_forge.xeno_remove", "Remove from Model", 'TRASH')
 
 
-classes = (SSF_OT_XenoAdd, SSF_OT_XenoSelect, SSF_OT_XenoCentre, SSF_OT_XenoHandles, SSF_OT_XenoFit, SSF_OT_XenoSave, SSF_OT_XenoRemove)
+classes = (SSF_OT_XenoAdd, SSF_OT_XenoSelect, SSF_OT_XenoCentre, SSF_OT_XenoHandles, SSF_OT_XenoFit, SSF_OT_XenoSave, SSF_OT_XenoRebuildCover, SSF_OT_XenoRemove)

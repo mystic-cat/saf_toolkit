@@ -55,6 +55,7 @@ class SSF_OT_ImportModel(bpy.types.Operator):
             scene.ssf_export_target = tops[0].name      # 2.5.82 (review): as a VCO import does
         from . import xenoparts_bl
         xenoparts_bl.skin_after_import(context, tops)      # the creature's own skin, when its picture is on this PC
+        xenoparts_bl.attach_after_import(context, tops)    # auto-attach Male/Female placement if selected
         self.report({'INFO'}, f"Imported {filename} as {', '.join(t.name for t in tops)}; it is the Target now.")
         return {'FINISHED'}
 
