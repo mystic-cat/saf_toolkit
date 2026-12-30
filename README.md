@@ -502,7 +502,7 @@ Add IK Legs and Arms also puts two orange handles on the head and neck: **Head**
 - **R on Head** turns only the head.
 - **G on Neck** chooses which way the neck bends.
 - **IK added before 2.5.33:** the IK box shows **Add Head and Neck IK**. It adds the two handles and keys them on every keyed frame of every animation of the rig, from that frame's own neck and head. Nothing moves, and the leg and arm handle keys are not touched.
-- The Terrormorph (C_Neck1 to C_Neck3, then C_Head) and Quadruped A and C (C_Neck1 and C_Neck2, then C_Head1) get the same two handles. The jaw is posed directly; the tail has its own handle since 2.5.79.
+- The Terrormorph (C_Neck1 to C_Neck3, then C_Head) and Quadruped A and C (C_Neck1 and C_Neck2, then C_Head1) get the same two handles. The tail has its own handle since 2.5.79, the jaw and tongue since 2.5.120.
 
 ### IK Legs on the Terrormorph and Quadruped A (2.5.32)
 
@@ -510,7 +510,7 @@ Add IK Legs and Arms also puts two orange handles on the head and neck: **Head**
 - **Terrormorph** (Base, Anomaly, Plated): the hind legs (Foot, Knee), the arms (Hand, Elbow) and the two big spider legs (SpiderFoot, SpiderKnee). A spider leg bends three bones, and its knee handle sits on its middle joint (the top of the arc).
 - **Quadruped A** (every model, e.g. the Ankylosaurus) and **Quadruped C** (the same leg bones): the front legs (FrontFoot, FrontKnee) and the back legs (BackFoot, BackKnee). The foot handle sits on the ankle, and the toes ride on it.
 - **Pick Hips** picks C_hips and C_spine (the hips and the chest): G moves the body over the planted feet. C_hips alone moves the rear; C_spine alone moves the front.
-- R on a foot handle turns only that foot. The neck (2.5.33) and the tail (2.5.79) have their own handles; the jaw is posed directly.
+- R on a foot handle turns only that foot. The neck (2.5.33) and the tail (2.5.79) have their own handles, and since 2.5.120 the jaw and tongue.
 - Everything else is as on VCO: the handles are keyed with the body, Remove only touches that rig, the clip export bakes plain keys, and the "not keyed" warning and Key the IK Handles as Shown work the same.
 
 ### IK Body Curve: the Xenogrub and the Heatleech
@@ -573,7 +573,7 @@ Every creature model in the tool takes IK. Set the Target and click the button i
 - **Arms and wings go with the body**, as a person's hands do. Feet stay where they are.
 - **Foot on the ground:** the last leg bone of a Hexapod, Hopper, Mantid, Octopede or Critter runs from the last joint to the ground, with no foot bone. The handle sits on the real foot tip, measured from the skin. R on such a handle does nothing: the leg's angle comes from the knee handle.
 - **A Critter's legs of one bone** have no knee, so they turn towards their handle and cannot stretch to it. Move the body far and the foot leaves its spot.
-- Jaws, spider mouth parts, toes and fingers are turned directly, as before.
+- Spider mouth parts, mandibles, toes and fingers are turned directly, as before. Jaws and tongues have handles since 2.5.120 (below).
 
 **Tails, small wings, antennae and the rest (2.5.79).** The tool looks at each model's own bones, so two species of one family can get different handles. Every one of these with two bones or more gets a handle at its tip and, where there is something to shape, a **Bend** handle:
 
@@ -586,20 +586,24 @@ Every creature model in the tool takes IK. Set the Target and click the button i
 | Antennae | `SSF_IK_L_Antenna`, `_R_` | Critter, Hopper, Mantid, Octopede |
 | Chin tentacles, long ears | `SSF_IK_L_ChinTentacle`, `SSF_IK_L_Ear` | QuadrupedB |
 | Loose strands | `SSF_IK_C_Strand...` | models with cloth bones |
+| Jaw | `SSF_IK_C_Jaw` (body curve: `SSF_IK_Jaw`) | every creature whose jaw bone holds skin |
+| Side jaws | `SSF_IK_L_Jaw`, `_R_` | Hoppers, Terrormorph |
+| Tongue | `SSF_IK_C_Tongue` | the QuadrupedA models that have one |
 
 - G on the tip handle bends the part; the Bend handle picks the side it bends to. They all go with the body.
 - A part of four bones or more: R on the tip handle turns its last bone. A shorter one ends at the handle and R does nothing.
 - A tail that is one long stiff piece (Brainsquid, Brightcage) turns towards its handle and cannot fold up to it.
 - **Loose strands** are the game's cloth bones. The game may move them itself, over what a clip says. Not tried in the game yet.
-- IK from before 2.5.79: the IK box shows an Add button for the new handles. Your poses and keys stay.
+- **Jaws (2.5.120)** are one bone: G on the handle at the tip opens and closes the mouth, the jaw stays on its joint, and there is no Bend handle. The tongue rides on the jaw.
+- IK from before 2.5.79 (jaws and tongues: before 2.5.120): the IK box shows an Add button for the new handles. Your poses and keys stay.
 
 **Creatures without legs** get **Add IK Body Curve**:
 
 - **MantaA:** Body, Head and Tail with their Mid handles, and one handle and a Mid handle on every wing (since 2.5.79 also those of two bones).
-- **SwimmerA:** the same for the tail and the fins, and since 2.5.79 the upper and lower tail fin (TopTailFin, BotTailFin). The neck is one stiff piece on the Head handle; C_head and C_jaw turn directly.
+- **SwimmerA:** the same for the tail and the fins, and since 2.5.79 the upper and lower tail fin (TopTailFin, BotTailFin). The neck is one stiff piece on the Head handle; C_head turns directly. The jaw has a handle at its tip since 2.5.120, on the mantas too.
 - **FloaterA:** Body, Head (the top) and Tail (what hangs below). Where the lower body has fewer than three joints, Tail is one stiff piece with no Mid handle. Loose strands (cloth bones) have a handle each since 2.5.79; the game may still move them itself.
 
-A creature without legs whose IK is from before 2.5.79 keeps the handles it has. For the new ones click Remove, then Add; the IK box says so.
+A creature without legs whose IK is from before 2.5.79 (its jaw: before 2.5.120) keeps the handles it has. For the new ones click Remove, then Add; the IK box says so.
 
 The test (`tests/blender_ikxeno.py`) runs all 226 models: adding, sizing and removing move nothing on the keyed frames.
 

@@ -32,9 +32,10 @@ FAMILIES = ["BipedA", "Critter", "FloaterA", "FlyerA", "HexapodA", "HopperA", "L
 LEGS = {"BipedA": 2, "Critter": 8, "FlyerA": 0, "HexapodA": 6, "HopperA": 6, "MantidA": 4, "OctopedeA": 8,
         "QuadrupedA": 4, "QuadrupedB": 4, "QuadrupedC": 4, "Terrormorph": 6}
 # A skinned side chain of two bones or more must have a handle, but for these (2.5.79): toes and fingers,
-# twist bones, jaws and mouth parts, and the body's own line.
+# twist bones, mouth parts, and the body's own line. Jaws and tongues have their own check (2.5.120).
 BY_HAND = re.compile(r"(?i)twist|finger|index|middle|pinky|thumb|toe|knuckle|claw|foot$|mandible|pedipalp|jaw|tongue|throat"
                      r"|clavicle|c_thorax|fin_lookat|back_lookat|c_head|c_neck|c_spine|c_hips|c_chest|feather")
+MOUTH = re.compile(r"(?i)[clr]_(jaw|tongue)\d*$")
 results = []
 
 
@@ -141,6 +142,39 @@ def main():
                 out.append(l)
         return out
 
+    def mouths(rig):
+        """The jaw and tongue bones that hold skin."""
+        held = {o.vertex_groups[g.group].name for o in bpy.data.objects if o.type == 'MESH'
+                for v in o.data.vertices for g in v.groups if g.weight > 0.01}
+        return [n for n in game(rig) if MOUTH.match(n) and n in held]
+
+    def open_jaws(rig, name, jaws):
+        """Per one-bone jaw [(game bone, its handle)]: G on the handle turns the jaw about its joint,
+        carries its tip along and moves nothing outside the jaw."""
+        pb = rig.pose.bones
+        for bone, handle in jaws:
+            h, keep = pb[handle], pb[handle].matrix_basis.copy()
+            before = snap(rig)
+            root = pb[bone].head.copy()
+            arm = h.head - root
+            tip = pb[bone].matrix.inverted() @ h.head
+            inside = {bone} | {b.name for b in rig.data.bones[bone].children_recursive}
+            at = h.matrix.copy()
+            at.translation = root + Quaternion(arm.orthogonal(), 0.35) @ arm
+            h.matrix = at
+            ctx.view_layer.update()
+            now = snap(rig)
+            turn = math.degrees(ik._angle(now[bone], before[bone]))
+            off = (now[bone].translation - root).length
+            miss = (now[bone] @ tip - h.head).length / max(arm.length, 1e-6)
+            other = max((max(abs(now[n][r][c] - m[r][c]) for r in range(3) for c in range(4))
+                         for n, m in before.items() if n not in inside), default=0.0)
+            note("a jaw handle pulled: the jaw turns 20 degrees on its joint, its tip goes along, nothing else moves",
+                 name, abs(turn - 20.05) < 0.5 and off < 1e-4 and miss < 0.01 and other < 1e-4,
+                 (bone, round(turn, 2), round(off, 5), round(miss, 4), other))
+            h.matrix_basis = keep
+            ctx.view_layer.update()
+
     def bare(rig):
         """Handles on a part with no skin at all: nothing to see when it bends."""
         held = {o.vertex_groups[g.group].name for o in bpy.data.objects if o.type == 'MESH'
@@ -180,7 +214,17 @@ def main():
                 left = without_handle(rig)
                 note("every tail, wing, fin, antenna and strand has a handle", name, not left, left[:4])
                 note("no handle on a part without skin", name, not bare(rig), bare(rig))
+                lone = [n for n in mouths(rig) if n not in ik.chain_bones(rig)]
+                note("every jaw and tongue bone with skin has a handle", name, not lone, lone)
                 scene.frame_set(20)
+                if ik.rig_set(rig) is not None:
+                    jaws = [(l[1], ik.target_name(l)) for l in ik.limbs_of(rig)
+                            if ik.is_extra(l) and "Jaw" in l[5] and ik.one_bone(l)]
+                else:
+                    jaws = [(s["end"], body.end_name(s)) for s in body.find(rig) if body.is_aimed(s)]
+                count = sum(1 for n in mouths(rig) if "jaw" in n.lower())
+                note("every jaw is pulled by its tip", name, len(jaws) == count, (jaws, count))
+                open_jaws(rig, name, jaws)
                 pb = rig.pose.bones
                 loose = 0.0005
                 if race in LEGS:
@@ -257,7 +301,8 @@ def main():
                         keep = e.matrix.copy()
                         e.matrix = Matrix.Translation(Vector((0.04, 0.0, 0.05))) @ keep
                         now = snap(rig)
-                        moved = {n for n in now if (now[n].translation - before[n].translation).length > 1e-4}
+                        moved = {n for n in now if (now[n].translation - before[n].translation).length > 1e-4
+                                 or (body.is_aimed(seg) and n == seg["end"] and ik._angle(now[n], before[n]) > 0.01)}
                         other = {n for s in segs if s is not seg and s["anchor"] is None for n in s["bones"]}
                         note("a handle bends its own part", name, seg["end"] in moved
                              and (seg["anchor"] or not moved & other), (seg["key"], sorted(moved & other)[:4]))
@@ -271,6 +316,16 @@ def main():
                     # mode Shrink uses (0.66 mm at the tip of a manta's 1.6 m wing); it stays in the keys.
                     loose = 0.001
                     note("Turn On Shrink moves nothing", name, r == {'FINISHED'} and w[0] < loose and w[1] < 0.05, r3(w))
+                    hung = next((s for s in segs if body.is_loose(s)), None)
+                    if hung is not None:    # the jaw shrinks with the head, once
+                        neck = segs[0]["end"]
+                        pb[neck].scale = (0.5, 0.5, 0.5)
+                        ctx.view_layer.update()
+                        sizes = [pb[n].matrix.to_scale()[0] for n in (hung["anchor"], hung["end"])]
+                        note("... the neck shrunk to a half: head and jaw show at a half", name,
+                             all(abs(s - 0.5) < 0.01 for s in sizes), [round(s, 3) for s in sizes])
+                        pb[neck].scale = (1, 1, 1)
+                        ctx.view_layer.update()
                     end = segs[-1]["end"]
                     pb[end].scale = (0.5, 0.5, 0.5)
                     ctx.view_layer.update()

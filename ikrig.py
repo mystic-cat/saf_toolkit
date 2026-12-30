@@ -189,6 +189,10 @@ EXTRA_PARTS = (
     (re.compile(r"lookat_antenna([lr])_\d+$"), lambda m, n: (_SIDES[m[1]], "Antenna", "{} antenna")),
     (re.compile(r"([lr])_chintacle\d*$"), lambda m, n: (_SIDES[m[1]], "ChinTentacle", "{} chin tentacle")),
     (re.compile(r"([lr])_ear\d*$"), lambda m, n: (_SIDES[m[1]], "Ear", "{} ear")),
+    (re.compile(r"c_jaw\d*$"), lambda m, n: ("C", "Jaw", "jaw")),
+    # the side jaws of the Hoppers and the Terrormorph (2.5.120)
+    (re.compile(r"([lr])_jaw\d*$"), lambda m, n: (_SIDES[m[1]], "Jaw", "{} jaw")),
+    (re.compile(r"c_tongue\d*$"), lambda m, n: ("C", "Tongue", "tongue")),
     (re.compile(r"cloth_bone_(\w*\d)$"), lambda m, n: ("C", "Strand" + n[len("cloth_bone_"):].replace("_", ""),
                                                       "strand " + n[len("cloth_bone_"):].replace("_", " "))),
 )
@@ -309,7 +313,8 @@ def _stem(name):
 
 def extra_lines(armature):
     """[(side, handle word, plain name, [bone names, first to last])] of every tail, small wing, fin,
-    antenna, tentacle and strand of two bones or more, a part that hangs on another after it."""
+    antenna, tentacle, tongue and strand of two bones or more, and every jaw (one bone will do), a part
+    that hangs on another after it."""
     out = []
     for first in armature.data.bones:
         if is_control(first.name):
@@ -331,9 +336,9 @@ def extra_lines(armature):
         line = [first]
         while after(line[-1]) is not None:
             line.append(after(line[-1]))
-        if len(line) < 2:
-            continue
         side, word, plain = make(rx.match(first.name.lower()), first.name)
+        if len(line) < (1 if word == "Jaw" else 2):
+            continue
         out.append((len(first.parent_recursive), side, word, plain.format(_LR.get(side, "")), [b.name for b in line]))
     out.sort(key=lambda x: (x[0], x[2], x[1]))
     named, seen = [], {}

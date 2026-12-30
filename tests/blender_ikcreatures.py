@@ -266,8 +266,8 @@ def main():
         handles = ik.handle_names(rig)
         check(f"{label}: Add IK Legs and Arms runs, a foot and a knee handle per leg",
               r == {'FINISHED'} and ik.BODY in handles
-              and len([h for h in handles if h not in (ik.BODY, ik.FINGERS)]) == 2 * len(legs) - sum(ik.is_face(l) for l in legs)
-              and all(ik.target_name(l) in handles and (ik.is_face(l) or ik.pole_name(l) in handles) for l in legs), sorted(handles))
+              and len([h for h in handles if h not in (ik.BODY, ik.FINGERS)]) == 2 * len(legs) - sum(ik.is_face(l) or ik.one_bone(l) for l in legs)
+              and all(ik.target_name(l) in handles and (ik.is_face(l) or ik.one_bone(l) or ik.pole_name(l) in handles) for l in legs), sorted(handles))
         worst = (0.0, 0.0)
         for f in (1, 20):
             scene.frame_set(f)

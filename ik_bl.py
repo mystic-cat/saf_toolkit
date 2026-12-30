@@ -91,7 +91,7 @@ FINGER_NOTE = ("orange handles on the tips of the face fingers and one Face Fing
 def _extra_words(limbs):
     """'Tail', 'Wing', ... of the given limbs, for a button or a help line."""
     kinds = (("Tail", "Tail"), ("Wing", "Wing"), ("Fin", "Fin"), ("Antenna", "Antenna"), ("ChinTentacle", "Tentacle"),
-             ("Ear", "Ear"), ("Strand", "Strand"))
+             ("Ear", "Ear"), ("Jaw", "Jaw"), ("Tongue", "Tongue"), ("Strand", "Strand"))
     seen = []
     for l in limbs:
         word = next((w for k, w in kinds if ikrig.is_extra(l) and l[5].startswith(k)), None) or (
@@ -540,15 +540,18 @@ def draw_ik(layout, context):
                 look.note(layout, context, "The Head handle turns only the jaw (made before 2.5.66). Click "
                           "Remove, then Add: the poses stay and Head turns the whole head.", 'ERROR')
             if bodyrig.missing(armature):
-                look.note(layout, context, "This creature has more fins or strands than it has handles (made before "
-                          "2.5.79). For the rest, click Remove, then Add: the poses stay.")
+                look.note(layout, context, "This creature has more parts (fins, strands, a jaw) than it has handles (made before "
+                          "2.5.79, a jaw before 2.5.120). For the rest, click Remove, then Add: the poses stay.")
             draw_shrink(layout, context, armature)
             jaw = bodyrig.jaw_of(armature)
-            fins = any(s["anchor"] and not s["key"].endswith("_Tip") for s in bodyrig.find(armature))
+            segs = bodyrig.find(armature)
+            fins = any(s["anchor"] and not s["key"].endswith("_Tip") and not bodyrig.is_stiff(s) for s in segs)
+            aimed = any(bodyrig.is_aimed(s) for s in segs)
             draw_help(layout, context, [
                 "Orange handles: Body moves it all; Head and Tail bend the body.",
                 "Mid handles shape the curve. R on Head or Tail turns only that end."]
                 + (["Each wing, fin or strand has its own handle at its tip, and a Mid handle."] if fins else [])
+                + (["Jaw: G on the handle at its tip opens the mouth."] if aimed else [])
                 + ([f"To open the mouth, turn the bone {jaw}."] if jaw else []))
         else:
             look.button(layout, "scene_forge.ik_add", "Add IK Body Curve", 'CON_SPLINEIK')
