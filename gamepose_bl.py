@@ -654,15 +654,15 @@ def other_actor_name(name, actor, vco):
     return f"{name}_{actor}" + ("_vco" if vco else "")
 
 
-def _held_pose(armature):
+def _held_pose(armature, action=None):
     """Everything New Animation keys on a rig, as it shows now: each pose bone's own values,
-    and the rig object's channels its animation keys (a creature's rig keyed at a scale)."""
+    and the rig object's channels its animation (or `action`) keys (a creature's rig keyed at a scale)."""
     bones = {}
     for pb in armature.pose.bones:
         path, _n = _rotation_path(pb)
         bones[pb.name] = (pb.location.copy(), path, tuple(getattr(pb, path)), pb.scale.copy())
     obj = {}
-    act = armature.animation_data.action if armature.animation_data else None
+    act = action or (armature.animation_data.action if armature.animation_data else None)
     for fc in (act.fcurves if act else []):
         path = fc.data_path
         if path.startswith("pose.") or "[" in path:
@@ -695,6 +695,8 @@ STUB_KEY = "ssf_first_pose"     # on a part made but not animated yet: JSON {fra
 STAGES_KEY = "ssf_stages"       # on a stage's action: [first number, last number]
 
 KINDS = (
+    ('TREE', "Interaction", "An idle that waits for the player. You add the choices after: each plays a move and comes "
+                            "back, or leads to another idle"),
     ('SET', "Start, Loop, End", "Three parts for every actor: get into it, a loop that repeats until the mod ends it, "
                                 "get out of it"),
     ('STAGES', "Stages", "Clips played one after another, numbered in order (undress_1, undress_2, ...)"),
@@ -783,6 +785,8 @@ def _refill(self, context):
             untouched(x[2]) for x in sets_bl.set_actions(context.scene, key, context.scene.ssf_set_number)[0]):
         self.number = context.scene.ssf_set_number     # the set he is on still has empty parts to fill
         return
+    if self.kind == 'TREE':
+        return
     if self.kind != 'PART':
         self.number = free_number(context.scene, key)
         return
@@ -818,6 +822,10 @@ class SSF_OT_NewAnimation(bpy.types.Operator):
     use_end: bpy.props.BoolProperty(name="End", default=True)
     with_cues: bpy.props.BoolProperty(name="With its cues", default=True,
                                       description="Bring the cue markers saved with it (you can move or delete them after)")
+    idle_name: bpy.props.StringProperty(name="First Idle", default="stand",
+                                        description="What they do while they wait: stand, sit, lie")
+    arrive: bpy.props.BoolProperty(name="Arrive with a move", default=False,
+                                   description="A move that plays once before the first idle")
     stages: bpy.props.IntProperty(name="How many stages", default=3, min=2, max=20)
     start_frames: bpy.props.IntProperty(name="Start length", default=60, min=2, max=100000)
     loop_frames: bpy.props.IntProperty(name="Loop length", default=60, min=2, max=100000)
@@ -884,6 +892,10 @@ class SSF_OT_NewAnimation(bpy.types.Operator):
         grid.prop(self, "kind", expand=True)
         layout.label(text=next(k[2] for k in KINDS if k[0] == self.kind).split(":")[0].split(". ")[0], icon='INFO')
         col = look.fields(layout)
+        if self.kind == 'TREE':
+            from . import interact_bl
+            interact_bl.draw_new(self, context, layout, col)
+            return
         if self.kind == 'OWN':
             col.prop(self, "name")
         else:
@@ -1013,6 +1025,9 @@ class SSF_OT_NewAnimation(bpy.types.Operator):
             return {'CANCELLED'}
         if self.kind == 'SAVED':
             return self._use_saved(context)
+        if self.kind == 'TREE':
+            from . import interact_bl
+            return interact_bl.run_new(self, context)
         made, problem = self.plan(scene)
         if problem:
             self.report({'WARNING'}, problem)

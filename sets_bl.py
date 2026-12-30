@@ -641,6 +641,49 @@ def draw_parts(layout, context):
         op.part = part
 
 
+def write_plan(context, export_dir, key, number, plan, part_cues, held_by_top, by_actor, label=""):
+    """Write a set's animations as clips: (paths written, notes, failures, the size's note). Each clip is
+    added to by_actor {top name: [(part, path)]}; held_by_top: physics bones every clip keeps (same_joints).
+    label: what an interaction calls the piece, for the joint warning."""
+    from . import operators, props_bl, sizesets_bl
+    scene = context.scene
+    written, notes, failed = [], [], []
+    operators.SET_HELD.clear()
+    operators.SET_HELD.update(held_by_top)
+    # 2.5.53: props keep the part he sees while every part is written; 2.5.61: a size set at its own size
+    with props_bl.parts_held(), sizesets_bl.held_size(context, key) as held_size:
+        try:
+            for (top, rig, action, part, actor, vco), own_cues in zip(plan, part_cues):
+                current = _action(rig)
+                made = rig.animation_data is None   # an actor with no animation yet
+                stem = clipsets.compose(key, number, part, actor, vco)
+                # 2.5.42: every other actor shows its own animation of the same part while this clip is
+                # written, so the role offset is measured on her Loop for the grub's Loop, not on
+                # whatever animation her rig had on.
+                swapped = same_part_on(plan, top, part)
+                try:
+                    if made:
+                        rig.animation_data_create()
+                    rig.animation_data.action = action
+                    with cue_markers_of(scene, own_cues):
+                        path, note = operators.write_clip(context, top, export_dir, stem)
+                    written.append(path)
+                    by_actor.setdefault(top.name, []).append((label or part, path))
+                    if note.strip():
+                        notes.append(f"{stem}:{note}")
+                except operators.ClipNotReady as err:
+                    failed.append(str(err))
+                finally:
+                    if made:
+                        rig.animation_data_clear()
+                    else:
+                        rig.animation_data.action = current
+                    put_back(swapped)
+        finally:
+            operators.SET_HELD.clear()
+    return written, notes, failed, held_size.note
+
+
 class SSF_OT_SaveExportSet(utils.OverwriteAsk, bpy.types.Operator):
     """Write every animation of the set in this file, for every actor (Start, Loop and End, named by the set rule), then save this file as the set's source (or, with 'Save a copy', a copy in the source folder)"""
     bl_idname = "scene_forge.save_export_set"
@@ -657,7 +700,6 @@ class SSF_OT_SaveExportSet(utils.OverwriteAsk, bpy.types.Operator):
                 for _top, _rig, _action, part, actor, vco in set_actions(scene, key, number)[0]]
 
     def execute(self, context):
-        from . import operators
         from . import playset
         playset.stop(context)  # write the set as it was before Play Set
         scene = context.scene
@@ -710,51 +752,17 @@ class SSF_OT_SaveExportSet(utils.OverwriteAsk, bpy.types.Operator):
         from . import cues_bl
         cues_bl.sync_markers(scene)   # the timeline belongs to the Target's animation from here on
         part_cues = [cues_of_part(scene, plan, p[2], p[3]) for p in plan]
-        written, notes, failed = [], [], []
-        from . import props_bl
-        # 2.5.53: props keep the part he sees while every part is written
         held_by_top = same_joints(scene, plan)
-        operators.SET_HELD.clear()
-        operators.SET_HELD.update(held_by_top)
         by_actor = {}
-        from . import sizesets_bl   # 2.5.61: a size set is written at its own size
-        with props_bl.parts_held(), sizesets_bl.held_size(context, key) as held_size:
-          try:
-            for (top, rig, action, part, actor, vco), own_cues in zip(plan, part_cues):
-                current = _action(rig)
-                made = rig.animation_data is None   # an actor with no animation yet
-                stem = clipsets.compose(key, number, part, actor, vco)
-                # 2.5.42: every other actor shows its own animation of the same part while this clip is
-                # written, so the role offset is measured on her Loop for the grub's Loop, not on
-                # whatever animation her rig had on.
-                swapped = same_part_on(plan, top, part)
-                try:
-                    if made:
-                        rig.animation_data_create()
-                    rig.animation_data.action = action
-                    with cue_markers_of(scene, own_cues):
-                        path, note = operators.write_clip(context, top, export_dir, stem)
-                    written.append(path)
-                    by_actor.setdefault(top.name, []).append((part, path))
-                    if note.strip():
-                        notes.append(f"{stem}:{note}")
-                except operators.ClipNotReady as err:
-                    failed.append(str(err))
-                finally:
-                    if made:
-                        rig.animation_data_clear()
-                    else:
-                        rig.animation_data.action = current
-                    put_back(swapped)
-          finally:
-            operators.SET_HELD.clear()
+        written, notes, failed, held_size = write_plan(context, export_dir, key, number, plan, part_cues,
+                                                       held_by_top, by_actor)
         scene.frame_set(keep_frame)
         layout_warnings = joint_layout_warnings(by_actor)
         for top_name, bones in sorted(held_by_top.items()):
             notes.append(f"{top_name}: every part keeps {', '.join(sorted(bones))} (a Bone Track link moves "
                          "it in one part), so the parts blend into each other in game")
-        if held_size.note:
-            notes.append(held_size.note)
+        if held_size:
+            notes.append(held_size)
         folders.remember("clips", export_dir)
         pack = pack_of(scene)
         refs = [scenepack.clip_ref(pack, p) for p in written] if pack else []
@@ -886,6 +894,8 @@ def draw_buttons(layout, _context):
         row.operator("scene_forge.save_export_set", icon='FILE_TICK')
         if shown_stages(_context.scene):
             row.operator("scene_forge.export_stages", icon='FILE_TICK')
+    if _context.scene.ssf_scene.shape == 'TREE':
+        look.button(layout, "scene_forge.export_interaction", icon='FILE_TICK', main=True)
 
 
 # --------------------------------------------------------------------------------------------

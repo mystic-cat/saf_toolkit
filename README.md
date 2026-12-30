@@ -379,6 +379,39 @@ Other points:
 - A part the file has no animation for is skipped, with a line saying so. An actor without one part shows its own animation then, or holds still.
 - It works with IK on or off: with IK on, each part looks as it does when that animation is on the rig.
 - Saving, Save/Export Set and Export OSF Clip stop it first, so they save and write what was there before you pressed Play.
+### Interactions: idles, choices and moves (2.5.122)
+
+One scene the player steers: the actors wait in an idle, a choice (Pet) moves them into another idle, and that idle has its own choices (Stop, Give Treat, Pet Harder). It is one OSF scene in the pack, not a row of loose clips.
+
+- **Idle:** loops and waits. The player's choices appear here.
+- **Move:** plays once, from one idle to another or back to the same one. No choices while it plays.
+
+**Making one**
+
+1. Bring in every actor and pose them. SF Model > Animation > **New...** > **Interaction**: a name (siren) and the first idle (stand). Tick **Arrive with a move** for one that plays before it. Every actor gets the animations.
+2. In the **Interaction** box, **+** on an idle adds a choice. It will:
+   - **Play once, come back:** one move, like giving a treat.
+   - **Start, Loop, End:** a move into a new idle, and a choice there that leads back out.
+   - **Go to another idle:** one the interaction has already, with or without a move. This is how branches join up.
+   - **End the scene.**
+3. Click a piece to work on it: every actor goes on its animation, the timeline on its frames. IK, cues and the rest work as on any animation.
+
+An animation set already in the file is used as it is: type its name in **Set** (a set named like the choice, such as `pet_1`, is offered by itself).
+
+**Poses that meet.** A move begins on the first frame of the idle it leaves and ends on the first frame of the idle it reaches, for every actor. A piece you have not animated (key mark) follows by itself. One you have animated is never changed: if an idle moves away from it, it gets a red button and a line saying which bone is off and by how much. The red button keys its ends to meet; the keys between stay. **Check Poses** looks at all of them.
+
+**A choice's settings** (click it): its words, **On Space** (the Advance key takes it; one per idle), **Finish the loop first** (else it moves on at once), **Needs** (greyed until the mod says so, e.g. `treat` or `treats>=1`), and taking it out. Pieces only it led to leave the tree; their animations stay in the file.
+
+**Play Interaction** runs it in the viewport with the choices as buttons, blending over 0.4 seconds as OSF does. **From Here** starts at the piece you are on. Untick **Needs Met** to see the greyed choices. Stop Playing puts everything back.
+
+**Save/Export Interaction** (SF Export, or the Scene Builder) writes every piece for every actor, puts the clips in the scene, saves the .blend and writes the scene to the pack picked in the Scene Builder. Roles come from the actors; tags are set in the Scene Builder. It is not written while a move leads nowhere; it warns about a piece nothing leads to, an idle with no way out, and pieces that do not meet. Clips are written without Pivot at Contact Point, so the actors stay lined up from piece to piece. Props are not written into an interaction yet.
+
+**Load Scene** opens branching scenes made by hand too (FF's lay down) and writes them back unchanged if you change nothing.
+
+**In game:** the scene is a normal OSF scene and Space takes the On Space choice. On-screen keys for the others, greyed needs and Finish the loop first wait for SIF. They are kept in the pack as tags: `sif.choice.<piece>.<choice>.needs.<fact>` and `.finish_loop`.
+
+**Export speed.** Until 2.5.122 each clip also baked every other animation in the file, then dropped them. Now only its own is baked; the clips are the same and a file with many animations exports several times faster.
+
 ### The Target: which actor the tools work on
 
 New Animation, the IK, the pose tools, the cues and the export all work on one actor: the **Target**. The same Target field is on SF Model (Model to Work On), SF Cues, SF Export and in the Poses and Attach windows. Change it on any tab and every tab follows. Each actor is listed with what it is, e.g. "Root (Grub)", "Root.001 (Heatleech)", "VCOFemale (VCO Female 3.1.3)". The IK box names the actor it works on, e.g. "IK Body Curve: Root.001 (Heatleech)". Models imported before 2.5.29 show their race instead (LarvaA, ParasiteA).

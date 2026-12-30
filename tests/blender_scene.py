@@ -332,14 +332,29 @@ def run_three_part_tests(addon, scene, sd):
     out, _notes, problems = addon.scene_bl.gather(bpy.context)
     check("switched back: the mate scene as it was", out == addon.scenepack.get_scene(data, MATE) and not problems, problems)
 
-    # A graph scene of another shape is not loaded.
+    # A graph scene of another shape opens as an interaction (2.5.122); one that borrows clips is refused.
     _t, data = addon.scenepack.load_pack(PACK)
     other = json.loads(json.dumps(written))
     other["id"] = "ffa.other.graph"
     other["nodes"][1]["edges"][0]["id"] = "finish"
     addon.scenepack.write_scene(PACK, other)
+    borrows = json.loads(json.dumps(other))
+    borrows["id"] = "ffa.borrows.graph"
+    borrows["nodes"][2].pop("stages")
+    borrows["nodes"][2]["use"] = "in"
+    with open(PACK, encoding="utf-8") as fh:
+        raw = json.load(fh)
+    raw["scenes"].append(borrows)
+    with open(PACK, "w", encoding="utf-8") as fh:
+        json.dump(raw, fh, indent=2)
+    sd.scene_pick = "ffa.borrows.graph"
+    check("a graph that borrows clips is refused, panel untouched", refused(bpy.ops.scene_forge.scene_load) and sd.scene_id == MATE)
     sd.scene_pick = "ffa.other.graph"
-    check("other graph refused, panel untouched", refused(bpy.ops.scene_forge.scene_load) and sd.scene_id == MATE)
+    bpy.ops.scene_forge.scene_load()
+    out, _notes, problems = addon.scene_bl.gather(bpy.context)
+    check("another graph opens as an interaction, written back the same", sd.shape == 'TREE' and out == other and not problems, problems)
+    sd.scene_pick = MATE
+    bpy.ops.scene_forge.scene_load()
     run_picked_clips_tests(addon, scene, sd)
 
 

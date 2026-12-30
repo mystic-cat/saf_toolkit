@@ -305,6 +305,8 @@ def fix_gltf_file(path, keyed_names=None, prefer=None, drop_prefix=None, strip_s
         gltf = json.load(fh)
     dropped_nodes = drop_nodes(gltf, drop_node_prefixes, keep_nodes) if drop_node_prefixes else []
     report = fix_gltf_data(gltf, prefer=prefer, drop_prefix=drop_prefix, strip_scale=strip_scale)
+    if dropped_nodes and not (report["dropped_animations"] or report["static_root_channels_dropped"]):
+        _compact(gltf)      # 2.5.122: the removed bones' keys go too when nothing else was dropped
     report["dropped_nodes"] = dropped_nodes
     report["physics_channels_dropped"] = drop_unkeyed_physics(gltf, keyed_names) if keyed_names is not None else 0
     report["left_out_channels"] = drop_channels(gltf, leave_out)

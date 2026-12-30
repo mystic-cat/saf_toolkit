@@ -152,6 +152,8 @@ def now_text(st=None):
     st = st or _state
     if st is None:
         return ""
+    if "now" in st:            # an interaction (interact_bl) says its own
+        return st["now"](st)
     seg = st["segs"][st["seg"]]
     part = PART_NAMES[seg["part"]]
     passes = f" {seg['pass']} of {seg['of']}" if seg["of"] > 1 else ""
@@ -200,6 +202,8 @@ def _pose(st, index, frame):
                 setattr(owner, attr, type(getattr(owner, attr))(v))
             else:
                 getattr(owner, attr)[i] = v
+    if st.get("mix") is not None:      # an interaction: eased over from the pose shown before (OSF's blend)
+        st["mix"](st)
     bpy.context.view_layer.update()
 
 
@@ -228,7 +232,8 @@ def _tick():
     if st is None:
         return None
     try:
-        if not show(st, (time.perf_counter() - st["t0"]) * st["fps"]):
+        now = time.perf_counter() - st["t0"]
+        if not (st["step"](st, now) if "step" in st else show(st, now * st["fps"])):
             stop(bpy.context, finished=True)
             return None
     except ReferenceError:  # the file changed under it

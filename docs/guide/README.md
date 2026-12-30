@@ -70,7 +70,7 @@ Not written yet. File: `08-cues.md`
 What a cue is, adding, moving and repeating one, giving it a value, paired start and stop cues, and a table of the cues SIF knows.
 - [IMAGE: SF Cues with two cues in the list]
 
-## 9. Scene Builder
+## 9. Scene Builder and interactions
 Not written yet. File: `09-scene-builder.md`
 
 Loading and writing scenes, roles, tags, stages, and Start, Loop, End scenes. What the tool backs up and what it refuses to write.

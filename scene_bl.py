@@ -99,6 +99,7 @@ class SSF_RoleItem(bpy.types.PropertyGroup):
                ('MALE', "Male", "Clips named _m"),
                ('VCO', "VCO", "Clips named _vco")],
         default='ANY')
+    actor: bpy.props.StringProperty(default="")   # which actor of the file plays it, by its name token (interactions)
     raw: bpy.props.StringProperty(default="")
 
 
@@ -133,7 +134,27 @@ class SSF_ClipItem(bpy.types.PropertyGroup):
                                    default="")
 
 
+class SSF_EdgeItem(bpy.types.PropertyGroup):
+    """A link of an interaction's piece: a choice of an idle, or where a move goes on (interact.py)."""
+    edge_id: bpy.props.StringProperty()
+    label: bpy.props.StringProperty(name="Label", description="What the player reads, e.g. Pet")
+    to: bpy.props.StringProperty()
+    when: bpy.props.StringProperty(default="advance")
+    default: bpy.props.BoolProperty(name="On Space")
+    finish: bpy.props.BoolProperty(name="Finish the loop first")
+    needs: bpy.props.StringProperty(name="Needs")
+    raw: bpy.props.StringProperty(default="")
+
+
 class SSF_StageItem(bpy.types.PropertyGroup):
+    # An interaction's piece (2.5.122): its node id, IDLE or MOVE, its links, and the set its animations are in
+    node_id: bpy.props.StringProperty(default="")
+    piece_kind: bpy.props.StringProperty(default="")
+    edges: bpy.props.CollectionProperty(type=SSF_EdgeItem)
+    set_name: bpy.props.StringProperty(default="")
+    set_number: bpy.props.IntProperty(default=1)
+    set_part: bpy.props.StringProperty(default="")
+    status: bpy.props.StringProperty(default="")      # what the last check said (interact_bl), "" = fine
     clips: bpy.props.CollectionProperty(type=SSF_ClipItem)
     cue_source: bpy.props.EnumProperty(
         name="Cues",
@@ -183,6 +204,8 @@ SHAPE_ITEMS = [
     ('STAGES', "Stage list", "Stages play one after another and the last one ends the scene"),
     ('THREE', "Start, Loop, End", "Three parts: Start plays once, Loop holds until a mod ends it "
               "(SIF.Step \"out\") or the player advances, End plays once and ends the scene"),
+    ('TREE', "Interaction", "Idles that wait for the player, with choices that lead through moves to other idles. "
+             "Make one with New Animation > Interaction"),
 ]
 PART_LABELS = ("1. Start: plays once, then Loop starts", "2. Loop: repeats until a mod sends \"out\"",
                "3. End: plays once, then the scene ends")
@@ -200,6 +223,9 @@ PART_ICONS = ('PLAY', 'FILE_REFRESH', 'FORWARD')
 
 
 def on_shape(self, _context):
+    if self.shape == 'TREE':
+        from . import interact_bl
+        interact_bl.adopt(self)
     if self.shape == 'THREE':
         while len(self.stages) < 3:
             st = self.stages.add()
@@ -314,6 +340,8 @@ class SSF_SceneData(bpy.types.PropertyGroup):
     extra_tag: bpy.props.StringProperty(name="More Tags", description="Tags to add, separated by commas", default="")
     roles: bpy.props.CollectionProperty(type=SSF_RoleItem)
     stages: bpy.props.CollectionProperty(type=SSF_StageItem)
+    entry: bpy.props.StringProperty(default="")       # an interaction's first piece
+    tree_name: bpy.props.StringProperty(default="")   # the word its sets begin with (siren)
     shape: bpy.props.EnumProperty(name="Shape", items=SHAPE_ITEMS, default='STAGES', update=on_shape)
     show_all_clips: bpy.props.BoolProperty(
         name="Show All Clips", default=False,
@@ -399,11 +427,13 @@ def fill_scene(sd, scene, source=""):
     for role in scene.get("roles") or []:
         fill_role(sd.roles.add(), role if isinstance(role, dict) else {"name": str(role)})
     sd.stages.clear()
+    sd.entry, sd.tree_name = "", ""
     if "nodes" in scene:
         parts = scenepack.three_part_nodes(scene)
         if parts is None:
-            raise scenepack.PackError(f"{scene.get('id')} uses parts (nodes) in a way this panel does not edit; "
-                                      "it edits stage lists and Start, Loop, End scenes")
+            from . import interact_bl
+            interact_bl.fill(sd, scene)
+            return
         for node in parts:
             item = sd.stages.add()
             fill_stage(item, {"clips": scenepack.part_clips(node), "cue": node.get("cue") or []}, len(sd.roles))
@@ -427,20 +457,27 @@ def new_scene(sd):
 
 
 # What the panel holds that is not the scene itself: pickers, the pack, New Pack's fields.
-SIG_SKIP = {"rna_type", "name", "pack_path", "scene_pick", "extra_tag", "show_all_clips", "loaded_from", "clean_sig",
+SIG_SKIP = {"rna_type", "status", "name", "pack_path", "scene_pick", "extra_tag", "show_all_clips", "loaded_from", "clean_sig",
             "clip_body"}
+
+
+TREE_KEYS = {"node_id", "piece_kind", "edges", "set_name", "set_number", "set_part", "actor", "entry", "tree_name"}
 
 
 def _sig_of(group, top=False):
     out = {}
     for p in group.bl_rna.properties:
         k = p.identifier
+        if k in TREE_KEYS and p.type != 'COLLECTION' and getattr(group, k) == p.default:
+            continue      # 2.5.122: fields only an interaction fills; a file from before has the same fingerprint
         if (k in SIG_SKIP and not (k == "name" and not top)) or (top and k.startswith(("tag_", "new_pack"))):
             continue
         if p.type == 'POINTER':
             continue
         v = getattr(group, k)
         if p.type == 'COLLECTION':
+            if k in TREE_KEYS and not len(v):
+                continue
             out[k] = [_sig_of(i) for i in v]
         elif isinstance(v, float):
             out[k] = round(v, 5)
@@ -552,10 +589,11 @@ def gather(context):
                                           # a role loaded before 2.5.78 has no Sex yet: keep what the pack says
                                           item.sex if item.is_property_set("sex") else None))
     three = sd.shape == 'THREE'
+    tree = sd.shape == 'TREE'
     if three and len(sd.stages) != 3:
         problems.append(f"a Start, Loop, End scene has exactly three parts; this one has {len(sd.stages)}")
     stages, parts = [], []
-    for i, st in enumerate(sd.stages):
+    for i, st in enumerate([] if tree else sd.stages):
         try:
             sraw = json.loads(st.raw) if st.raw else {}
         except ValueError:
@@ -582,13 +620,20 @@ def gather(context):
     tags = [t.name for t in sd.tags if t.on]
     if sd.scene_id.strip().endswith("."):    # 2.5.82 (review): New Pack starts the Id as "<pack>."
         problems.append(f"the Id ends in a dot: finish it after the dot (for example {sd.scene_id.strip()}hug)")
-    if three:
+    if tree:
+        from . import interact_bl
+        out = interact_bl.build(scene, raw, tags, roles, notes, problems)
+    elif three:
         if len(parts) != 3:
             return {"id": sd.scene_id.strip(), "nodes": []}, notes, problems
         out = scenepack.build_three_part(raw, sd.scene_id.strip(), sd.scene_name.strip(), tags, roles, parts)
     else:
         out = scenepack.build_scene(raw, sd.scene_id.strip(), sd.scene_name.strip(), tags, roles, stages)
-    if scene.ssf_scene_write_props:
+    if scene.ssf_scene_write_props and tree:
+        from . import props_bl
+        if any(props_bl.carrier(p)[0] is not None for p in props_bl.props_in(scene)):
+            notes.append("props are not written into an interaction yet; what the pack already has stays")
+    elif scene.ssf_scene_write_props:
         from . import props_bl
         role_races = [(item.name.strip(), race_name(item)) for item in sd.roles]
         props, prop_notes, prop_problems = props_bl.scene_props(scene, role_races)
@@ -614,6 +659,8 @@ def scene_clip_lists(out):
 
 
 def scene_warnings(out):
+    if "nodes" in out and scenepack.three_part_nodes(out) is None:
+        return scenepack.graph_warnings(out)      # an interaction: its part ids are his own names
     return [part_words(w) for w in scenepack.graph_warnings(out)] if "nodes" in out else scenepack.timing_warnings(out)
 
 
@@ -624,7 +671,12 @@ def sif_warnings(sd, out):
     parts = out.get("nodes") or out.get("stages") or []
     cids = [str(c.get("id", "")) for p in parts if isinstance(p, dict) for c in p.get("cue") or [] if isinstance(c, dict)]
     roles = [(r.name.strip(), race_name(r)) for r in sd.roles]
-    return (vocab.check_id(sd.scene_id, sd.scene_name, scene_clip_lists(out))
+    more = []
+    if sd.shape == 'TREE':
+        from . import interact, interact_bl
+        tags = [t for t in tags if not str(t).lower().startswith(interact.TAG)]
+        more = interact.warnings(interact_bl.pieces(sd), sd.entry) + interact_bl.status_lines(sd)
+    return (more + vocab.check_id(sd.scene_id, sd.scene_name, scene_clip_lists(out))
             + vocab.check_tags(v, tags, [n for n, _race in roles])
             + vocab.check_sizes(tags, roles, scene_clip_lists(out)) + vocab.check_cues(v, cids))
 
@@ -753,9 +805,11 @@ class SSF_OT_SceneLoad(UnwrittenAsk, bpy.types.Operator):
             self.report({'WARNING'}, "Pick a scene from the pack")
             return {'CANCELLED'}
         if "nodes" in found and scenepack.three_part_nodes(found) is None:
-            self.report({'ERROR'}, f"{found['id']} uses parts (nodes) in a way this panel does not edit; "
-                                   "it edits stage lists and Start, Loop, End scenes. Nothing loaded")
-            return {'CANCELLED'}
+            from . import interact
+            why = interact.refusal(found)
+            if why:
+                self.report({'ERROR'}, f"{found['id']} cannot be opened as an interaction: {why}. Nothing loaded")
+                return {'CANCELLED'}
         if not editable(found):
             self.report({'ERROR'}, f"{found['id']} uses role templates or clip settings this panel would lose; "
                                    "open it in the Pack Browser instead. Nothing loaded")
@@ -1499,6 +1553,9 @@ class SSF_PT_SceneSummary(bpy.types.Panel):
         for s, st in enumerate(sd.stages):
             filled = sum(1 for n, c in enumerate(st.clips) if n < len(sd.roles) and c.path.strip())
             name = PART_NAMES[s] if three and s < 3 else f"Stage {s + 1}"
+            if sd.shape == 'TREE':
+                from . import interact
+                name = interact.title(st.node_id)
             box.label(text=f"{name}: {filled} of {len(sd.roles)} clip(s)",
                       icon='CHECKMARK' if sd.roles and filled == len(sd.roles) else 'DOT')
         from . import props_bl
@@ -1506,8 +1563,11 @@ class SSF_PT_SceneSummary(bpy.types.Panel):
         if n_props:
             box.prop(context.scene, "ssf_scene_write_props", text=f"Write props ({n_props} on bones)")
         draw_write(layout, context, sd, full=False)
-        from . import playset
-        playset.draw_play(layout, context)
+        from . import interact_bl, playset
+        if sd.shape == 'TREE':
+            interact_bl.draw_play(layout, context)
+        else:
+            playset.draw_play(layout, context)
 
 
 def draw_write(layout, context, sd, full=True):
@@ -1587,6 +1647,10 @@ class SSF_PT_SceneData(bpy.types.Panel):
 def draw_stages(layout, context, wide):
     scene = context.scene
     sd = scene.ssf_scene
+    if sd.shape == 'TREE':
+        from . import interact_bl
+        interact_bl.draw_builder(layout, context)
+        return
     three = sd.shape == 'THREE'
     box = look.section(layout, "Parts, Played in Order: Start, Loop, End" if three
                        else f"Stages ({len(sd.stages)}), Played in Order", 'SEQUENCE')
@@ -1662,7 +1726,7 @@ def draw_role(box, i, r):
     rb.separator(factor=0.5)
 
 
-classes = (SSF_TagItem, SSF_RoleItem, SSF_ClipItem, SSF_StageItem, SSF_SceneData,
+classes = (SSF_TagItem, SSF_RoleItem, SSF_ClipItem, SSF_EdgeItem, SSF_StageItem, SSF_SceneData,
            SSF_OT_SceneLoad, SSF_OT_SceneNew, SSF_OT_TagAdd, SSF_OT_TagPick, SSF_OT_TagToggle,
            SSF_OT_SizeTags, SSF_OT_RoleAdd, SSF_OT_RoleRemove,
            SSF_OT_StageAdd, SSF_OT_StageRemove, SSF_OT_ClipFromExport, SSF_OT_ClipPick, SSF_OT_ClipBrowse,

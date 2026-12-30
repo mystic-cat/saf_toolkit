@@ -147,7 +147,7 @@ def note(layout, context, text, icon='NONE', inset=70, grey=None):
     w = width(context) or 420
     if w >= TWO_COLUMNS:
         w = MAX_WIDTH
-    lines = textwrap.wrap(text, max(24, int((min(w, MAX_WIDTH) - inset) / 6.6))) or [""]
+    lines = textwrap.wrap(text, max(18, int((min(w, MAX_WIDTH) - inset) / 6.6))) or [""]
     col = layout.column(align=True)
     if grey if grey is not None else icon in ('NONE', 'INFO'):
         col.active = False

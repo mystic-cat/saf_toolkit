@@ -1121,6 +1121,7 @@ def export_actor_gltf(context, top_root, export_path):
             export_skins=False,
             export_animations=True,
             export_animation_mode='ACTIONS',
+            export_anim_single_armature=False,   # 2.5.122: only the animation on the rig is baked, not every one in the file
             export_force_sampling=True,
             export_reset_pose_bones=True,
             export_optimize_animation_size=False,

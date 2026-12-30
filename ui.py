@@ -2,6 +2,7 @@ import bpy
 
 from . import gamepose_bl
 from . import ik_bl
+from . import interact_bl
 from . import look
 from . import poselib_bl
 from . import playset
@@ -57,6 +58,8 @@ class SSF_PT_Panel(bpy.types.Panel):
         row.operator("scene_forge.new_animation", text="New...", icon='ADD')
         row.operator("scene_forge.copy_animation_from_file", text="Copy From File...", icon='APPEND_BLEND')
         look.button(body, "scene_forge.sequence_save", "Save Sequence...", 'ASSET_MANAGER')
+
+        interact_bl.draw_model(layout, context)
 
         body = look.section(layout, "Pose with Handles (IK)", 'CON_KINEMATIC')
         ik_bl.draw_ik(body, context)
@@ -193,6 +196,8 @@ class SSF_PT_Export(bpy.types.Panel):
                                      "It is not exported again: the Scene Builder lists the original.", 'INFO')
             look.button(body, "scene_forge.pack_clip_release", icon='UNLINKED')
         sets_bl.draw_buttons(body, context)
+        if scene.ssf_scene.shape == 'TREE':
+            interact_bl.draw_play(layout, context)
         playset.draw_play(layout, context)
 
 
