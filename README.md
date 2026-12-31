@@ -396,6 +396,8 @@ One scene the player steers: the actors wait in an idle, a choice (Pet) moves th
    - **End the scene.**
 3. **Animate** on a box puts you to work on it: every actor goes on its animation, the timeline on its frames. IK, cues and the rest work as on any animation.
 
+**Using an animation a pack has (2.5.124).** On a box that is not animated yet, click **From a Pack...**. Every actor goes to that piece and the Pack Browser opens. Pick a scene, click **Bring into Blender** on the stage you want, and press OK: the box is already set to put it on that piece. For a piece you have animated, open the Pack Browser yourself and pick the piece in **Put It On**.
+
 An animation set already in the file is used as it is: type its name in **Set** (a set named like the choice, such as `pet_1`, is offered by itself).
 
 **The graph** (2.5.123; **Open Graph** in SF Model or the Scene Builder) is its own window. Blue boxes are idles, grey ones moves, green ones where the scene begins and ends. Each choice is a row on its idle, with an arrow to what it plays. A way back to an earlier box runs under the others in light blue.
@@ -776,6 +778,16 @@ Every stage in the Pack Browser has **Bring into Blender**. It puts a body with 
 3. Bring in another stage of the same scene and it goes onto the same actors, as one more animation each. A stage brought in twice makes nothing new.
 4. Import your own actor on SF Model, make its animation with **New Animation** and export it as usual.
 5. In the Scene Builder, the clip dropdown of a role lists the pack clips brought into this file, by the path the pack lists them. Your scene names the original file: nothing is copied, and the original pack must be installed for the scene to play.
+
+**Over an animation you have, on an actor you have (2.5.124).** An actor in the file that fits a role is now offered before a new body. Under it, pick **As a new animation** (the pack's own clip beside yours, as before) or **Over** one of that actor's animations. Over an animation:
+
+- Nothing is added to the file: no model, no mesh, no animation. The clip's keys replace the ones there. The animation keeps its name, its place in a set or interaction, and its cues. Ctrl+Z brings the old keys back.
+- It is your own animation, so it is exported under its own name, in your pack. Ask the author before you share a pack with another author's animation in it.
+- The first actor stays where you have it. The others line up with it as the pack has them, in the keys; no actor is moved.
+- In a file with an interaction, **Put It On** picks a piece for every role at once.
+- With IK on, the handles are keyed too.
+
+A creature clip that leaves the main body bone (COM) still now shows it at rest, also when you switch to it from a clip that moves it.
 
 **Export never writes a pack's own clip again.** SF Export says so when the Target carries one, and Save/Export Set reports it and writes the other actors. To change such an animation and export it under your own Set name, click **Make It My Own Animation** first.
 

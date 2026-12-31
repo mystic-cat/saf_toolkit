@@ -433,6 +433,7 @@ def show_part(context, part):
         act.use_fake_user = True
     from . import gamepose_bl
     from . import ikrig
+    from . import packimport_bl
     TRIMMED.clear()
     for _top, _rig, act, p, _actor, _vco in plan:
         if p == part:
@@ -448,6 +449,7 @@ def show_part(context, part):
         if rig.animation_data.action is not None and rig.animation_data.action != act:
             rig.animation_data.action.use_fake_user = True   # 2.5.82 (review): an animation outside the set too
         rig.animation_data.action = act
+        packimport_bl.go_home(rig, act)
         switched.append((top.name, act.name))
         a, b = int(round(act.frame_range[0])), int(round(act.frame_range[1]))
         b = max(b, gamepose_bl.stub_frames(act))   # made but not animated yet: the length asked for
@@ -645,7 +647,7 @@ def write_plan(context, export_dir, key, number, plan, part_cues, held_by_top, b
     """Write a set's animations as clips: (paths written, notes, failures, the size's note). Each clip is
     added to by_actor {top name: [(part, path)]}; held_by_top: physics bones every clip keeps (same_joints).
     label: what an interaction calls the piece, for the joint warning."""
-    from . import operators, props_bl, sizesets_bl
+    from . import operators, packimport_bl, props_bl, sizesets_bl
     scene = context.scene
     written, notes, failed = [], [], []
     operators.SET_HELD.clear()
@@ -655,6 +657,7 @@ def write_plan(context, export_dir, key, number, plan, part_cues, held_by_top, b
         try:
             for (top, rig, action, part, actor, vco), own_cues in zip(plan, part_cues):
                 current = _action(rig)
+                stood = rig.matrix_basis.copy()
                 made = rig.animation_data is None   # an actor with no animation yet
                 stem = clipsets.compose(key, number, part, actor, vco)
                 # 2.5.42: every other actor shows its own animation of the same part while this clip is
@@ -665,6 +668,7 @@ def write_plan(context, export_dir, key, number, plan, part_cues, held_by_top, b
                     if made:
                         rig.animation_data_create()
                     rig.animation_data.action = action
+                    packimport_bl.go_home(rig, action)
                     with cue_markers_of(scene, own_cues):
                         path, note = operators.write_clip(context, top, export_dir, stem)
                     written.append(path)
@@ -678,6 +682,7 @@ def write_plan(context, export_dir, key, number, plan, part_cues, held_by_top, b
                         rig.animation_data_clear()
                     else:
                         rig.animation_data.action = current
+                    rig.matrix_basis = stood
                     put_back(swapped)
         finally:
             operators.SET_HELD.clear()

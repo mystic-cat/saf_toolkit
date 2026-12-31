@@ -177,6 +177,17 @@ def _span(cast):
     return a, max(a, max(int(math.ceil(x[2].frame_range[1])) for x in cast))
 
 
+def _with_place(rig, held):
+    """A held pose with where the rig object stands, when it is a game bone itself (COM): pieces beside one
+    that moves it would else show it where that one left it (2.5.124)."""
+    from . import packimport_bl
+    if not packimport_bl.by_object(rig):
+        return held
+    path = {"QUATERNION": "rotation_quaternion", "AXIS_ANGLE": "rotation_axis_angle"}.get(rig.rotation_mode, "rotation_euler")
+    place = {(p, i): v for p in ("location", path) for i, v in enumerate(getattr(rig, p))}
+    return held[0], {**place, **held[1]}
+
+
 class Poser:
     """Look at pieces' poses without touching the file: every rig, animation, unkeyed pose edit and the
     timeline are back as they were on leaving (Play Set's own way)."""
@@ -201,7 +212,7 @@ class Poser:
     def held(self, cast, end=False):
         """{rig name: what New Animation keys} of a piece's first or last frame."""
         self.pose(cast, _span(cast)[1 if end else 0])
-        return {x[1].name: gamepose_bl._held_pose(x[1], x[2]) for x in cast}
+        return {x[1].name: _with_place(x[1], gamepose_bl._held_pose(x[1], x[2])) for x in cast}
 
     def seen(self, cast, end=False):
         """{rig name: {bone: world matrix}} as the clip would show it: no handles, no bones the game moves."""
@@ -504,7 +515,7 @@ def new_tree(context, name, idle, frames, arrive=0):
         raise Trouble(why)
     playset.stop(context)
     stem, idle_word = clipsets.clean_set(name), clipsets.clean_set(idle)
-    held = {rig.name: gamepose_bl._held_pose(rig) for _t, rig, _a, _v in sets_bl.scene_actors(scene)}
+    held = {rig.name: _with_place(rig, gamepose_bl._held_pose(rig)) for _t, rig, _a, _v in sets_bl.scene_actors(scene)}
     key = f"{stem}_{idle_word}"
     number = gamepose_bl.free_number(scene, key)
     arrive_key = f"{stem}_arrive"

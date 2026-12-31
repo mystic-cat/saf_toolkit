@@ -191,6 +191,12 @@ def _pose(st, index, frame):
         action = seg["cast"].get(rig, r["action"])
         if action is None:
             continue
+        home = st["cache"].get((rig.name, action.name, "home"), False)
+        if home is False:       # 2.5.124: a clip that does not move the rig's own bone, after one that does
+            from . import packimport_bl
+            home = st["cache"][(rig.name, action.name, "home")] = packimport_bl.home_basis(rig, action)
+        if home is not None:
+            rig.matrix_basis = home
         if r["mutes"]:
             # IK on: an animation without handle keys shows its own keys, not the handles
             # where another animation left them.

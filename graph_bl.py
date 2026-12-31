@@ -55,7 +55,7 @@ def _size(sd, found, k):
         return SMALL, 70
     st = sd.stages[k]
     rows = len(_outputs(found[k])) + 2 + (1 if found[k]["kind"] == interact.IDLE else 0)
-    rows += 1 if st.status == ib.FRESH else len(_wrap(st.status, found[k]["kind"])) + 1 if st.status else 0
+    rows += 2 if st.status == ib.FRESH else len(_wrap(st.status, found[k]["kind"])) + 1 if st.status else 0
     return WIDTH[found[k]["kind"]], 34 + rows * 24
 
 
@@ -340,6 +340,7 @@ class SSF_InteractionPiece(_Box, bpy.types.Node):
             row = col.row()
             row.active = False
             row.label(text="Not animated yet")
+            col.operator("scene_forge.piece_from_pack", icon='IMPORT').index = i
         elif st.status:
             lines = col.column(align=True)
             for n, line in enumerate(_wrap(st.status[0].upper() + st.status[1:], st.piece_kind)):
@@ -394,12 +395,24 @@ def _zoom(region):
     return max(0.01, (at(1000, 0, clip=False)[0] - at(0, 0, clip=False)[0]) / 1000)
 
 
+_sizes = {}        # box -> its size when the arrows were drawn
+
+
+def _draw_again():
+    redraw()
+    return None
+
+
 def _draw_titles():
     """Our own title on every box: Blender paints every add-on's boxes red, which looks like an error."""
     context = bpy.context
     tree = _is_ours(context)
     if tree is None:
         return
+    # The arrows and the frame are drawn before the boxes, so a box that has just grown (a warning in it)
+    # had them at its old size: once more, now that Blender has measured it (2.5.124).
+    if any(_sizes.get(n.name, d) != d for n, d in ((n, tuple(n.dimensions)) for n in tree.nodes)) and not bpy.app.timers.is_registered(_draw_again):
+        bpy.app.timers.register(_draw_again, first_interval=0.01)
     import blf
     import gpu
     from gpu_extras.batch import batch_for_shader
@@ -446,6 +459,8 @@ def _draw_arrows():
     if not in_step(scene):
         soon()
         return
+    _sizes.clear()
+    _sizes.update({n.name: tuple(n.dimensions) for n in tree.nodes})
     import gpu
     from gpu_extras.batch import batch_for_shader
     scale = look.ui_scale(context)
@@ -686,6 +701,8 @@ def register_props():
 
 
 def unregister_props():
+    if bpy.app.timers.is_registered(_draw_again):
+        bpy.app.timers.unregister(_draw_again)
     for km, item in _keys:
         km.keymap_items.remove(item)
     _keys.clear()
