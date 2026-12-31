@@ -1,4 +1,4 @@
-"""Interactions in Blender (2.5.122): idles that wait for the player, choices, and the moves between them.
+"""Interactions in Blender (2.5.122, its graph window graph_bl.py 2.5.123): idles that wait for the player, choices, and the moves between them.
 The tree's rules are in interact.py (pure). The tree lives in the Scene Builder's scene (shape TREE): each
 of its stages is a piece, so roles, tags, cues, Preview and Write Scene to Pack work as for any scene.
 
@@ -32,6 +32,11 @@ NAME_MAX = 63                     # Blender cuts a longer animation name
 FAR_M, FAR_DEG = 0.003, 1.5       # two poses further apart than this do not meet
 BLEND_S = 0.4                     # OSF's blend into a clip (osf-animation Scene.cpp)
 FRESH = "not animated yet"
+
+
+def _graph():
+    from . import graph_bl      # it is built on this module
+    return graph_bl
 
 
 class Trouble(Exception):
@@ -328,6 +333,7 @@ def check(scene, only=None):
             said[i] = "; ".join(lines)
     for i, text in said.items():
         sd.stages[i].status = text
+    _graph().refresh(scene)
 
 
 def match(scene, i):
@@ -689,6 +695,7 @@ def _enter(st, i, t):
     f0, f1 = _span(cast) if cast else (1, 1 + int(st["fps"]))
     st["segs"] = [{"cast": {x[1]: x[2] for x in cast}, "f0": f0, "f1": f1}]
     st["seg"], st["shown"] = 0, False
+    _graph().redraw()
 
 
 def _begin_blend(st, t):
@@ -738,7 +745,7 @@ def _step(st, t):
     if frame != st["frame"] or not st["shown"] or w["from"] is not None:
         st["frame"], st["shown"] = frame, True
         playset._pose(st, 0, frame)
-        playset._headers(_now(st) + "   (choices and Stop: SF Model, Interaction)")
+        playset._headers(_now(st) + "   (choices and Stop: the graph window, or SF Model)")
     return True
 
 
@@ -1065,6 +1072,7 @@ class SSF_OT_ChoiceEdit(bpy.types.Operator):
                 other.default = n == self.edge
         else:
             e.default = False
+        _graph().redraw()
         return {'FINISHED'}
 
 
@@ -1328,7 +1336,7 @@ def draw_new(op, context, layout, col):
         if op.arrive:
             box.label(text=clipsets.compose(stem + "_arrive", gamepose_bl.free_number(scene, stem + "_arrive"), "", actor, vco), icon='BLANK1')
         box.label(text=clipsets.compose(key, gamepose_bl.free_number(scene, key), "loop", actor, vco), icon='BLANK1')
-    look.note(box, context, "From the pose each actor shows now. Then add choices to the idle in the Interaction box.", 'INFO')
+    look.note(box, context, "From the pose each actor shows now. Then add choices to the idle in the graph window.", 'INFO')
 
 
 def run_new(op, context):
@@ -1337,73 +1345,13 @@ def run_new(op, context):
     except Trouble as err:
         op.report({'WARNING'}, str(err))
         return {'CANCELLED'}
-    op.report({'INFO'}, f"Interaction {context.scene.ssf_scene.scene_name} made: {', '.join(made)}. Add choices to its idle next")
+    op.report({'INFO'}, f"Interaction {context.scene.ssf_scene.scene_name} made: {', '.join(made)}")
+    if not bpy.app.background:
+        bpy.ops.scene_forge.graph_open()
     return {'FINISHED'}
 
 
 ICONS = {interact.IDLE: 'FILE_REFRESH', interact.MOVE: 'FORWARD'}
-
-
-def short_name(st, label=""):
-    """A piece's name on its button: the choice above it says the rest."""
-    if st.set_part in ("start", "end") and st.node_id.endswith("_" + st.set_part):
-        return st.set_part.capitalize()
-    if st.piece_kind == interact.MOVE and label and interact.slug(label) == st.node_id:
-        return "Plays Once"
-    return interact.title(st.node_id)
-
-
-def draw_tree(layout, context):
-    """The outline: idles and moves as buttons, each idle's choices under it."""
-    scene = context.scene
-    sd = scene.ssf_scene
-    found = pieces(sd)
-    now = shown(scene)
-    col = layout.column(align=True)
-    under = {}       # piece -> the words of the choice that leads to it, for a short name on its button
-    for p in found:
-        for e in p["edges"]:
-            k = interact.index_of(found, e["to"]) if interact.is_choice(e) else None
-            if k is not None:
-                under.setdefault(k, e["label"])
-    for depth, i, n, then in interact.outline(found, sd.entry):
-        row = col.row(align=True)
-        for _ in range(depth):       # one wide separator would also be a tall one
-            row.separator(factor=1.0)
-        goes = "" if not then else (", ends" if then == interact.END else f", to {interact.title(then)}")
-        if n is None:
-            st = sd.stages[i]
-            name = short_name(st, under.get(i, ""))
-            if name == "Plays Once" and any(sd.stages[k].node_id == then for k in interact.into(found, i)):
-                goes = ""        # back to the idle it is drawn under
-            row.operator("scene_forge.piece_show", text=name + goes, depress=(i == now),
-                         icon=ICONS.get(st.piece_kind, 'DOT')).index = i
-            if st.status == FRESH:
-                row.label(text="", icon='KEYFRAME')
-            elif st.status:
-                sub = row.row(align=True)
-                sub.alert = True
-                sub.operator("scene_forge.piece_match", text="", icon='ERROR').index = i
-            if st.piece_kind == interact.IDLE:
-                row.operator("scene_forge.choice_add", text="", icon='ADD').index = i
-        else:
-            e = found[i]["edges"][n]
-            row.alignment = 'LEFT'
-            op = row.operator("scene_forge.choice_edit", text=f"{e['label'] or e['id']}{goes}", emboss=False,
-                              icon='EVENT_SPACEKEY' if e["default"] else 'DISCLOSURE_TRI_RIGHT')
-            op.index, op.edge = i, n
-            if e["needs"]:
-                row.label(text="", icon='LOCKED')
-            if e["finish"]:
-                row.label(text="", icon='SORTTIME')
-    bad = [st for st in sd.stages if st.status not in ("", FRESH)]
-    for st in bad[:4]:
-        look.note(layout, context, f"{interact.title(st.node_id)} {st.status}", 'ERROR', inset=95)
-    if bad:
-        look.note(layout, context, "The red button keys the ends to meet; the keys between stay", 'INFO', inset=95)
-    look.tip(layout, context, "A round arrow is an idle, a straight one a move. + adds a choice to an idle; click a choice "
-                              "to change it. Key mark: not animated yet, it follows the poses beside it. Lock: it needs "
-                              "something. Hourglass: the loop finishes first")
 
 
 def draw_play(layout, context):
@@ -1444,13 +1392,18 @@ def draw_model(layout, context):
     if sd.shape != 'TREE' or not len(sd.stages):
         return
     body = look.section(layout, f"Interaction: {sd.scene_name or sd.scene_id}", 'OUTLINER')
-    draw_tree(body, context)
-    look.button(body, "scene_forge.pieces_check", icon='CHECKMARK')
+    look.button(body, "scene_forge.graph_open", "Open Graph", icon='OUTLINER', main=True)
+    now = shown(scene)
+    if now is not None:
+        body.label(text="Working on " + interact.title(sd.stages[now].node_id), icon=ICONS.get(sd.stages[now].piece_kind, 'DOT'))
+    bad = [interact.title(st.node_id) for st in sd.stages if st.status not in ("", FRESH)]
+    if bad:
+        look.note(body, context, f"Ends do not meet: {', '.join(bad)}. The graph says where", 'ERROR', inset=95)
     draw_play(layout, context)
 
 
 def draw_builder(layout, context):
-    """The Scene Builder's half for an interaction: the outline, then each piece's clips and cues."""
+    """The Scene Builder's half for an interaction: its graph, then each piece's clips and cues."""
     from . import scene_bl
     scene = context.scene
     sd = scene.ssf_scene
@@ -1458,8 +1411,8 @@ def draw_builder(layout, context):
     if not len(sd.stages):
         look.note(box, context, "Make one with SF Model > Animation > New... > Interaction, or load a scene that has choices", 'INFO')
         return
-    draw_tree(box, context)
-    look.button(box, "scene_forge.export_interaction", icon='FILE_TICK', main=True)
+    look.button(box, "scene_forge.graph_open", "Open Graph", icon='OUTLINER', main=True)
+    look.button(box, "scene_forge.export_interaction", icon='FILE_TICK')
     box = look.section(layout, "Clips and Cues of Each Piece", 'SEQUENCE', fold="treeclips", closed=True)
     if box is None:
         return

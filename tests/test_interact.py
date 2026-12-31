@@ -89,18 +89,6 @@ class Build(unittest.TestCase):
 
 
 class Tree(unittest.TestCase):
-    def test_outline_draws_each_piece_once_and_says_where_it_goes_back(self):
-        ps = siren()
-        rows = interact.outline(ps, "arrive")
-        text = [(d, ps[i]["id"] if e is None else ps[i]["edges"][e]["label"], then) for d, i, e, then in rows]
-        self.assertEqual(text, [
-            (0, "arrive", ""), (0, "stand", ""),
-            (1, "Pet", ""), (2, "pet_start", ""), (2, "pet", ""),
-            (3, "Stop", ""), (4, "pet_end", "stand"),
-            (3, "Give Treat", ""), (4, "treat", "pet"),
-            (3, "Pet Harder", ""), (4, "harder", ""), (5, "Ease Off", "pet"),
-            (1, "Leave", "$end")])
-
     def test_checks(self):
         ps = siren()
         self.assertEqual([w for w in interact.warnings(ps, "arrive") if "SIF" not in w], [])

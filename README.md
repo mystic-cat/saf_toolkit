@@ -388,21 +388,29 @@ One scene the player steers: the actors wait in an idle, a choice (Pet) moves th
 
 **Making one**
 
-1. Bring in every actor and pose them. SF Model > Animation > **New...** > **Interaction**: a name (siren) and the first idle (stand). Tick **Arrive with a move** for one that plays before it. Every actor gets the animations.
-2. In the **Interaction** box, **+** on an idle adds a choice. It will:
+1. Bring in every actor and pose them. SF Model > Animation > **New...** > **Interaction**: a name (siren) and the first idle (stand). Tick **Arrive with a move** for one that plays before it. Every actor gets the animations, and the graph window opens.
+2. **Add Choice** on an idle's box adds a choice. It will:
    - **Play once, come back:** one move, like giving a treat.
    - **Start, Loop, End:** a move into a new idle, and a choice there that leads back out.
    - **Go to another idle:** one the interaction has already, with or without a move. This is how branches join up.
    - **End the scene.**
-3. Click a piece to work on it: every actor goes on its animation, the timeline on its frames. IK, cues and the rest work as on any animation.
+3. **Animate** on a box puts you to work on it: every actor goes on its animation, the timeline on its frames. IK, cues and the rest work as on any animation.
 
 An animation set already in the file is used as it is: type its name in **Set** (a set named like the choice, such as `pet_1`, is offered by itself).
 
-**Poses that meet.** A move begins on the first frame of the idle it leaves and ends on the first frame of the idle it reaches, for every actor. A piece you have not animated (key mark) follows by itself. One you have animated is never changed: if an idle moves away from it, it gets a red button and a line saying which bone is off and by how much. The red button keys its ends to meet; the keys between stay. **Check Poses** looks at all of them.
+**The graph** (2.5.123; **Open Graph** in SF Model or the Scene Builder) is its own window. Blue boxes are idles, grey ones moves, green ones where the scene begins and ends. Each choice is a row on its idle, with an arrow to what it plays. A way back to an earlier box runs under the others in light blue.
+
+- Click a box: the arrows in and out of it light up. The blue frame is the box you are animating.
+- Pull from a dot on a box's right to the dot at another box's lower left: it leads there now. Pull a choice to **Scene Ends** to make it end the scene, or pull **Scene Begins** to begin elsewhere.
+- Drag boxes where you like; they stay there, saved in the .blend. **Tidy Up** puts all of them back in columns.
+- X or Delete takes the selected boxes out, with the choices that lead to them. Their animations stay in the file.
+- After a choice: **Space** means the Space key takes it in game, **needs treat** what the player must have, **after the loop** that the loop finishes first.
+
+**Poses that meet.** A move begins on the first frame of the idle it leaves and ends on the first frame of the idle it reaches, for every actor. A piece you have not animated (its box says so) follows by itself. One you have animated is never changed: if an idle moves away from it, its box says which bone is off and by how much, with a red **Fix Its Ends** button. That keys its ends to meet; the keys between stay. **Check Poses** looks at all of them.
 
 **A choice's settings** (click it): its words, **On Space** (the Advance key takes it; one per idle), **Finish the loop first** (else it moves on at once), **Needs** (greyed until the mod says so, e.g. `treat` or `treats>=1`), and taking it out. Pieces only it led to leave the tree; their animations stay in the file.
 
-**Play Interaction** runs it in the viewport with the choices as buttons, blending over 0.4 seconds as OSF does. **From Here** starts at the piece you are on. Untick **Needs Met** to see the greyed choices. Stop Playing puts everything back.
+**Play Interaction** runs it in the viewport. The box playing has a green frame and its choices are the buttons (they are in SF Model too), blending over 0.4 seconds as OSF does. **From Here** starts at the piece you are on. Untick **Needs Met** to see the greyed choices. Stop Playing puts everything back.
 
 **Save/Export Interaction** (SF Export, or the Scene Builder) writes every piece for every actor, puts the clips in the scene, saves the .blend and writes the scene to the pack picked in the Scene Builder. Roles come from the actors; tags are set in the Scene Builder. It is not written while a move leads nowhere; it warns about a piece nothing leads to, an idle with no way out, and pieces that do not meet. Clips are written without Pivot at Contact Point, so the actors stay lined up from piece to piece. Props are not written into an interaction yet.
 

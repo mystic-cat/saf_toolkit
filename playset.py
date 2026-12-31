@@ -146,6 +146,8 @@ def _headers(text):
             if area.type == 'VIEW_3D':
                 area.header_text_set(text)
                 area.tag_redraw()
+            elif text is None and area.type == 'NODE_EDITOR':      # an interaction's graph shows what plays
+                area.tag_redraw()
 
 
 def now_text(st=None):

@@ -254,8 +254,67 @@ def main():
         for f in (ib.draw_model, ib.draw_builder):
             rec = Recorder()
             f(rec, bpy.context)
-            texts = [str(x[-1]) for x in rec.log]
-            check(f"{f.__name__} draws the tree", any("Pet Harder" in t for t in texts) and any("Give Treat" in t for t in texts))
+            check(f"{f.__name__} offers the graph", any("scene_forge.graph_open" in str(x) for x in rec.log))
+
+        # 5b. The graph window's boxes
+        gb = sys.modules["scene_forge.graph_bl"]
+        tree_ = gb.ensure(scene)
+        box = lambda: {getattr(n, "piece", n.bl_idname): n for n in tree_.nodes}
+        want = {s.node_id for s in sd.stages} | {gb.BEGIN_ID, gb.END_ID}
+        check("a box for every piece, the beginning and the end", set(box()) == want and gb.in_step(scene), sorted(box()))
+        check("a dot for every choice", len(box()["pet"].outputs) == len(sd.stages[idx("pet")].edges))
+        texts = []
+        for n in tree_.nodes:
+            rec = Recorder()
+            if hasattr(n, "draw_buttons") and n.bl_idname == gb.PIECE_ID:
+                n.draw_buttons(bpy.context, rec)
+            for s in n.outputs:
+                s.draw(bpy.context, rec, n, "")
+            texts += [str(x) for x in rec.log]
+        check("choices say Space, needs and after the loop in words", all(any(w in t for t in texts) for w in (
+            "Pet  (Space)", "Give Treat  (needs treat)", "Pet Harder  (after the loop)")), texts[:12])
+        check("arrows for every way", len(gb.arrows(scene)) == 1 + sum(len(s.edges) for s in sd.stages))
+        box()["pet"].location = (5000, 5000)
+        gb.refresh(scene)
+        moved = tuple(box()["pet"].location)
+        gb.refresh(scene, tidy=True)
+        check("a box he moved stays until Tidy Up", moved == (5000, 5000) and tuple(box()["pet"].location) != moved, moved)
+        kept = [(e.label, e.to) for e in sd.stages[idx("stand")].edges]
+        n_leave = next(k for k, e in enumerate(sd.stages[idx("stand")].edges) if e.label == "Leave")
+        tree_.links.new(box()["stand"].outputs[n_leave], box()["pet"].inputs[0])
+        said = gb.consume(scene)
+        check("pulling a choice's arrow changes where it leads", sd.stages[idx("stand")].edges[n_leave].to == "pet"
+              and not len(tree_.links) and gb.in_step(scene), said)
+        tree_.links.new(box()["stand"].outputs[n_leave], box()[gb.END_ID].inputs[0])
+        gb.consume(scene)
+        check("and back to the end", [(e.label, e.to) for e in sd.stages[idx("stand")].edges] == kept)
+        tree_.links.new(box()[gb.BEGIN_ID].outputs[0], box()["stand"].inputs[0])
+        gb.consume(scene)
+        check("Scene Begins can lead elsewhere", sd.entry == "stand")
+        tree_.links.new(box()[gb.BEGIN_ID].outputs[0], box()["arrive"].inputs[0])
+        gb.consume(scene)
+        extra = tree_.nodes.new(gb.PIECE_ID)
+        extra.piece = "pet"
+        check("a copied box is seen", not gb.in_step(scene))
+        gb.refresh(scene)
+        check("and taken away", len(tree_.nodes) == len(want) and gb.in_step(scene))
+        from types import SimpleNamespace
+        op = SimpleNamespace(report=lambda _k, t: said.append(t))
+        said = []
+        ops.choice_add('EXEC_DEFAULT', index=idx("stand"), label="Sniff", way='ONCE')
+        check("a new choice gets its box", "siren_sniff" in box() or "sniff" in box(), sorted(box()))
+        for n in tree_.nodes:
+            n.select = getattr(n, "piece", "") == "arrive"
+        check("the first box cannot be taken out", gb.remove(op, scene) == {'CANCELLED'}, said)
+        for n in tree_.nodes:
+            n.select = getattr(n, "piece", "") == "sniff"
+        acts = len(bpy.data.actions)
+        r = gb.remove(op, scene)
+        check("taking a box out takes its choice, not its animations", r == {'FINISHED'} and "sniff" not in box()
+              and [(e.label, e.to) for e in sd.stages[idx("stand")].edges] == kept and len(bpy.data.actions) == acts, said[-1:])
+        for a_ in [a_ for a_ in bpy.data.actions if a_.name.startswith("siren_sniff")]:
+            bpy.data.actions.remove(a_)
+        ib.check(scene)
         for cls in bpy.types.Panel.__subclasses__():
             if cls.__module__.startswith("scene_forge") and hasattr(cls, "draw"):
                 try:

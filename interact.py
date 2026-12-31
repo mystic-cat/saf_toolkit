@@ -294,39 +294,6 @@ def can_end(pieces):
     return out
 
 
-def outline(pieces, entry):
-    """The tree as rows for a panel: [(depth, piece index, edge index or None, then)].
-
-    A row with an edge index is a choice of that idle; without one it is the piece itself, drawn once.
-    then: "" when what follows is drawn below, else where the row leads (a piece id drawn already, or $end)."""
-    rows, drawn = [], set()
-
-    def where(target):
-        """"" if the target is still to be drawn, else its id."""
-        k = index_of(pieces, target)
-        return target if k is None or k in drawn else ""
-
-    def visit(i, depth):
-        while i is not None and i not in drawn:
-            drawn.add(i)
-            p = pieces[i]
-            go = onward(p)
-            then = where(go["to"]) if go else ""
-            rows.append((depth, i, None, then))
-            for n, e in enumerate(p["edges"]):
-                if is_choice(e):
-                    stop = where(e["to"])
-                    rows.append((depth + 1, i, n, stop))
-                    if not stop:
-                        visit(index_of(pieces, e["to"]), depth + 2)
-            i = index_of(pieces, go["to"]) if go and not then else None
-
-    visit(index_of(pieces, entry), 0)
-    for i in range(len(pieces)):       # pieces nothing leads to
-        visit(i, 0)
-    return rows
-
-
 def default_only(edges, keep):
     """The defaults of an idle's choices with only `keep` (an index, or None) ticked."""
     return [is_choice(e) and n == keep for n, e in enumerate(edges)]
@@ -348,6 +315,8 @@ def problems(pieces, entry):
         if p["kind"] == MOVE and onward(p) is None:
             out.append(f"{where} does not lead anywhere: a move goes on to an idle, or ends the scene")
         for e in p["edges"]:
+            if not e["to"]:
+                out.append(f"{where}{', choice ' + repr(e['label'] or e['id']) if is_choice(e) else ''} does not lead anywhere")
             if is_choice(e):
                 why = fact_problem(e.get("needs") or "")
                 if why:
