@@ -60,8 +60,15 @@ def grab_hips(context, armature):
         obj.select_set(False)
     armature.hide_set(False)
     armature.select_set(True)
+    from . import xenoparts_bl
+    part = xenoparts_bl.rigs_of(xenoparts_bl.pair_of(armature)).get("part")
+    if part is not None and xenoparts_bl.has_handles(part) and part.visible_get():
+        part.select_set(True)
     view.objects.active = armature
     bpy.ops.object.mode_set(mode='POSE')
+    if part is not None and part.select_get():
+        for bone in part.data.bones:
+            bone.select = bone.select_head = bone.select_tail = False
     for bone in armature.data.bones:
         bone.select = bone.select_head = bone.select_tail = False
     hips = armature.data.bones.get(bodyrig.BODY if bodyrig.is_body(armature) else ikrig.hips_of(armature))
@@ -109,13 +116,24 @@ class SSF_OT_IkAdd(bpy.types.Operator):
 
     def execute(self, context):
         armature = ik_rig(context)
+        from . import xenoparts_bl
         try:
             ikrig.check_rig(armature)
             _to_object_mode(context)
             report = ikrig.add_controls(context, armature, only_this=getattr(context.scene, "ssf_ik_only_this", False))
         except ikrig.IkProblem as err:
+            part = xenoparts_bl.rigs_of(xenoparts_bl.pair_of(armature)).get("part") if armature is not None else None
+            if xenoparts_bl.can_have_handles(part) and not xenoparts_bl.has_handles(part):
+                _to_object_mode(context)
+                xenoparts_bl.add_handles(context, part)
+                grab_hips(context, armature)
+                self.report({'INFO'}, f"Added part IK handles on {part.name}.")
+                return {'FINISHED'}
             self.report({'WARNING'}, str(err))
             return {'CANCELLED'}
+        part = xenoparts_bl.rigs_of(xenoparts_bl.pair_of(armature)).get("part")
+        if xenoparts_bl.can_have_handles(part) and not xenoparts_bl.has_handles(part):
+            xenoparts_bl.add_handles(context, part)
         grab_hips(context, armature)
         if "added" in report:
             notes = []
@@ -210,6 +228,10 @@ class SSF_OT_IkRemove(bpy.types.Operator):
         keep = context.active_object
         keep_mode = keep.mode if keep is not None else 'OBJECT'
         _to_object_mode(context)
+        from . import xenoparts_bl
+        part = xenoparts_bl.rigs_of(xenoparts_bl.pair_of(armature)).get("part")
+        if xenoparts_bl.has_handles(part):
+            xenoparts_bl.remove_handles(context, part)
         every = bool(getattr(context.scene, "ssf_ik_keep_between", False))
         report = ikrig.remove_controls(context, armature, every_frame=every)
         if keep is not None and keep.name in context.view_layer.objects and keep_mode == 'POSE' and keep.type == 'ARMATURE':

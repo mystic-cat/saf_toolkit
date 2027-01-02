@@ -1023,6 +1023,9 @@ class SSF_OT_XenoAdd(bpy.types.Operator):
             return {'CANCELLED'}
         pair[STATE_KEY] = scene.ssf_xeno_state
         pair[TINT_KEY] = scene.ssf_xeno_tint
+        from . import ikrig
+        if ikrig.has_controls(arm) and can_have_handles(have.get("part")) and not has_handles(have["part"]):
+            add_handles(context, have["part"])
         select_only(context, pair)
         context.view_layer.update()
         if fresh and placed == "proposed":      # remembered, so the panel can offer Approve until he changes it
@@ -1200,7 +1203,45 @@ HANDLE_GROUP = "SSF Xeno Handles"
 HANDLES = (("Handle_Part_Middle", "XP1_Chain_03", 3), ("Handle_Part_Tip", "XP1_Chain_05", 2))
 HANDLE_IK = "SSF Handle"
 HANDLE_PARENT = "XP1_Anchor"
+SHEATH_COVERS = ("B1", "B1p")
+SHEATH_BONE = "XP1_Tube"
+SHEATH_BONE_FALLBACK = "XP1_Open"
+SHEATH_ANCHOR = "SSF_Sheath_Anchor"
+SHEATH_CON_LOC = "SSF Sheath Follow Loc"
+SHEATH_CON_ROT = "SSF Sheath Follow Rot"
 CHAIN = ("XP1_Chain_01", "XP1_Chain_02", "XP1_Chain_03", "XP1_Chain_04", "XP1_Chain_05")
+
+
+def _sheath_bone_name(cover):
+    if cover is None:
+        return None
+    if SHEATH_BONE in cover.pose.bones:
+        return SHEATH_BONE
+    if SHEATH_BONE_FALLBACK in cover.pose.bones:
+        return SHEATH_BONE_FALLBACK
+    return None
+
+
+def _sheath_cover(part_rig):
+    """Sibling B1/B1p sheath cover rig for a part rig, or None."""
+    pair = part_rig.parent if part_rig is not None else None
+    cover = rigs_of(pair).get("cover") if pair is not None else None
+    if cover is not None and cover.get(PIECE_KEY) in SHEATH_COVERS and _sheath_bone_name(cover) is not None:
+        return cover
+    return None
+
+
+def _sheath_follow_set(part_rig, on):
+    cover = _sheath_cover(part_rig)
+    bname = _sheath_bone_name(cover)
+    if cover is None or bname is None:
+        return
+    pb = cover.pose.bones[bname]
+    for cname in (SHEATH_CON_LOC, SHEATH_CON_ROT):
+        con = pb.constraints.get(cname)
+        if con is not None:
+            con.mute = not on
+    cover.update_tag()
 
 
 def has_handles(rig):
@@ -1217,6 +1258,7 @@ def _handle_ik(rig, on):
         if con is not None:
             con.mute = not on
     rig.update_tag()                # a muted constraint is not noticed without this
+    _sheath_follow_set(rig, on)
 
 
 def settle_handles(context, rig):
@@ -1255,6 +1297,7 @@ def add_handles(context, rig):
     before = context.view_layer.objects.active
     if before is not None and before.mode != 'OBJECT':
         bpy.ops.object.mode_set(mode='OBJECT')
+    cover = _sheath_cover(rig)
     select_only(context, rig)
     bpy.ops.object.mode_set(mode='EDIT')
     ebones = rig.data.edit_bones
@@ -1268,8 +1311,30 @@ def add_handles(context, rig):
         eb.use_connect = False
         eb.use_deform = False
     bpy.ops.object.mode_set(mode='OBJECT')
+    if cover is not None:
+        bname = _sheath_bone_name(cover)
+        cpb = cover.pose.bones[bname]
+        for cname in (SHEATH_CON_LOC, SHEATH_CON_ROT):
+            old = cpb.constraints.get(cname)
+            if old is not None:
+                cpb.constraints.remove(old)
+        crot = cpb.constraints.new('COPY_ROTATION')
+        crot.name = SHEATH_CON_ROT
+        crot.target, crot.subtarget = rig, "XP1_Chain_01"
+        crot.target_space = 'LOCAL'
+        crot.owner_space = 'LOCAL'
+        crot.mix_mode = 'AFTER'
+        crot.influence = 0.90 if bname == SHEATH_BONE else 0.50
+        crot.mute = True
+        c1 = rig.pose.bones.get("XP1_Chain_01")
+        if c1 is not None:
+            lim = math.radians(35.0 if bname == SHEATH_BONE else 8.0)
+            c1.use_ik_limit_x = c1.use_ik_limit_y = c1.use_ik_limit_z = True
+            c1.ik_min_x = c1.ik_min_y = c1.ik_min_z = -lim
+            c1.ik_max_x = c1.ik_max_y = c1.ik_max_z = lim
     group = rig.pose.bone_groups.get(HANDLE_GROUP) or rig.pose.bone_groups.new(name=HANDLE_GROUP)
-    group.color_set = 'THEME02'
+    group.color_set = 'THEME01'
+    rig.data.show_group_colors = True
     for name, bone, count in HANDLES:
         pb = rig.pose.bones[name]
         pb.bone_group = group
@@ -1310,11 +1375,25 @@ def remove_handles(context, rig):
     if not has_handles(rig):
         return 0
     keep = baked_pose(context, rig, [b for b in CHAIN if b in rig.pose.bones])
+    cover = _sheath_cover(rig)
+    bname = _sheath_bone_name(cover)
+    keep_sheath = baked_pose(context, cover, [bname]) if (cover is not None and bname is not None) else {}
+    if cover is not None and bname is not None:
+        cpb = cover.pose.bones[bname]
+        for cname in (SHEATH_CON_LOC, SHEATH_CON_ROT):
+            con = cpb.constraints.get(cname)
+            if con is not None:
+                cpb.constraints.remove(con)
+        if bname in keep_sheath:
+            cpb.matrix_basis = keep_sheath[bname]
     for _name, bone, _count in HANDLES:
         pb = rig.pose.bones[bone]
         con = pb.constraints.get(HANDLE_IK)
         if con is not None:
             pb.constraints.remove(con)
+    c1 = rig.pose.bones.get("XP1_Chain_01")
+    if c1 is not None:
+        c1.use_ik_limit_x = c1.use_ik_limit_y = c1.use_ik_limit_z = False
     for bone, m in keep.items():
         rig.pose.bones[bone].matrix_basis = m
     before = context.view_layer.objects.active
@@ -1322,7 +1401,7 @@ def remove_handles(context, rig):
         bpy.ops.object.mode_set(mode='OBJECT')
     select_only(context, rig)
     bpy.ops.object.mode_set(mode='EDIT')
-    for name, _bone, _count in HANDLES:
+    for name in [n for n, _b, _c in HANDLES] + [SHEATH_ANCHOR]:
         eb = rig.data.edit_bones.get(name)
         if eb is not None:
             rig.data.edit_bones.remove(eb)
@@ -1358,6 +1437,54 @@ def key_handles(rig, frame):
 _part_keys = {}     # the creature's animation -> the frames it had keys on, last time it was looked at
 
 
+PART_ACTION_SUFFIX = "_xpart"
+
+
+def part_action_for(part_rig, creature_action, create=True, adopt_generic=False):
+    """Return the paired xeno-part Action (<creature_action>_xpart) for a creature's Action."""
+    if part_rig is None or creature_action is None:
+        return None
+    want = creature_action.name + PART_ACTION_SUFFIX
+    existing = bpy.data.actions.get(want)
+    if existing is not None:
+        existing.use_fake_user = True
+        return existing
+    if adopt_generic and part_rig.animation_data is not None and part_rig.animation_data.action is not None:
+        cur = part_rig.animation_data.action
+        if not cur.name.endswith(PART_ACTION_SUFFIX) and (cur.name.endswith("Action") or cur.name.startswith(part_rig.name)):
+            cur.name = want
+            cur.use_fake_user = True
+            return cur
+    if not create:
+        return None
+    act = bpy.data.actions.new(want)
+    act.use_fake_user = True
+    return act
+
+
+def sync_part_action(creature_rig, creature_action, create=True, adopt_generic=False):
+    """Keep an attached xeno part rig's active Action paired with its creature's Action."""
+    if creature_rig is None:
+        return None
+    part = rigs_of(pair_of(creature_rig)).get("part")
+    if part is None:
+        return None
+    if part.animation_data is not None and part.animation_data.action is not None:
+        part.animation_data.action.use_fake_user = True
+    if creature_action is None:
+        if part.animation_data is not None:
+            part.animation_data.action = None
+        return None
+    act = part_action_for(part, creature_action, create=create, adopt_generic=adopt_generic)
+    if act is not None:
+        if part.animation_data is None:
+            part.animation_data_create()
+        part.animation_data.action = act
+    elif part.animation_data is not None:
+        part.animation_data.action = None
+    return act
+
+
 @bpy.app.handlers.persistent
 def autokey_part_handles(scene, depsgraph):
     """A key on the creature is a key on its part: when a frame of the creature's animation gains a key, the
@@ -1377,6 +1504,7 @@ def autokey_part_handles(scene, depsgraph):
         if not has_handles(part):
             continue
         action = arm.animation_data.action
+        sync_part_action(arm, action, create=True, adopt_generic=True)
         now = set(ikrig.keyed_frames(action))
         before = _part_keys.get(action.as_pointer())
         _part_keys[action.as_pointer()] = now
@@ -1401,11 +1529,12 @@ class SSF_OT_XenoHandles(bpy.types.Operator):
     bl_label = "Posing Handles"
     bl_options = {'REGISTER', 'UNDO'}
 
-    do: bpy.props.EnumProperty(items=[("pose", "Pose", ""), ("key", "Key", ""), ("remove", "Remove", "")], default="pose")
+    do: bpy.props.EnumProperty(items=[("pose", "Pose", ""), ("key", "Key", ""), ("reset", "Reset", ""), ("remove", "Remove", "")], default="pose")
 
     def execute(self, context):
         _top, arm = target(context)
-        rig = rigs_of(pair_of(arm)).get("part")
+        pair = pair_of(arm)
+        rig = rigs_of(pair).get("part")
         if not can_have_handles(rig):
             self.report({'WARNING'}, "Put a part on the model first.")
             return {'CANCELLED'}
@@ -1415,6 +1544,19 @@ class SSF_OT_XenoHandles(bpy.types.Operator):
         if self.do == "remove":
             remove_handles(context, rig)
             self.report({'INFO'}, "Handles removed. The part keeps the pose it had.")
+            return {'FINISHED'}
+        if self.do == "reset":
+            for pb in rig.pose.bones:
+                pb.matrix_basis = Matrix.Identity(4)
+            cover = _sheath_cover(rig)
+            if cover is not None:
+                for pb in cover.pose.bones:
+                    pb.matrix_basis = Matrix.Identity(4)
+            pose_pair(pair, context.scene.ssf_xeno_state)
+            if has_handles(rig):
+                settle_handles(context, rig)
+            context.view_layer.update()
+            self.report({'INFO'}, "Part pose reset to neutral.")
             return {'FINISHED'}
         if self.do == "key":
             if not has_handles(rig):
@@ -2020,6 +2162,7 @@ def draw(layout, context):
             row = look.buttons(pose)
             row.operator("scene_forge.xeno_handles", text="Pose", icon='POSE_HLT').do = "pose"
             row.operator("scene_forge.xeno_handles", text="Key Part Pose", icon='KEY_HLT').do = "key"
+            row.operator("scene_forge.xeno_handles", text="Reset Pose", icon='LOOP_BACK').do = "reset"
             if handles_held(have["part"]):
                 look.tip(pose, context, "Stowed in this cover the part hangs on its own. The handles work when it is Out.")
             else:

@@ -19,7 +19,7 @@ CHAIN = ("XP1_Chain_01", "XP1_Chain_02", "XP1_Chain_03", "XP1_Chain_04", "XP1_Ch
 ANCHOR = "XP1_Anchor"
 NO_NODE = ("XP1_Sway", "XP1_Sac_Sway")          # in the Blender rig only: their children hang one up
 NEVER = ("XP1_Sac_01", "XP1_Bulb", "XP1_SwayTarget")     # the game's springs move these: never in a clip
-KEYED = CHAIN + ("XP1_Open",)                   # what a clip may key today (the kits' proven set)
+KEYED = CHAIN + ("XP1_Tube", "XP1_Open")           # what a clip may key today (the kits' proven set + sheath tube bend)
 
 
 class XenoClipError(Exception):

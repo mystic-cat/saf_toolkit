@@ -449,6 +449,8 @@ def show_part(context, part):
         if rig.animation_data.action is not None and rig.animation_data.action != act:
             rig.animation_data.action.use_fake_user = True   # 2.5.82 (review): an animation outside the set too
         rig.animation_data.action = act
+        from . import xenoparts_bl
+        xenoparts_bl.sync_part_action(rig, act, create=True, adopt_generic=True)
         packimport_bl.go_home(rig, act)
         switched.append((top.name, act.name))
         a, b = int(round(act.frame_range[0])), int(round(act.frame_range[1]))
@@ -664,10 +666,14 @@ def write_plan(context, export_dir, key, number, plan, part_cues, held_by_top, b
                 # written, so the role offset is measured on her Loop for the grub's Loop, not on
                 # whatever animation her rig had on.
                 swapped = same_part_on(plan, top, part)
+                from . import xenoparts_bl
+                xpart_rig = xenoparts_bl.rigs_of(xenoparts_bl.pair_of(rig)).get("part")
+                xpart_cur = xpart_rig.animation_data.action if (xpart_rig is not None and xpart_rig.animation_data is not None) else None
                 try:
                     if made:
                         rig.animation_data_create()
                     rig.animation_data.action = action
+                    xenoparts_bl.sync_part_action(rig, action, create=False, adopt_generic=True)
                     packimport_bl.go_home(rig, action)
                     with cue_markers_of(scene, own_cues):
                         path, note = operators.write_clip(context, top, export_dir, stem)
@@ -682,6 +688,8 @@ def write_plan(context, export_dir, key, number, plan, part_cues, held_by_top, b
                         rig.animation_data_clear()
                     else:
                         rig.animation_data.action = current
+                    if xpart_rig is not None and xpart_rig.animation_data is not None:
+                        xpart_rig.animation_data.action = xpart_cur
                     rig.matrix_basis = stood
                     put_back(swapped)
         finally:
@@ -1038,6 +1046,8 @@ def _after_open(_dummy):
     if rig.animation_data is None:
         rig.animation_data_create()
     rig.animation_data.action = act
+    from . import xenoparts_bl
+    xenoparts_bl.sync_part_action(rig, act, create=False, adopt_generic=True)
     try:
         scene.ssf_export_target = top.name
     except TypeError:

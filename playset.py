@@ -210,6 +210,16 @@ def _pose(st, index, frame):
                 setattr(owner, attr, type(getattr(owner, attr))(v))
             else:
                 getattr(owner, attr)[i] = v
+        from . import xenoparts_bl
+        xpart = xenoparts_bl.rigs_of(xenoparts_bl.pair_of(rig)).get("part")
+        xact = xenoparts_bl.part_action_for(xpart, action, create=False) if xpart is not None else None
+        if xact is not None:
+            for fc, owner, attr, i in _channels(xpart, xact, st["cache"]):
+                v = fc.evaluate(frame)
+                if i is None:
+                    setattr(owner, attr, type(getattr(owner, attr))(v))
+                else:
+                    getattr(owner, attr)[i] = v
     if st.get("mix") is not None:      # an interaction: eased over from the pose shown before (OSF's blend)
         st["mix"](st)
     bpy.context.view_layer.update()
